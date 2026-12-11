@@ -1,4 +1,4 @@
-# SONGA SCHOLARS FOUNDATION
+co# SONGA SCHOLARS FOUNDATION
 ## Complete Frontend Development Specification and Build Prompt (Version 2.0)
 
 > This document is the single source of truth for building the Songa Scholars Foundation web platform. It merges the original frontend build prompt with the official "An Introduction for New Team Members" onboarding document. It also adds the missing details: routes, data models, demo accounts, permissions, status rules, safeguarding for minors, approved website copy, SEO, testing and acceptance criteria.

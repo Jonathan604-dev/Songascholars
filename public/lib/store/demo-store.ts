@@ -12,6 +12,7 @@ import { createSeedDatabase, type DemoDatabase } from "@/lib/mock-data/seed";
 
 export const DEMO_STORAGE_KEY = "songa-demo-v1";
 export const SESSION_STORAGE_KEY = "songa-demo-session";
+export const SESSION_ROLE_COOKIE = "songa_demo_role";
 
 export interface DemoStoreState {
   db: DemoDatabase;
@@ -49,7 +50,10 @@ function writeSessionToBrowser(session: AuthSession | null, rememberMe = true) {
   try {
     window.localStorage.removeItem(SESSION_STORAGE_KEY);
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
-    if (!session) return;
+    if (!session) {
+      document.cookie = `${SESSION_ROLE_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+      return;
+    }
     const payload = JSON.stringify({
       userId: session.userId,
       role: session.role,
@@ -57,8 +61,14 @@ function writeSessionToBrowser(session: AuthSession | null, rememberMe = true) {
     });
     if (rememberMe) {
       window.localStorage.setItem(SESSION_STORAGE_KEY, payload);
+      document.cookie = `${SESSION_ROLE_COOKIE}=${encodeURIComponent(
+        session.role
+      )}; path=/; max-age=${30 * 86400}; SameSite=Lax`;
     } else {
       window.sessionStorage.setItem(SESSION_STORAGE_KEY, payload);
+      document.cookie = `${SESSION_ROLE_COOKIE}=${encodeURIComponent(
+        session.role
+      )}; path=/; SameSite=Lax`;
     }
   } catch {
     // Ignore storage errors in restricted environments
