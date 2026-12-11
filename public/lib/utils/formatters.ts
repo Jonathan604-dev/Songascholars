@@ -1,0 +1,120 @@
+import { formatInTimeZone } from "date-fns-tz";
+import { differenceInYears, isValid, parseISO } from "date-fns";
+import { brandConfig } from "@/lib/config/brand.config";
+
+const KIGALI_TZ = brandConfig.timezone;
+
+function toDate(value: string | Date): Date | null {
+  if (value instanceof Date) {
+    return isValid(value) ? value : null;
+  }
+  const parsed = parseISO(value);
+  if (isValid(parsed)) return parsed;
+  const fallback = new Date(value);
+  return isValid(fallback) ? fallback : null;
+}
+
+/**
+ * Formats a date in Africa/Kigali as "12 Mar 2027".
+ */
+export function formatDate(value: string | Date | undefined | null): string {
+  if (!value) return "—";
+  const date = toDate(value);
+  if (!date) return "—";
+  return formatInTimeZone(date, KIGALI_TZ, "dd MMM yyyy");
+}
+
+/**
+ * Formats a date-time in Africa/Kigali (24-hour) as "12 Mar 2027, 14:00".
+ */
+export function formatDateTime(value: string | Date | undefined | null): string {
+  if (!value) return "—";
+  const date = toDate(value);
+  if (!date) return "—";
+  return formatInTimeZone(date, KIGALI_TZ, "dd MMM yyyy, HH:mm");
+}
+
+/**
+ * Formats Rwandan Francs without decimals: "RWF 25,000".
+ */
+export function formatRwf(amount: number | undefined | null): string {
+  if (amount === undefined || amount === null || Number.isNaN(amount)) {
+    return "RWF 0";
+  }
+  const rounded = Math.round(amount);
+  const formatted = new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: 0,
+  }).format(Math.abs(rounded));
+  return rounded < 0 ? `-RWF ${formatted}` : `RWF ${formatted}`;
+}
+
+/**
+ * Formats a phone number cleanly while preserving international prefix.
+ */
+export function formatPhone(phone: string | undefined | null): string {
+  if (!phone) return "—";
+  const cleaned = phone.trim();
+  const digits = cleaned.replace(/[^\d+]/g, "");
+  if (digits.startsWith("+250") && digits.length === 13) {
+    return `+250 ${digits.slice(4, 7)} ${digits.slice(7, 10)} ${digits.slice(10)}`;
+  }
+  return cleaned;
+}
+
+/**
+ * Calculates age in completed years from an ISO date of birth string.
+ */
+export function calculateAge(
+  dateOfBirth: string | Date | undefined | null,
+  referenceDate: Date = new Date()
+): number | null {
+  if (!dateOfBirth) return null;
+  const dob = toDate(dateOfBirth);
+  if (!dob) return null;
+  const age = differenceInYears(referenceDate, dob);
+  return age >= 0 ? age : null;
+}
+
+/**
+ * Generates an application reference like "SSF-2027-0001".
+ */
+export function generateReference(sequence: number, year?: number): string {
+  const targetYear = year ?? new Date().getFullYear();
+  const padded = String(Math.max(1, sequence)).padStart(4, "0");
+  return `SSF-${targetYear}-${padded}`;
+}
+
+/**
+ * Converts a string into a URL-safe slug.
+ */
+export function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .trim()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Formats file size bytes into readable KB/MB strings.
+ */
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  const index = Math.min(
+    Math.floor(Math.log(bytes) / Math.log(1024)),
+    units.length - 1
+  );
+  const value = bytes / Math.pow(1024, index);
+  return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
+}
+
+/**
+ * Counts words in a string for motivation statement limits.
+ */
+export function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}

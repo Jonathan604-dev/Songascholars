@@ -1,0 +1,68 @@
+export interface CountryOption {
+  name: string;
+  iso2: string;
+  dialCode: string;
+  isAfrican: boolean;
+}
+
+export const AFRICAN_COUNTRIES: CountryOption[] = [
+  { name: "Rwanda", iso2: "RW", dialCode: "+250", isAfrican: true },
+  { name: "Algeria", iso2: "DZ", dialCode: "+213", isAfrican: true },
+  { name: "Angola", iso2: "AO", dialCode: "+244", isAfrican: true },
+  { name: "Benin", iso2: "BJ", dialCode: "+229", isAfrican: true },
+  { name: "Botswana", iso2: "BW", dialCode: "+267", isAfrican: true },
+  { name: "Burkina Faso", iso2: "BF", dialCode: "+226", isAfrican: true },
+  { name: "Burundi", iso2: "BI", dialCode: "+257", isAfrican: true },
+  { name: "Cabo Verde", iso2: "CV", dialCode: "+238", isAfrican: true },
+  { name: "Cameroon", iso2: "CM", dialCode: "+237", isAfrican: true },
+  { name: "Central African Republic", iso2: "CF", dialCode: "+236", isAfrican: true },
+  { name: "Chad", iso2: "TD", dialCode: "+235", isAfrican: true },
+  { name: "Comoros", iso2: "KM", dialCode: "+269", isAfrican: true },
+  { name: "Congo (Brazzaville)", iso2: "CG", dialCode: "+242", isAfrican: true },
+  { name: "Congo (DRC)", iso2: "CD", dialCode: "+243", isAfrican: true },
+  { name: "Côte d'Ivoire", iso2: "CI", dialCode: "+225", isAfrican: true },
+  { name: "Djibouti", iso2: "DJ", dialCode: "+253", isAfrican: true },
+  { name: "Egypt", iso2: "EG", dialCode: "+20", isAfrican: true },
+  { name: "Equatorial Guinea", iso2: "GQ", dialCode: "+240", isAfrican: true },
+  { name: "Eritrea", iso2: "ER", dialCode: "+291", isAfrican: true },
+  { name: "Eswatini", iso2: "SZ", dialCode: "+268", isAfrican: true },
+  { name: "Ethiopia", iso2: "ET", dialCode: "+251", isAfrican: true },
+  { name: "Gabon", iso2: "GA", dialCode: "+241", isAfrican: true },
+  { name: "Gambia", iso2: "GM", dialCode: "+220", isAfrican: true },
+  { name: "Ghana", iso2: "GH", dialCode: "+233", isAfrican: true },
+  { name: "Guinea", iso2: "GN", dialCode: "+224", isAfrican: true },
+  { name: "Guinea-Bissau", iso2: "GW", dialCode: "+245", isAfrican: true },
+  { name: "Kenya", iso2: "KE", dialCode: "+254", isAfrican: true },
+  { name: "Lesotho", iso2: "LS", dialCode: "+266", isAfrican: true },
+  { name: "Liberia", iso2: "LR", dialCode: "+231", isAfrican: true },
+  { name: "Libya", iso2: "LY", dialCode: "+218", isAfrican: true },
+  { name: "Madagascar", iso2: "MG", dialCode: "+261", isAfrican: true },
+  { name: "Malawi", iso2: "MW", dialCode: "+265", isAfrican: true },
+  { name: "Mali", iso2: "ML", dialCode: "+223", isAfrican: true },
+  { name: "Mauritania", iso2: "MR", dialCode: "+222", isAfrican: true },
+  { name: "Mauritius", iso2: "MU", dialCode: "+230", isAfrican: true },
+  { name: "Morocco", iso2: "MA", dialCode: "+212", isAfrican: true },
+  { name: "Mozambique", iso2: "MZ", dialCode: "+258", isAfrican: true },
+  { name: "Namibia", iso2: "NA", dialCode: "+264", isAfrican: true },
+  { name: "Niger", iso2: "NE", dialCode: "+227", isAfrican: true },
+  { name: "Nigeria", iso2: "NG", dialCode: "+234", isAfrican: true },
+  { name: "São Tomé and Príncipe", iso2: "ST", dialCode: "+239", isAfrican: true },
+  { name: "Senegal", iso2: "SN", dialCode: "+221", isAfrican: true },
+  { name: "Seychelles", iso2: "SC", dialCode: "+248", isAfrican: true },
+  { name: "Sierra Leone", iso2: "SL", dialCode: "+232", isAfrican: true },
+  { name: "Somalia", iso2: "SO", dialCode: "+252", isAfrican: true },
+  { name: "South Africa", iso2: "ZA", dialCode: "+27", isAfrican: true },
+  { name: "South Sudan", iso2: "SS", dialCode: "+211", isAfrican: true },
+  { name: "Sudan", iso2: "SD", dialCode: "+249", isAfrican: true },
+  { name: "Tanzania", iso2: "TZ", dialCode: "+255", isAfrican: true },
+  { name: "Togo", iso2: "TG", dialCode: "+228", isAfrican: true },
+  { name: "Tunisia", iso2: "TN", dialCode: "+216", isAfrican: true },
+  { name: "Uganda", iso2: "UG", dialCode: "+256", isAfrican: true },
+  { name: "Zambia", iso2: "ZM", dialCode: "+260", isAfrican: true },
+  { name: "Zimbabwe", iso2: "ZW", dialCode: "+263", isAfrican: true },
+];
+
+export const ALL_COUNTRIES: CountryOption[] = [
+  ...AFRICAN_COUNTRIES,
+  { name: "Other", iso2: "OT", dialCode: "+1", isAfrican: false },
+];

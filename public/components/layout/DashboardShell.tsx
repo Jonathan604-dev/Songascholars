@@ -1,0 +1,449 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Activity,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Award,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Briefcase,
+  Building2,
+  Calendar,
+  CalendarDays,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Compass,
+  Database,
+  FileCheck,
+  FileText,
+  FolderOpen,
+  Globe,
+  GraduationCap,
+  HelpCircle,
+  Image as ImageIcon,
+  Images,
+  Inbox,
+  Layers,
+  LayoutDashboard,
+  ListChecks,
+  LogOut,
+  Mail,
+  Megaphone,
+  Menu,
+  MessageSquare,
+  Newspaper,
+  PieChart,
+  Quote,
+  Receipt,
+  ScrollText,
+  Search,
+  Send,
+  Settings,
+  Shield,
+  ShieldAlert,
+  ShoppingBag,
+  Sliders,
+  Star,
+  Target,
+  TrendingUp,
+  User as UserIcon,
+  UserCheck,
+  UserCog,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Logo } from "@/components/shared/Logo";
+import { DemoBanner } from "@/components/shared/DemoMarkers";
+import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
+import { UserAvatar } from "@/components/shared/UserAvatar";
+import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { cn } from "@/lib/utils/cn";
+import type { RoleKey } from "@/types";
+
+const ICON_MAP: Record<string, LucideIcon> = {
+  Activity,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Award,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Briefcase,
+  Building2,
+  Calendar,
+  CalendarDays,
+  CheckSquare,
+  ClipboardList,
+  Compass,
+  Database,
+  FileCheck,
+  FileText,
+  FolderOpen,
+  Globe,
+  GraduationCap,
+  HelpCircle,
+  Image: ImageIcon,
+  Images,
+  Inbox,
+  Layers,
+  LayoutDashboard,
+  ListChecks,
+  Mail,
+  Megaphone,
+  MessageSquare,
+  Newspaper,
+  PieChart,
+  Quote,
+  Receipt,
+  ScrollText,
+  Send,
+  Settings,
+  Shield,
+  ShieldAlert,
+  ShoppingBag,
+  Sliders,
+  Star,
+  Target,
+  TrendingUp,
+  User: UserIcon,
+  UserCheck,
+  UserCog,
+  Users,
+  Wallet,
+};
+
+export interface DashboardSidebarProps {
+  role: RoleKey;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+  onLogout?: () => void;
+  onNavigate?: () => void;
+}
+
+export function DashboardSidebar({
+  role,
+  collapsed = false,
+  onToggleCollapse,
+  onLogout,
+  onNavigate,
+}: DashboardSidebarProps) {
+  const pathname = usePathname() || "/";
+  const roleDef = ROLES_CONFIG[role];
+
+  return (
+    <TooltipProvider delayDuration={150}>
+      <aside
+        aria-label="Dashboard navigation"
+        className={cn(
+          "no-print flex h-full flex-col bg-[#14265B] text-white transition-all duration-200",
+          collapsed ? "w-[74px]" : "w-64"
+        )}
+      >
+        <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
+          <Logo
+            variant={collapsed ? "mark" : "full"}
+            tone="light"
+            href={roleDef.baseRoute}
+          />
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-white/80 hover:bg-[#1F3A7A] hover:text-white cursor-pointer"
+            >
+              {collapsed ? (
+                <ChevronRight className="h-4 w-4" />
+              ) : (
+                <ChevronLeft className="h-4 w-4" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {!collapsed && (
+          <div className="border-b border-white/10 px-4 py-3">
+            <p className="text-[11px] font-bold tracking-wider text-[#EF863E] uppercase">
+              {roleDef.label}
+            </p>
+            <p className="mt-0.5 text-xs text-white/75">
+              {roleDef.programScopeLabel}
+            </p>
+          </div>
+        )}
+
+        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
+          {roleDef.navItems.map((item) => {
+            const Icon = ICON_MAP[item.icon] ?? LayoutDashboard;
+            const isActive =
+              item.href === roleDef.baseRoute
+                ? pathname === item.href
+                : pathname.startsWith(item.href);
+
+            const linkEl = (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onNavigate}
+                className={cn(
+                  "relative flex items-center gap-3 rounded-[8px] px-3 py-2.5 text-sm font-medium transition-colors",
+                  isActive
+                    ? "bg-[#1F3A7A] font-bold text-white"
+                    : "text-white/80 hover:bg-[#1F3A7A]/60 hover:text-white",
+                  collapsed && "justify-center px-2"
+                )}
+              >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-y-1.5 left-0 w-1 rounded-r-full bg-[#EF863E]"
+                  />
+                )}
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {!collapsed && <span className="truncate">{item.label}</span>}
+              </Link>
+            );
+
+            if (collapsed) {
+              return (
+                <Tooltip key={item.href}>
+                  <TooltipTrigger asChild>{linkEl}</TooltipTrigger>
+                  <TooltipContent side="right">{item.label}</TooltipContent>
+                </Tooltip>
+              );
+            }
+
+            return linkEl;
+          })}
+        </nav>
+
+        <div className="border-t border-white/10 p-2">
+          <button
+            type="button"
+            onClick={onLogout}
+            className={cn(
+              "flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-sm font-bold text-white/85 hover:bg-[#0E1B42] hover:text-white cursor-pointer",
+              collapsed && "justify-center px-2"
+            )}
+          >
+            <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {!collapsed && <span>Logout</span>}
+          </button>
+        </div>
+      </aside>
+    </TooltipProvider>
+  );
+}
+
+export interface DashboardHeaderProps {
+  title: string;
+  role: RoleKey;
+  onOpenMobileMenu: () => void;
+  onOpenSearch?: () => void;
+  onLogout: () => void;
+}
+
+export function DashboardHeader({
+  title,
+  role,
+  onOpenMobileMenu,
+  onOpenSearch,
+  onLogout,
+}: DashboardHeaderProps) {
+  const state = useDemoStore();
+  const user = getActiveDemoUser(state);
+  const roleDef = ROLES_CONFIG[role];
+  const notifications = state.db.notifications.filter(
+    (n) => n.userId === user?.id
+  );
+
+  return (
+    <header className="no-print sticky top-0 z-30 border-b border-[#E5E7EB] bg-white px-4 py-3 sm:px-6">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={onOpenMobileMenu}
+            aria-label="Open navigation menu"
+            className="lg:hidden"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+          <div className="min-w-0">
+            <h2 className="truncate font-serif text-lg font-bold text-[#14265B] sm:text-xl">
+              {title}
+            </h2>
+            <Breadcrumbs className="mb-0 hidden sm:block" />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenSearch && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onOpenSearch}
+              className="hidden sm:inline-flex gap-2 text-[#64748B]"
+            >
+              <Search className="h-4 w-4" />
+              <span>Search</span>
+              <kbd className="rounded bg-[#F5F6FA] px-1.5 py-0.5 text-[10px] font-bold text-[#14265B]">
+                ⌘K
+              </kbd>
+            </Button>
+          )}
+
+          <NotificationDropdown
+            notifications={notifications}
+            onMarkRead={(id) =>
+              state.updateDb((db) => ({
+                ...db,
+                notifications: db.notifications.map((n) =>
+                  n.id === id ? { ...n, read: true } : n
+                ),
+              }))
+            }
+            onMarkAllRead={() =>
+              state.updateDb((db) => ({
+                ...db,
+                notifications: db.notifications.map((n) =>
+                  n.userId === user?.id ? { ...n, read: true } : n
+                ),
+              }))
+            }
+            viewAllHref={`${roleDef.baseRoute}/notifications`}
+          />
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 rounded-full p-1 hover:bg-[#F5F6FA] cursor-pointer"
+                aria-label="User menu"
+              >
+                <UserAvatar
+                  firstName={user?.firstName}
+                  lastName={user?.lastName}
+                  avatarUrl={user?.avatarUrl}
+                  size="sm"
+                />
+                <span className="hidden md:inline text-sm font-bold text-[#14265B]">
+                  {user ? `${user.firstName} ${user.lastName}` : roleDef.label}
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>
+                {roleDef.label} (Fictional demo)
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link href={`${roleDef.baseRoute}/profile`}>My Profile</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href={`${roleDef.baseRoute}/settings`}>Settings</Link>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={onLogout} className="text-[#B91C1C]">
+                Logout
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export function DashboardShell({
+  role,
+  pageTitle,
+  children,
+}: {
+  role: RoleKey;
+  pageTitle: string;
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+  const collapsed = useDemoStore((s) => s.sidebarCollapsed);
+  const setCollapsed = useDemoStore((s) => s.setSidebarCollapsed);
+  const setSession = useDemoStore((s) => s.setSession);
+
+  const handleLogout = () => {
+    setSession(null);
+    toast.success("Logged out of demo session.");
+    router.push("/login");
+  };
+
+  return (
+    <div className="flex min-h-screen bg-[#F5F6FA]">
+      <div className="hidden lg:block shrink-0">
+        <div className="sticky top-0 h-screen">
+          <DashboardSidebar
+            role={role}
+            collapsed={collapsed}
+            onToggleCollapse={() => setCollapsed(!collapsed)}
+            onLogout={handleLogout}
+          />
+        </div>
+      </div>
+
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="left" className="w-64 p-0 bg-[#14265B] border-0">
+          <SheetHeader className="sr-only">
+            <SheetTitle>Dashboard Navigation</SheetTitle>
+          </SheetHeader>
+          <DashboardSidebar
+            role={role}
+            onLogout={handleLogout}
+            onNavigate={() => setMobileOpen(false)}
+          />
+        </SheetContent>
+      </Sheet>
+
+      <div className="flex flex-1 flex-col min-w-0">
+        <DemoBanner />
+        <DashboardHeader
+          title={pageTitle}
+          role={role}
+          onOpenMobileMenu={() => setMobileOpen(true)}
+          onLogout={handleLogout}
+        />
+        <main id="main-content" className="flex-1 p-4 sm:p-6">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

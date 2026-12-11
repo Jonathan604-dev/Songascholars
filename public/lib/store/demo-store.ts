@@ -1,0 +1,206 @@
+"use client";
+
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+import type {
+  AuthSession,
+  PermissionMatrix,
+  RoleKey,
+  User,
+} from "@/types";
+import { createSeedDatabase, type DemoDatabase } from "@/lib/mock-data/seed";
+
+export const DEMO_STORAGE_KEY = "songa-demo-v1";
+export const SESSION_STORAGE_KEY = "songa-demo-session";
+
+export interface DemoStoreState {
+  db: DemoDatabase;
+  hasSeeded: boolean;
+  session: AuthSession | null;
+  sidebarCollapsed: boolean;
+  demoBannerDismissed: boolean;
+  simulateError: boolean;
+  simulateSlowNetwork: boolean;
+  compactTables: boolean;
+  reducedMotionPreference: boolean;
+  failedLoginAttempts: number;
+  loginLockedUntil: number | null;
+
+  // Actions
+  resetDemoData: () => void;
+  importDatabase: (nextDb: DemoDatabase) => void;
+  setSession: (session: AuthSession | null, rememberMe?: boolean) => void;
+  hydrateSession: () => void;
+  switchDemoRole: (role: RoleKey, userId?: string) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  dismissDemoBanner: () => void;
+  setSimulateError: (enabled: boolean) => void;
+  setSimulateSlowNetwork: (enabled: boolean) => void;
+  setCompactTables: (compact: boolean) => void;
+  setReducedMotionPreference: (reduced: boolean) => void;
+  recordFailedLogin: () => void;
+  resetLoginLockout: () => void;
+  updateDb: (updater: (prev: DemoDatabase) => DemoDatabase) => void;
+  updatePermissionMatrix: (matrix: PermissionMatrix) => void;
+}
+
+function writeSessionToBrowser(session: AuthSession | null, rememberMe = true) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    if (!session) return;
+    const payload = JSON.stringify({
+      userId: session.userId,
+      role: session.role,
+      expiresAt: session.expiresAt,
+    });
+    if (rememberMe) {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, payload);
+    } else {
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, payload);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+export function readSessionFromBrowser(): AuthSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw =
+      window.localStorage.getItem(SESSION_STORAGE_KEY) ??
+      window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSession;
+    if (!parsed?.userId || !parsed?.role || !parsed?.expiresAt) return null;
+    if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
+      writeSessionToBrowser(null);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export const useDemoStore = create<DemoStoreState>()(
+  persist(
+    (set, get) => ({
+      db: createSeedDatabase(),
+      hasSeeded: true,
+      session: null,
+      sidebarCollapsed: false,
+      demoBannerDismissed: false,
+      simulateError: false,
+      simulateSlowNetwork: false,
+      compactTables: false,
+      reducedMotionPreference: false,
+      failedLoginAttempts: 0,
+      loginLockedUntil: null,
+
+      resetDemoData: () => {
+        const freshDb = createSeedDatabase();
+        writeSessionToBrowser(null);
+        set({
+          db: freshDb,
+          hasSeeded: true,
+          session: null,
+          demoBannerDismissed: false,
+          failedLoginAttempts: 0,
+          loginLockedUntil: null,
+        });
+      },
+
+      importDatabase: (nextDb) => {
+        set({ db: nextDb, hasSeeded: true });
+      },
+
+      setSession: (session, rememberMe = true) => {
+        writeSessionToBrowser(session, rememberMe);
+        set({ session });
+      },
+
+      hydrateSession: () => {
+        const stored = readSessionFromBrowser();
+        if (stored) {
+          set({ session: stored });
+        }
+      },
+
+      switchDemoRole: (role, explicitUserId) => {
+        const users = get().db.users;
+        const target = explicitUserId
+          ? users.find((u) => u.id === explicitUserId)
+          : users.find((u) => u.role === role && u.email.endsWith("@demo.songa.test"));
+        const fallback = users.find((u) => u.role === role);
+        const user = target ?? fallback;
+        if (!user) return;
+        const expiresAt = new Date(
+          Date.now() + get().db.platformSettings.sessionLengthDays * 86400000
+        ).toISOString();
+        const nextSession: AuthSession = {
+          userId: user.id,
+          role: user.role,
+          expiresAt,
+          rememberMe: true,
+        };
+        writeSessionToBrowser(nextSession, true);
+        set({ session: nextSession });
+      },
+
+      setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+      dismissDemoBanner: () => set({ demoBannerDismissed: true }),
+      setSimulateError: (enabled) => set({ simulateError: enabled }),
+      setSimulateSlowNetwork: (enabled) => set({ simulateSlowNetwork: enabled }),
+      setCompactTables: (compact) => set({ compactTables: compact }),
+      setReducedMotionPreference: (reduced) =>
+        set({ reducedMotionPreference: reduced }),
+
+      recordFailedLogin: () => {
+        const attempts = get().failedLoginAttempts + 1;
+        const maxAttempts = get().db.platformSettings.lockoutAttempts || 5;
+        const lockedUntil =
+          attempts >= maxAttempts ? Date.now() + 30_000 : get().loginLockedUntil;
+        set({ failedLoginAttempts: attempts, loginLockedUntil: lockedUntil });
+      },
+
+      resetLoginLockout: () =>
+        set({ failedLoginAttempts: 0, loginLockedUntil: null }),
+
+      updateDb: (updater) => set((state) => ({ db: updater(state.db) })),
+
+      updatePermissionMatrix: (matrix) =>
+        set((state) => ({
+          db: {
+            ...state.db,
+            permissionMatrix: matrix,
+          },
+        })),
+    }),
+    {
+      name: DEMO_STORAGE_KEY,
+      storage: createJSONStorage(() => localStorage),
+      // Never persist passwords or active session credentials inside songa-demo-v1
+      partialize: (state) => ({
+        db: {
+          ...state.db,
+          users: state.db.users.map((u) => {
+            const rest = { ...u };
+            delete rest.passwordHash;
+            return rest;
+          }),
+        },
+        hasSeeded: state.hasSeeded,
+        sidebarCollapsed: state.sidebarCollapsed,
+        compactTables: state.compactTables,
+        reducedMotionPreference: state.reducedMotionPreference,
+      }),
+    }
+  )
+);
+
+export function getActiveDemoUser(state: DemoStoreState): User | null {
+  if (!state.session) return null;
+  return state.db.users.find((u) => u.id === state.session?.userId) ?? null;
+}

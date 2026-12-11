@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+:root {
+  --brand-blue: #14265b;
+  --brand-blue-900: #0e1b42;
+  --brand-blue-700: #1f3a7a;
+  --brand-blue-100: #e6eaf4;
+
+  --brand-orange: #ef863e;
+  --brand-orange-600: #d9702a;
+  --brand-orange-100: #fdeee3;
+
+  --brand-white: #ffffff;
+  --bg-light: #f5f6fa;
+  --border: #e5e7eb;
+  --text-muted: #64748b;
+  --text-main: #1e293b;
+
+  --status-success: #15803d;
+  --status-warning: #b45309;
+  --status-danger: #b91c1c;
+  --status-info: #1d4ed8;
+  --status-neutral: #64748b;
+
+  --background: #ffffff;
+  --foreground: #1e293b;
+}
+
+@theme inline {
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-blue-900: var(--brand-blue-900);
+  --color-brand-blue-700: var(--brand-blue-700);
+  --color-brand-blue-100: var(--brand-blue-100);
+
+  --color-brand-orange: var(--brand-orange);
+  --color-brand-orange-600: var(--brand-orange-600);
+  --color-brand-orange-100: var(--brand-orange-100);
+
+  --color-brand-white: var(--brand-white);
+  --color-bg-light: var(--bg-light);
+  --color-border: var(--border);
+  --color-text-muted: var(--text-muted);
+  --color-text-main: var(--text-main);
+
+  --color-success: var(--status-success);
+  --color-warning: var(--status-warning);
+  --color-danger: var(--status-danger);
+  --color-info: var(--status-info);
+  --color-neutral: var(--status-neutral);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --font-serif: var(--font-merriweather), Georgia, serif;
+  --font-sans: var(--font-lato), system-ui, -apple-system, sans-serif;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--text-main);
+  font-family: var(--font-lato), system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-merriweather), Georgia, serif;
+  line-height: 1.2;
+}
+
+/* WCAG 2.2 AA Focus Ring: Orange 2px outline with offset */
+:focus-visible {
+  outline: 2px solid #ef863e;
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: #14265b;
+  color: #ffffff;
+  padding: 0.75rem 1.25rem;
+  font-weight: 700;
+  border-radius: 0 0 8px 0;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

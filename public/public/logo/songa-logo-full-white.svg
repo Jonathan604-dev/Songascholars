@@ -1,0 +1,8 @@
+<!-- PLACEHOLDER – replace with official logo -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64" width="260" height="64" fill="none" role="img" aria-label="Songa Scholars Foundation logo light">
+  <rect x="14" y="14" width="36" height="36" rx="8" transform="rotate(45 32 32)" stroke="#FFFFFF" stroke-width="3" fill="none" />
+  <path d="M38.5 23.5C37 20.8 33.5 19.5 30 20.2C26.5 20.9 24.5 23.6 25.2 26.5C26 29.8 30.8 30.8 34.4 32.1C38 33.4 40 35.8 39 39.2C38 42.6 34.2 44.3 29.8 43.8C26.4 43.4 23.8 41.4 22.8 39" stroke="#EF863E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+  <text x="72" y="29" fill="#FFFFFF" font-family="Georgia, serif" font-size="20" font-weight="700">Songa Scholars</text>
+  <line x1="72" y1="36" x2="236" y2="36" stroke="#EF863E" stroke-width="1.5" />
+  <text x="72" y="52" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="2.2">FOUNDATION</text>
+</svg>

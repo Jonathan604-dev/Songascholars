@@ -1,0 +1,211 @@
+import type { AuthSession, GuardianConsent, User } from "@/types";
+import { DEMO_PASSWORD } from "@/lib/mock-data/users";
+import { useDemoStore } from "@/lib/store/demo-store";
+import { simulateLatency } from "./service-utils";
+
+const userPasswordMemoryHashes = new Map<string, string>();
+
+async function sha256Salted(password: string, salt: string): Promise<string> {
+  if (typeof window !== "undefined" && window.crypto?.subtle) {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(`${salt}:${password}`);
+    const digest = await window.crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  return `demo_${salt}_${password.length}`;
+}
+
+export interface RegisterInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  country: string;
+  dateOfBirth: string;
+  password: string;
+  guardian?: GuardianConsent;
+  newsletterOptIn?: boolean;
+}
+
+export interface AuthService {
+  login(email: string, password: string, rememberMe?: boolean): Promise<AuthSession>;
+  logout(): Promise<void>;
+  register(input: RegisterInput): Promise<User>;
+  verifyEmail(userId: string): Promise<AuthSession>;
+  requestPasswordReset(email: string): Promise<void>;
+  resetPassword(email: string, newPassword: string): Promise<void>;
+  getSession(): AuthSession | null;
+}
+
+export const mockAuthService: AuthService = {
+  async login(email, password, rememberMe = false) {
+    await simulateLatency();
+    const store = useDemoStore.getState();
+
+    if (store.loginLockedUntil && Date.now() < store.loginLockedUntil) {
+      throw new Error(
+        "Too many failed demo login attempts. Please wait 30 seconds before trying again."
+      );
+    }
+
+    const normalized = email.trim().toLowerCase();
+    const user = store.db.users.find(
+      (u) => u.email.toLowerCase() === normalized
+    );
+
+    if (!user || user.status === "deactivated") {
+      store.recordFailedLogin();
+      throw new Error("Email or password is incorrect");
+    }
+
+    let valid = false;
+    if (user.email.endsWith("@demo.songa.test")) {
+      valid = password === DEMO_PASSWORD;
+    } else {
+      const memHash = userPasswordMemoryHashes.get(user.id);
+      if (memHash) {
+        const candidateHash = await sha256Salted(password, user.id);
+        valid = candidateHash === memHash;
+      }
+    }
+
+    if (!valid) {
+      store.recordFailedLogin();
+      throw new Error("Email or password is incorrect");
+    }
+
+    store.resetLoginLockout();
+    const expiresAt = new Date(
+      Date.now() +
+        (rememberMe ? store.db.platformSettings.sessionLengthDays : 1) *
+          86400000
+    ).toISOString();
+    const session: AuthSession = {
+      userId: user.id,
+      role: user.role,
+      expiresAt,
+      rememberMe,
+    };
+    store.setSession(session, rememberMe);
+
+    store.updateDb((db) => ({
+      ...db,
+      users: db.users.map((u) =>
+        u.id === user.id ? { ...u, lastLoginAt: new Date().toISOString() } : u
+      ),
+      auditLogs: [
+        {
+          id: `aud_${Date.now()}`,
+          userId: user.id,
+          action: "login",
+          module: "auth",
+          timestamp: new Date().toISOString(),
+          description: `Demo login for ${user.role}`,
+          status: "success",
+        },
+        ...db.auditLogs,
+      ],
+    }));
+
+    return session;
+  },
+
+  async logout() {
+    await simulateLatency();
+    useDemoStore.getState().setSession(null);
+  },
+
+  async register(input) {
+    await simulateLatency();
+    const store = useDemoStore.getState();
+    const normalized = input.email.trim().toLowerCase();
+    if (
+      store.db.users.some((u) => u.email.toLowerCase() === normalized)
+    ) {
+      throw new Error("An account with this email already exists in the demo.");
+    }
+
+    const userId = `usr_reg_${Date.now()}`;
+    const hash = await sha256Salted(input.password, userId);
+    userPasswordMemoryHashes.set(userId, hash);
+
+    const nowIso = new Date().toISOString();
+    const newUser: User = {
+      id: userId,
+      firstName: input.firstName.trim(),
+      lastName: input.lastName.trim(),
+      email: normalized,
+      phone: input.phone,
+      country: input.country,
+      dateOfBirth: input.dateOfBirth,
+      role: "applicant",
+      status: "pending_verification",
+      isDemo: true,
+      createdAt: nowIso,
+      guardian: input.guardian,
+    };
+
+    store.updateDb((db) => ({
+      ...db,
+      users: [newUser, ...db.users],
+      newsletterSubscribers: input.newsletterOptIn
+        ? [
+            {
+              id: `subsc_${Date.now()}`,
+              email: normalized,
+              subscribedAt: nowIso,
+              status: "subscribed",
+            },
+            ...db.newsletterSubscribers,
+          ]
+        : db.newsletterSubscribers,
+    }));
+
+    return newUser;
+  },
+
+  async verifyEmail(userId) {
+    await simulateLatency();
+    const store = useDemoStore.getState();
+    let verifiedUser: User | null = null;
+    store.updateDb((db) => ({
+      ...db,
+      users: db.users.map((u) => {
+        if (u.id !== userId) return u;
+        verifiedUser = { ...u, status: "active" };
+        return verifiedUser;
+      }),
+    }));
+    if (!verifiedUser) throw new Error("User not found.");
+    const session: AuthSession = {
+      userId,
+      role: (verifiedUser as User).role,
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+      rememberMe: true,
+    };
+    store.setSession(session, true);
+    return session;
+  },
+
+  async requestPasswordReset(email) {
+    await simulateLatency();
+    void email;
+  },
+
+  async resetPassword(email, newPassword) {
+    await simulateLatency();
+    const user = useDemoStore
+      .getState()
+      .db.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    if (user) {
+      const hash = await sha256Salted(newPassword, user.id);
+      userPasswordMemoryHashes.set(user.id, hash);
+    }
+  },
+
+  getSession() {
+    return useDemoStore.getState().session;
+  },
+};
