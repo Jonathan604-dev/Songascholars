@@ -7,7 +7,9 @@ import type {
   AuditLog,
   ContactMessage,
   Event,
+  EventRegistration,
   ListParams,
+  NewsletterSubscriber,
   Notification,
   Opportunity,
   Product,
@@ -62,6 +64,27 @@ export const opportunitiesService = {
       null
     );
   },
+  async registerNotifyMe(opportunityId: string, email: string): Promise<void> {
+    await simulateLatency();
+    const normalized = email.trim().toLowerCase();
+    useDemoStore.getState().updateDb((db) => {
+      const exists = db.notifyWaitlist.some(
+        (w) => w.opportunityId === opportunityId && w.email === normalized
+      );
+      if (exists) return db;
+      return {
+        ...db,
+        notifyWaitlist: [
+          {
+            opportunityId,
+            email: normalized,
+            createdAt: new Date().toISOString(),
+          },
+          ...db.notifyWaitlist,
+        ],
+      };
+    });
+  },
 };
 
 export const eventsService = {
@@ -72,6 +95,30 @@ export const eventsService = {
       items = items.filter((e) => e.status === params.status);
     }
     return paginateList(items, params);
+  },
+  async register(
+    eventId: string,
+    input: { name: string; email: string; phone?: string }
+  ): Promise<EventRegistration> {
+    await simulateLatency();
+    const registration: EventRegistration = {
+      id: `evr_${Date.now()}`,
+      eventId,
+      name: input.name.trim(),
+      email: input.email.trim().toLowerCase(),
+      phone: input.phone?.trim(),
+      createdAt: new Date().toISOString(),
+    };
+    useDemoStore.getState().updateDb((db) => ({
+      ...db,
+      eventRegistrations: [registration, ...db.eventRegistrations],
+      events: db.events.map((evt) =>
+        evt.id === eventId
+          ? { ...evt, registrations: evt.registrations + 1 }
+          : evt
+      ),
+    }));
+    return registration;
   },
 };
 
@@ -85,6 +132,33 @@ export const contentService = {
       items = items.filter((a) => a.status === params.status);
     }
     return paginateList(items, params);
+  },
+  async subscribeNewsletter(email: string): Promise<NewsletterSubscriber> {
+    await simulateLatency();
+    const normalized = email.trim().toLowerCase();
+    const existing = useDemoStore
+      .getState()
+      .db.newsletterSubscribers.find((s) => s.email.toLowerCase() === normalized);
+    if (existing) {
+      useDemoStore.getState().updateDb((db) => ({
+        ...db,
+        newsletterSubscribers: db.newsletterSubscribers.map((s) =>
+          s.id === existing.id ? { ...s, status: "subscribed" } : s
+        ),
+      }));
+      return { ...existing, status: "subscribed" };
+    }
+    const created: NewsletterSubscriber = {
+      id: `subsc_${Date.now()}`,
+      email: normalized,
+      subscribedAt: new Date().toISOString(),
+      status: "subscribed",
+    };
+    useDemoStore.getState().updateDb((db) => ({
+      ...db,
+      newsletterSubscribers: [created, ...db.newsletterSubscribers],
+    }));
+    return created;
   },
   async submitContactMessage(
     input: Omit<ContactMessage, "id" | "status" | "createdAt">
