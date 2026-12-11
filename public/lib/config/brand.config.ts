@@ -47,11 +47,11 @@ export const brandConfig = {
   },
   chartPalette: ["#14265B", "#EF863E", "#1F3A7A", "#F4B183", "#64748B"] as const,
   logos: {
-    // PLACEHOLDER – replace with official logo
-    fullDark: "/logo/songa-logo-full.svg",
-    fullLight: "/logo/songa-logo-full-white.svg",
-    markDark: "/logo/songa-mark.svg",
-    markLight: "/logo/songa-mark-white.svg",
+    officialPng: "/logo/Songa Scholars Foundation Logo.png",
+    fullDark: "/logo/Songa Scholars Foundation Logo.png",
+    fullLight: "/logo/Songa Scholars Foundation Logo.png",
+    markDark: "/logo/Songa Scholars Foundation Logo.png",
+    markLight: "/logo/Songa Scholars Foundation Logo.png",
   },
   socials: {
     linkedin: [

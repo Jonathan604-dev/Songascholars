@@ -27,24 +27,21 @@ export function Logo({
         ? "Songa Girls Initiative"
         : null;
 
-  const src =
-    variant === "mark"
-      ? isLight
-        ? brandConfig.logos.markLight
-        : brandConfig.logos.markDark
-      : isLight
-        ? brandConfig.logos.fullLight
-        : brandConfig.logos.fullDark;
+  const imgBoxClass = isLight
+    ? "rounded-[8px] bg-white px-2 py-1 shadow-xs"
+    : "";
 
   const content = subBrandName ? (
     <span className={cn("inline-flex items-center gap-3", className)}>
-      <Image
-        src={isLight ? brandConfig.logos.markLight : brandConfig.logos.markDark}
-        alt={`${subBrandName} mark`}
-        width={40}
-        height={40}
-        className="h-10 w-10 shrink-0"
-      />
+      <span className={cn("inline-flex shrink-0 items-center", imgBoxClass)}>
+        <Image
+          src={brandConfig.logos.officialPng}
+          alt={`${subBrandName} logo`}
+          width={44}
+          height={44}
+          className="h-10 w-auto object-contain"
+        />
+      </span>
       <span className="flex flex-col leading-tight">
         <span
           className={cn(
@@ -65,17 +62,39 @@ export function Logo({
       </span>
     </span>
   ) : (
-    <Image
-      src={src}
-      alt={brandConfig.organizationName}
-      width={variant === "mark" ? 40 : 196}
-      height={48}
-      className={cn(
-        variant === "mark" ? "h-10 w-10" : "h-11 w-auto",
-        "shrink-0",
-        className
+    <span className={cn("inline-flex items-center gap-2.5", className)}>
+      <span className={cn("inline-flex shrink-0 items-center", imgBoxClass)}>
+        <Image
+          src={brandConfig.logos.officialPng}
+          alt={brandConfig.organizationName}
+          width={variant === "mark" ? 40 : 148}
+          height={44}
+          className={cn(
+            variant === "mark" ? "h-9 w-9 object-contain" : "h-10 w-auto object-contain"
+          )}
+        />
+      </span>
+      {variant === "full" && (
+        <span className="hidden sm:flex flex-col leading-tight">
+          <span
+            className={cn(
+              "font-serif text-sm font-bold tracking-tight",
+              isLight ? "text-white" : "text-[#14265B]"
+            )}
+          >
+            Songa Scholars
+          </span>
+          <span
+            className={cn(
+              "text-[10px] font-bold tracking-[0.18em] uppercase",
+              isLight ? "text-[#EF863E]" : "text-[#D9702A]"
+            )}
+          >
+            Foundation
+          </span>
+        </span>
       )}
-    />
+    </span>
   );
 
   if (href) {

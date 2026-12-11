@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   },
   description: siteConfig.defaultDescription,
   icons: {
-    icon: "/logo/songa-mark.svg",
+    icon: "/logo/Songa Scholars Foundation Logo.png",
   },
 };
 
