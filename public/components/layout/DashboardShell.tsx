@@ -66,6 +66,8 @@ import { DemoBanner } from "@/components/shared/DemoMarkers";
 import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { DashboardCommandPalette } from "@/components/dashboard/DashboardCommandPalette";
+import { siteConfig } from "@/lib/config/site.config";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -157,6 +159,20 @@ export function DashboardSidebar({
   const pathname = usePathname() || "/";
   const roleDef = ROLES_CONFIG[role];
 
+  const groupedSections = React.useMemo(() => {
+    const groups: { section: string; items: typeof roleDef.navItems }[] = [];
+    roleDef.navItems.forEach((item) => {
+      const sectionName = item.section ?? "Menu";
+      const existing = groups.find((g) => g.section === sectionName);
+      if (existing) {
+        existing.items.push(item);
+      } else {
+        groups.push({ section: sectionName, items: [item] });
+      }
+    });
+    return groups;
+  }, [roleDef.navItems]);
+
   return (
     <TooltipProvider delayDuration={150}>
       <aside
@@ -199,49 +215,60 @@ export function DashboardSidebar({
           </div>
         )}
 
-        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
-          {roleDef.navItems.map((item) => {
-            const Icon = ICON_MAP[item.icon] ?? LayoutDashboard;
-            const isActive =
-              item.href === roleDef.baseRoute
-                ? pathname === item.href
-                : pathname.startsWith(item.href);
+        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
+          {groupedSections.map((group) => (
+            <div key={group.section} className="space-y-1">
+              {!collapsed ? (
+                <p className="px-3 pb-1 text-[10px] font-bold tracking-widest text-white/50 uppercase">
+                  {group.section}
+                </p>
+              ) : (
+                <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
+              )}
+              {group.items.map((item) => {
+                const Icon = ICON_MAP[item.icon] ?? LayoutDashboard;
+                const isActive =
+                  item.href === roleDef.baseRoute
+                    ? pathname === item.href
+                    : pathname.startsWith(item.href);
 
-            const linkEl = (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onNavigate}
-                className={cn(
-                  "relative flex items-center gap-3 rounded-[8px] px-3 py-2.5 text-sm font-medium transition-colors",
-                  isActive
-                    ? "bg-[#1F3A7A] font-bold text-white"
-                    : "text-white/80 hover:bg-[#1F3A7A]/60 hover:text-white",
-                  collapsed && "justify-center px-2"
-                )}
-              >
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-y-1.5 left-0 w-1 rounded-r-full bg-[#EF863E]"
-                  />
-                )}
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </Link>
-            );
+                const linkEl = (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onNavigate}
+                    className={cn(
+                      "relative flex items-center gap-3 rounded-[8px] px-3 py-2 text-sm font-medium transition-colors",
+                      isActive
+                        ? "bg-[#1F3A7A] font-bold text-white"
+                        : "text-white/80 hover:bg-[#1F3A7A]/60 hover:text-white",
+                      collapsed && "justify-center px-2"
+                    )}
+                  >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-1.5 left-0 w-1 rounded-r-full bg-[#EF863E]"
+                      />
+                    )}
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </Link>
+                );
 
-            if (collapsed) {
-              return (
-                <Tooltip key={item.href}>
-                  <TooltipTrigger asChild>{linkEl}</TooltipTrigger>
-                  <TooltipContent side="right">{item.label}</TooltipContent>
-                </Tooltip>
-              );
-            }
+                if (collapsed) {
+                  return (
+                    <Tooltip key={item.href}>
+                      <TooltipTrigger asChild>{linkEl}</TooltipTrigger>
+                      <TooltipContent side="right">{item.label}</TooltipContent>
+                    </Tooltip>
+                  );
+                }
 
-            return linkEl;
-          })}
+                return linkEl;
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="border-t border-white/10 p-2">
@@ -277,9 +304,11 @@ export function DashboardHeader({
   onOpenSearch,
   onLogout,
 }: DashboardHeaderProps) {
+  const pathname = usePathname() || "/";
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const roleDef = ROLES_CONFIG[role];
+  const isDashboardHome = pathname === roleDef.baseRoute;
   const notifications = state.db.notifications.filter(
     (n) => n.userId === user?.id
   );
@@ -299,10 +328,12 @@ export function DashboardHeader({
             <Menu className="h-5 w-5" />
           </Button>
           <div className="min-w-0">
-            <h2 className="truncate font-serif text-lg font-bold text-[#14265B] sm:text-xl">
+            <h1 className="truncate font-serif text-lg font-bold text-[#14265B] sm:text-xl">
               {title}
-            </h2>
-            <Breadcrumbs className="mb-0 hidden sm:block" />
+            </h1>
+            {!isDashboardHome && (
+              <Breadcrumbs className="mb-0 hidden sm:block" />
+            )}
           </div>
         </div>
 
@@ -373,6 +404,13 @@ export function DashboardHeader({
               <DropdownMenuItem asChild>
                 <Link href={`${roleDef.baseRoute}/settings`}>Settings</Link>
               </DropdownMenuItem>
+              {siteConfig.demoMode && (
+                <DropdownMenuItem
+                  onSelect={() => state.setRoleSwitcherOpen(true)}
+                >
+                  Switch role – demo only
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={onLogout} className="text-[#B91C1C]">
                 Logout
@@ -396,6 +434,7 @@ export function DashboardShell({
 }) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [searchOpen, setSearchOpen] = React.useState(false);
   const collapsed = useDemoStore((s) => s.sidebarCollapsed);
   const setCollapsed = useDemoStore((s) => s.setSidebarCollapsed);
   const setSession = useDemoStore((s) => s.setSession);
@@ -438,12 +477,19 @@ export function DashboardShell({
           title={pageTitle}
           role={role}
           onOpenMobileMenu={() => setMobileOpen(true)}
+          onOpenSearch={() => setSearchOpen(true)}
           onLogout={handleLogout}
         />
         <main id="main-content" className="flex-1 p-4 sm:p-6">
           {children}
         </main>
       </div>
+
+      <DashboardCommandPalette
+        role={role}
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+      />
     </div>
   );
 }

@@ -24,6 +24,11 @@ export interface DemoStoreState {
   simulateSlowNetwork: boolean;
   compactTables: boolean;
   reducedMotionPreference: boolean;
+  roleSwitcherOpen: boolean;
+  notificationPreferences: Record<
+    "Application" | "Training" | "Event" | "System" | "Message" | "Finance",
+    boolean
+  >;
   failedLoginAttempts: number;
   loginLockedUntil: number | null;
 
@@ -39,6 +44,11 @@ export interface DemoStoreState {
   setSimulateSlowNetwork: (enabled: boolean) => void;
   setCompactTables: (compact: boolean) => void;
   setReducedMotionPreference: (reduced: boolean) => void;
+  setRoleSwitcherOpen: (open: boolean) => void;
+  setNotificationPreference: (
+    category: "Application" | "Training" | "Event" | "System" | "Message" | "Finance",
+    enabled: boolean
+  ) => void;
   recordFailedLogin: () => void;
   resetLoginLockout: () => void;
   updateDb: (updater: (prev: DemoDatabase) => DemoDatabase) => void;
@@ -106,6 +116,15 @@ export const useDemoStore = create<DemoStoreState>()(
       simulateSlowNetwork: false,
       compactTables: false,
       reducedMotionPreference: false,
+      roleSwitcherOpen: false,
+      notificationPreferences: {
+        Application: true,
+        Training: true,
+        Event: true,
+        System: true,
+        Message: true,
+        Finance: true,
+      },
       failedLoginAttempts: 0,
       loginLockedUntil: null,
 
@@ -166,6 +185,14 @@ export const useDemoStore = create<DemoStoreState>()(
       setCompactTables: (compact) => set({ compactTables: compact }),
       setReducedMotionPreference: (reduced) =>
         set({ reducedMotionPreference: reduced }),
+      setRoleSwitcherOpen: (open) => set({ roleSwitcherOpen: open }),
+      setNotificationPreference: (category, enabled) =>
+        set((state) => ({
+          notificationPreferences: {
+            ...state.notificationPreferences,
+            [category]: enabled,
+          },
+        })),
 
       recordFailedLogin: () => {
         const attempts = get().failedLoginAttempts + 1;
@@ -205,6 +232,7 @@ export const useDemoStore = create<DemoStoreState>()(
         sidebarCollapsed: state.sidebarCollapsed,
         compactTables: state.compactTables,
         reducedMotionPreference: state.reducedMotionPreference,
+        notificationPreferences: state.notificationPreferences,
       }),
     }
   )

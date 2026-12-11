@@ -26,7 +26,8 @@ export function DemoRoleSwitcher() {
   const router = useRouter();
   const state = useDemoStore();
   const activeUser = getActiveDemoUser(state);
-  const [open, setOpen] = React.useState(false);
+  const open = useDemoStore((s) => s.roleSwitcherOpen);
+  const setOpen = useDemoStore((s) => s.setRoleSwitcherOpen);
   const [resetConfirmOpen, setResetConfirmOpen] = React.useState(false);
 
   if (!siteConfig.demoMode) return null;
