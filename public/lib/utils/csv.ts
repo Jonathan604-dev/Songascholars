@@ -1,5 +1,6 @@
 import { formatInTimeZone } from "date-fns-tz";
 import { brandConfig } from "@/lib/config/brand.config";
+import { useDemoStore } from "@/lib/store/demo-store";
 
 function escapeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -51,4 +52,24 @@ export function exportToCsv<T>(
   anchor.click();
   document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
+
+  const state = useDemoStore.getState();
+  const actorId = state.session?.userId;
+  if (actorId) {
+    state.updateDb((db) => ({
+      ...db,
+      auditLogs: [
+        {
+          id: `aud_${Date.now()}`,
+          userId: actorId,
+          action: "export",
+          module: safeModule,
+          timestamp: new Date().toISOString(),
+          description: `Exported ${rows.length} record(s) to ${filename}`,
+          status: "success" as const,
+        },
+        ...db.auditLogs,
+      ],
+    }));
+  }
 }

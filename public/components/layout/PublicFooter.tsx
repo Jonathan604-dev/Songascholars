@@ -5,6 +5,10 @@ import Link from "next/link";
 import { Mail, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/shared/Logo";
+import {
+  InstagramLogo,
+  LinkedInLogo,
+} from "@/components/shared/SocialBrandIcons";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -143,8 +147,11 @@ export function PublicFooter() {
             <TooltipProvider delayDuration={150}>
               <div className="mt-4 space-y-4 text-xs">
                 <div>
-                  <p className="font-bold text-[#EF863E]">LinkedIn</p>
-                  <ul className="mt-1.5 space-y-1.5">
+                  <p className="flex items-center gap-1.5 font-bold text-[#EF863E]">
+                    <LinkedInLogo className="h-4 w-4" />
+                    <span>LinkedIn</span>
+                  </p>
+                  <ul className="mt-2 space-y-2">
                     {brandConfig.socials.linkedin.map((acc) => (
                       <li key={acc.label}>
                         <Tooltip>
@@ -154,9 +161,10 @@ export function PublicFooter() {
                               onClick={(e) => {
                                 if (acc.comingSoon) e.preventDefault();
                               }}
-                              className="text-white/80 hover:text-white underline decoration-white/30 underline-offset-4"
+                              className="inline-flex items-center gap-2 text-white/85 hover:text-white underline decoration-white/30 underline-offset-4"
                             >
-                              {acc.label}
+                              <LinkedInLogo className="h-3.5 w-3.5" />
+                              <span>{acc.label}</span>
                             </a>
                           </TooltipTrigger>
                           <TooltipContent>Link coming soon</TooltipContent>
@@ -166,8 +174,11 @@ export function PublicFooter() {
                   </ul>
                 </div>
                 <div>
-                  <p className="font-bold text-[#EF863E]">Instagram</p>
-                  <ul className="mt-1.5 space-y-1.5">
+                  <p className="flex items-center gap-1.5 font-bold text-[#EF863E]">
+                    <InstagramLogo className="h-4 w-4" />
+                    <span>Instagram</span>
+                  </p>
+                  <ul className="mt-2 space-y-2">
                     {brandConfig.socials.instagram.map((acc) => (
                       <li key={acc.label}>
                         <Tooltip>
@@ -177,9 +188,10 @@ export function PublicFooter() {
                               onClick={(e) => {
                                 if (acc.comingSoon) e.preventDefault();
                               }}
-                              className="text-white/80 hover:text-white underline decoration-white/30 underline-offset-4"
+                              className="inline-flex items-center gap-2 text-white/85 hover:text-white underline decoration-white/30 underline-offset-4"
                             >
-                              {acc.label}
+                              <InstagramLogo className="h-3.5 w-3.5" />
+                              <span>{acc.label}</span>
                             </a>
                           </TooltipTrigger>
                           <TooltipContent>Link coming soon</TooltipContent>

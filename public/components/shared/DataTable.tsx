@@ -37,6 +37,7 @@ import { SearchInput } from "@/components/shared/SearchInput";
 import { PagePagination } from "@/components/shared/PagePagination";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/States";
 import { exportToCsv, type CsvColumn } from "@/lib/utils/csv";
+import { useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 
 export interface DataTableProps<TData> {
@@ -77,10 +78,14 @@ export function DataTable<TData>({
   onRetry,
   emptyTitle = "No records found",
   emptyDescription = "Try adjusting your search or filters.",
-  initialPageSize = 10,
+  initialPageSize,
   compact = false,
   onSelectionChange,
 }: DataTableProps<TData>) {
+  const configuredPageSize = useDemoStore(
+    (s) => s.db.platformSettings.defaultPageSize
+  );
+  const resolvedPageSize = initialPageSize ?? (configuredPageSize || 10);
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [columnVisibility, setColumnVisibility] =
@@ -137,7 +142,7 @@ export function DataTable<TData>({
       rowSelection,
     },
     initialState: {
-      pagination: { pageIndex: 0, pageSize: initialPageSize },
+      pagination: { pageIndex: 0, pageSize: resolvedPageSize },
     },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,

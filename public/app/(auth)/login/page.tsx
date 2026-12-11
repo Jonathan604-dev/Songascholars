@@ -5,18 +5,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ChevronDown, Info, Lock } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { PrimaryButton } from "@/components/shared/ActionButtons";
+import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { PasswordInput } from "@/components/auth/PasswordStrengthInput";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { getDashboardBaseRoute } from "@/lib/config/roles.config";
-import { DEMO_ACCOUNTS_LIST, DEMO_PASSWORD } from "@/lib/mock-data/users";
 import { authService } from "@/lib/services";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { loginSchema } from "@/lib/validations";
@@ -32,7 +29,6 @@ function LoginPageContent() {
   const loginLockedUntil = useDemoStore((s) => s.loginLockedUntil);
   const failedLoginAttempts = useDemoStore((s) => s.failedLoginAttempts);
 
-  const [demoOpen, setDemoOpen] = React.useState(true);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [nowTick, setNowTick] = React.useState(() => Date.now());
 
@@ -58,7 +54,6 @@ function LoginPageContent() {
     register,
     control,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -87,13 +82,6 @@ function LoginPageContent() {
         err instanceof Error ? err.message : "Email or password is incorrect"
       );
     }
-  };
-
-  const handleFillDemoAccount = (email: string) => {
-    setValue("email", email, { shouldValidate: true });
-    setValue("password", DEMO_PASSWORD, { shouldValidate: true });
-    setFormError(null);
-    toast.info(`Filled credentials for ${email} (in memory only).`);
   };
 
   return (
@@ -218,65 +206,14 @@ function LoginPageContent() {
         </Link>
       </p>
 
-      {/* Collapsible Demo Accounts Panel (Section 7.2) */}
-      <section className="rounded-[12px] border border-[#EF863E]/50 bg-[#F5F6FA]">
-        <button
-          type="button"
-          onClick={() => setDemoOpen((v) => !v)}
-          aria-expanded={demoOpen}
-          className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-bold text-[#14265B] cursor-pointer"
-        >
-          <span className="flex items-center gap-2">
-            <Info className="h-4 w-4 text-[#D9702A]" />
-            <span>Demo accounts (10 fictional roles)</span>
-          </span>
-          <ChevronDown
-            className={`h-4 w-4 transition-transform ${
-              demoOpen ? "rotate-180" : ""
-            }`}
-          />
-        </button>
-
-        {demoOpen && (
-          <div className="border-t border-[#E5E7EB] p-3 space-y-2">
-            <p className="text-[11px] text-[#64748B]">
-              Demo permission simulation – not production security. Click{" "}
-              <strong>Fill</strong> to populate credentials in memory (never
-              saved to storage).
-            </p>
-            <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-              {DEMO_ACCOUNTS_LIST.map((acc) => (
-                <div
-                  key={acc.userId}
-                  className="flex items-center justify-between gap-2 rounded-[8px] border border-[#E5E7EB] bg-white px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-bold text-[#14265B]">
-                        {acc.displayName}
-                      </span>
-                      <Badge variant="outline" className="text-[10px]">
-                        Fictional demo person
-                      </Badge>
-                    </div>
-                    <p className="truncate text-[#64748B]">
-                      {acc.email} · {acc.assignment}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => handleFillDemoAccount(acc.email)}
-                  >
-                    Fill
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
+      <div className="pt-2">
+        <SecondaryButton asChild className="w-full">
+          <Link href="/">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Back to Homepage</span>
+          </Link>
+        </SecondaryButton>
+      </div>
     </div>
   );
 }

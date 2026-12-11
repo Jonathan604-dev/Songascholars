@@ -1,17 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --brand-blue: #14265b;
-  --brand-blue-900: #0e1b42;
-  --brand-blue-700: #1f3a7a;
-  --brand-blue-100: #e6eaf4;
+  --brand-blue: #14265B;
+  --brand-blue-900: #0E1B42;
+  --brand-blue-700: #1F3A7A;
+  --brand-blue-100: #E6EAF4;
 
-  --brand-orange: #ef863e;
-  --brand-orange-600: #d9702a;
+  --brand-orange: #EF863E;
+  --brand-orange-600: #D9702A;
   --brand-orange-100: #fdeee3;
 
   --brand-white: #ffffff;
-  --bg-light: #f5f6fa;
+  --bg-light: #F5F6FA;
   --border: #e5e7eb;
   --text-muted: #64748b;
   --text-main: #1e293b;
@@ -80,7 +80,7 @@ h4 {
 
 /* WCAG 2.2 AA Focus Ring: Orange 2px outline with offset */
 :focus-visible {
-  outline: 2px solid #ef863e;
+  outline: 2px solid #EF863E;
   outline-offset: 2px;
 }
 
@@ -89,7 +89,7 @@ h4 {
   left: -9999px;
   top: 0;
   z-index: 100;
-  background: #14265b;
+  background: #14265B;
   color: #ffffff;
   padding: 0.75rem 1.25rem;
   font-weight: 700;

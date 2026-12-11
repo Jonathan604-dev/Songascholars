@@ -159,9 +159,10 @@ export function DashboardSidebar({
   const pathname = usePathname() || "/";
   const roleDef = ROLES_CONFIG[role];
 
+  const navItems = roleDef.navItems;
   const groupedSections = React.useMemo(() => {
-    const groups: { section: string; items: typeof roleDef.navItems }[] = [];
-    roleDef.navItems.forEach((item) => {
+    const groups: { section: string; items: typeof navItems }[] = [];
+    navItems.forEach((item) => {
       const sectionName = item.section ?? "Menu";
       const existing = groups.find((g) => g.section === sectionName);
       if (existing) {
@@ -171,7 +172,7 @@ export function DashboardSidebar({
       }
     });
     return groups;
-  }, [roleDef.navItems]);
+  }, [navItems]);
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -310,7 +311,9 @@ export function DashboardHeader({
   const roleDef = ROLES_CONFIG[role];
   const isDashboardHome = pathname === roleDef.baseRoute;
   const notifications = state.db.notifications.filter(
-    (n) => n.userId === user?.id
+    (n) =>
+      n.userId === user?.id &&
+      (state.notificationPreferences[n.category] ?? true)
   );
 
   return (

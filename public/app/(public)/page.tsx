@@ -22,6 +22,7 @@ import {
   OpportunityCard,
 } from "@/components/public/PublicCards";
 import { EmptyState } from "@/components/shared/States";
+import { buildOrganizationJsonLd } from "@/lib/seo/metadata";
 import { useDemoStore } from "@/lib/store/demo-store";
 import type { Opportunity } from "@/types";
 
@@ -71,8 +72,16 @@ export default function HomePage() {
     [testimonials]
   );
 
+  const organizationSchema = React.useMemo(() => buildOrganizationJsonLd(), []);
+
   return (
     <main id="main-content">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(organizationSchema),
+        }}
+      />
       {/* A. Hero */}
       <section className="relative overflow-hidden bg-[#14265B] text-white">
         {heroImage && (

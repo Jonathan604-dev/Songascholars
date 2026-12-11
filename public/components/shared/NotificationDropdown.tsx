@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Bell, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +27,7 @@ export function NotificationDropdown({
   onMarkAllRead,
   viewAllHref,
 }: NotificationDropdownProps) {
+  const router = useRouter();
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
@@ -73,7 +75,12 @@ export function NotificationDropdown({
                 <li key={item.id}>
                   <button
                     type="button"
-                    onClick={() => onMarkRead(item.id)}
+                    onClick={() => {
+                      onMarkRead(item.id);
+                      if (item.link) {
+                        router.push(item.link);
+                      }
+                    }}
                     className={cn(
                       "w-full px-4 py-3 text-left transition-colors hover:bg-[#F5F6FA] cursor-pointer",
                       !item.read && "bg-[#E6EAF4]/50"

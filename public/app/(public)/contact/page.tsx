@@ -6,6 +6,10 @@ import { ExternalLink, Mail, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
+import {
+  InstagramLogo,
+  LinkedInLogo,
+} from "@/components/shared/SocialBrandIcons";
 import { FormField } from "@/components/forms/FormField";
 import {
   Accordion,
@@ -298,10 +302,11 @@ function ContactPageContent() {
             <CardContent className="space-y-4 text-sm">
               <TooltipProvider delayDuration={150}>
                 <div>
-                  <p className="text-xs font-bold text-[#D9702A] uppercase">
-                    LinkedIn
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-[#D9702A] uppercase">
+                    <LinkedInLogo className="h-4 w-4" />
+                    <span>LinkedIn</span>
                   </p>
-                  <ul className="mt-1 space-y-1">
+                  <ul className="mt-2 space-y-1.5">
                     {brandConfig.socials.linkedin.map((acc) => (
                       <li key={acc.label}>
                         <Tooltip>
@@ -311,9 +316,10 @@ function ContactPageContent() {
                               onClick={(e) => {
                                 if (acc.comingSoon) e.preventDefault();
                               }}
-                              className="text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
+                              className="inline-flex items-center gap-2 text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
                             >
-                              {acc.label}
+                              <LinkedInLogo className="h-3.5 w-3.5" />
+                              <span>{acc.label}</span>
                             </a>
                           </TooltipTrigger>
                           <TooltipContent>Link coming soon</TooltipContent>
@@ -323,10 +329,11 @@ function ContactPageContent() {
                   </ul>
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-[#D9702A] uppercase">
-                    Instagram
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-[#D9702A] uppercase">
+                    <InstagramLogo className="h-4 w-4" />
+                    <span>Instagram</span>
                   </p>
-                  <ul className="mt-1 space-y-1">
+                  <ul className="mt-2 space-y-1.5">
                     {brandConfig.socials.instagram.map((acc) => (
                       <li key={acc.label}>
                         <Tooltip>
@@ -336,9 +343,10 @@ function ContactPageContent() {
                               onClick={(e) => {
                                 if (acc.comingSoon) e.preventDefault();
                               }}
-                              className="text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
+                              className="inline-flex items-center gap-2 text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
                             >
-                              {acc.label}
+                              <InstagramLogo className="h-3.5 w-3.5" />
+                              <span>{acc.label}</span>
                             </a>
                           </TooltipTrigger>
                           <TooltipContent>Link coming soon</TooltipContent>

@@ -1,6 +1,10 @@
 import { mockApplicationsService } from "./applications.service";
 import { mockAuthService } from "./auth.service";
 import { learningService } from "./learning.service";
+import { operationsService } from "./operations.service";
+import { cmsService } from "./cms.service";
+import { financeService } from "./finance.service";
+import { adminService } from "./admin.service";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { paginateList, simulateLatency } from "./service-utils";
 import type {
@@ -13,16 +17,19 @@ import type {
   NewsletterSubscriber,
   Notification,
   Opportunity,
-  Product,
   Program,
-  Sale,
-  Transaction,
   User,
 } from "@/types";
 
 export const authService = mockAuthService;
 export const applicationsService = mockApplicationsService;
-export { learningService };
+export {
+  learningService,
+  operationsService,
+  cmsService,
+  financeService,
+  adminService,
+};
 
 export const programsService = {
   async list(): Promise<Program[]> {
@@ -180,52 +187,6 @@ export const contentService = {
   },
 };
 
-export const financeService = {
-  async listTransactions(params: ListParams = {}) {
-    await simulateLatency();
-    const items = [...useDemoStore.getState().db.transactions];
-    return paginateList(items, params);
-  },
-  async listProducts(): Promise<Product[]> {
-    await simulateLatency();
-    return useDemoStore.getState().db.products;
-  },
-  async recordSale(input: Omit<Sale, "id">): Promise<Sale> {
-    await simulateLatency();
-    const sale: Sale = { ...input, id: `sal_${Date.now()}` };
-    useDemoStore.getState().updateDb((db) => {
-      const products = db.products.map((p) => {
-        if (p.id !== input.productId) return p;
-        const nextStock = Math.max(0, p.stock - input.quantity);
-        return {
-          ...p,
-          stock: nextStock,
-          status: nextStock === 0 ? ("out_of_stock" as const) : p.status,
-        };
-      });
-      const incomeTxn: Transaction = {
-        id: `txn_${Date.now()}`,
-        type: "income",
-        category: "Scrunchies Sales",
-        amountRwf: input.quantity * input.unitPriceRwf,
-        date: input.date,
-        programId: "prg_girls_initiative",
-        description: `Demo scrunchie sale (${input.channel})`,
-        attachments: [],
-        recordedBy: useDemoStore.getState().session?.userId ?? "usr_demo_finance",
-        isDemo: true,
-      };
-      return {
-        ...db,
-        products,
-        sales: [sale, ...db.sales],
-        transactions: [incomeTxn, ...db.transactions],
-      };
-    });
-    return sale;
-  },
-};
-
 export const usersService = {
   async list(params: ListParams = {}) {
     await simulateLatency();
@@ -251,6 +212,18 @@ export const usersService = {
         updated = { ...u, ...patch };
         return updated;
       }),
+      auditLogs: [
+        {
+          id: `aud_${Date.now()}`,
+          userId,
+          action: "edit",
+          module: "users",
+          timestamp: new Date().toISOString(),
+          description: `Updated user profile details for ${userId}`,
+          status: "success" as const,
+        },
+        ...db.auditLogs,
+      ],
     }));
     if (!updated) throw new Error("User not found.");
     return updated;

@@ -40,12 +40,14 @@ export function PublicHeader() {
   return (
     <header
       className={cn(
-        "sticky top-0 z-40 border-b border-[#E5E7EB] bg-white/95 backdrop-blur-sm transition-all duration-150",
-        compact ? "py-2 shadow-sm" : "py-3.5"
+        "sticky top-0 z-40 border-b border-[#9E4A18] bg-[#C26227] text-white transition-all duration-150",
+        compact ? "py-2 shadow-md" : "py-3 shadow-sm"
       )}
     >
       <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 sm:px-6">
-        <Logo variant="full" tone="dark" href="/" />
+        <div className="rounded-[10px] bg-white px-2.5 py-1 shadow-sm">
+          <Logo variant="full" tone="dark" href="/" />
+        </div>
 
         <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-1">
           {siteConfig.headerNav.map((item) => {
@@ -57,14 +59,13 @@ export function PublicHeader() {
                     <button
                       type="button"
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-[8px] px-3 py-2 text-sm font-bold transition-colors hover:bg-[#E6EAF4] hover:text-[#14265B] cursor-pointer",
-                        active
-                          ? "text-[#14265B] underline decoration-[#EF863E] decoration-2 underline-offset-8"
-                          : "text-[#1E293B]"
+                        "inline-flex items-center gap-1 rounded-[8px] px-3 py-2 text-sm font-bold text-white transition-colors hover:bg-white/15 cursor-pointer",
+                        active &&
+                          "underline decoration-white decoration-2 underline-offset-8"
                       )}
                     >
                       <span>{item.label}</span>
-                      <ChevronDown className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
+                      <ChevronDown className="h-4 w-4 text-white/85" aria-hidden="true" />
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-72 p-2">
@@ -74,7 +75,7 @@ export function PublicHeader() {
                           href={child.href}
                           className="flex flex-col items-start gap-0.5 py-2"
                         >
-                          <span className="font-bold text-[#14265B]">
+                          <span className="font-bold text-[#7C320B]">
                             {child.label}
                           </span>
                           {child.description && (
@@ -96,10 +97,10 @@ export function PublicHeader() {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "rounded-[8px] px-3 py-2 text-sm font-bold transition-colors hover:bg-[#E6EAF4] hover:text-[#14265B]",
+                  "rounded-[8px] px-3 py-2 text-sm font-bold transition-colors hover:bg-white/15",
                   active
-                    ? "text-[#14265B] underline decoration-[#EF863E] decoration-2 underline-offset-8"
-                    : "text-[#1E293B]"
+                    ? "text-white underline decoration-white decoration-2 underline-offset-8"
+                    : "text-white/95"
                 )}
               >
                 {item.label}
@@ -109,23 +110,32 @@ export function PublicHeader() {
         </nav>
 
         <div className="hidden lg:flex items-center gap-2.5 shrink-0">
-          <SecondaryButton size="sm" asChild>
+          <SecondaryButton
+            size="sm"
+            tone="light"
+            className="rounded-full border-white/75 text-white hover:bg-white/15"
+            asChild
+          >
             <Link href="/login">Login</Link>
           </SecondaryButton>
-          <PrimaryButton size="sm" asChild>
+          <Button
+            size="sm"
+            className="rounded-full bg-white text-[#14265B] hover:bg-[#E6EAF4] font-bold px-5 shadow-sm"
+            asChild
+          >
             <Link href="/opportunities">Apply Now</Link>
-          </PrimaryButton>
+          </Button>
         </div>
 
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon"
           onClick={() => setMobileOpen(true)}
           aria-label="Open menu"
-          className="lg:hidden"
+          className="lg:hidden border border-white/40 text-white hover:bg-white/15"
         >
-          <Menu className="h-5 w-5 text-[#14265B]" />
+          <Menu className="h-5 w-5 text-white" />
         </Button>
       </div>
 
@@ -145,7 +155,7 @@ export function PublicHeader() {
                   className={cn(
                     "block rounded-[8px] px-3 py-2.5 text-base font-bold",
                     isActive(item.href)
-                      ? "bg-[#E6EAF4] text-[#14265B] border-l-4 border-[#EF863E]"
+                      ? "bg-[#E6EAF4] text-[#14265B] border-l-4 border-[#C26227]"
                       : "text-[#1E293B] hover:bg-[#F5F6FA]"
                   )}
                 >

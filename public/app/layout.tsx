@@ -19,11 +19,36 @@ const lato = Lato({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteConfig.siteUrl),
   title: {
-    default: siteConfig.siteName,
+    default: `${siteConfig.siteName} | Preparation Before Opportunity`,
     template: siteConfig.defaultTitlePattern,
   },
   description: siteConfig.defaultDescription,
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_RW",
+    siteName: siteConfig.siteName,
+    title: `${siteConfig.siteName} | Preparation Before Opportunity`,
+    description: siteConfig.defaultDescription,
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "Songa Scholars Foundation — Preparation Before Opportunity",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${siteConfig.siteName} | Preparation Before Opportunity`,
+    description: siteConfig.defaultDescription,
+    images: ["/opengraph-image"],
+  },
   icons: {
     icon: "/logo/Songa Scholars Foundation Logo.png",
   },

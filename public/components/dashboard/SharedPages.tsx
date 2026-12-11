@@ -31,7 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { notificationsService, usersService } from "@/lib/services";
+import { auditService, notificationsService, usersService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { ALL_COUNTRIES } from "@/lib/utils/countries";
 import { formatDateTime } from "@/lib/utils/formatters";
@@ -56,13 +56,17 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
 
   const items = React.useMemo(() => {
     return state.db.notifications
-      .filter((n) => n.userId === user?.id)
+      .filter(
+        (n) =>
+          n.userId === user?.id &&
+          (state.notificationPreferences[n.category] ?? true)
+      )
       .filter((n) => category === "All" || n.category === category)
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
-  }, [state.db.notifications, user?.id, category]);
+  }, [state.db.notifications, state.notificationPreferences, user?.id, category]);
 
   const unreadCount = items.filter((n) => !n.read).length;
 
@@ -427,6 +431,15 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           description="In this demo, your session will be signed out and the request recorded in the audit log."
           confirmLabel="Confirm request"
           onConfirm={() => {
+            if (user) {
+              auditService.log({
+                userId: user.id,
+                action: "delete",
+                module: "users",
+                description: `Simulated account deletion request submitted for ${user.email}`,
+                status: "success",
+              });
+            }
             state.setSession(null);
             toast.success("Account deletion request simulated in demo.");
             router.push("/login");
