@@ -1,5 +1,6 @@
 import { mockApplicationsService } from "./applications.service";
 import { mockAuthService } from "./auth.service";
+import { learningService } from "./learning.service";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { paginateList, simulateLatency } from "./service-utils";
 import type {
@@ -21,6 +22,7 @@ import type {
 
 export const authService = mockAuthService;
 export const applicationsService = mockApplicationsService;
+export { learningService };
 
 export const programsService = {
   async list(): Promise<Program[]> {

@@ -1,4 +1,4 @@
-import type { Event } from "@/types";
+import type { Event, TrainingSession } from "@/types";
 
 function toIcsDateTime(dateStr: string, timeStr: string): string {
   const cleanDate = dateStr.replace(/-/g, "");
@@ -45,6 +45,49 @@ export function downloadEventIcs(event: Event): void {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = `${event.slug}.ics`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+export function buildSessionIcsContent(
+  session: TrainingSession,
+  cohortName = "Songa Training Session"
+): string {
+  const dtStart = toIcsDateTime(session.date, session.startTime);
+  const dtEnd = toIcsDateTime(session.date, session.endTime);
+  const dtStamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Songa Scholars Foundation//Demo Training//EN",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:${session.id}@songascholars.demo`,
+    `DTSTAMP:${dtStamp}`,
+    `DTSTART;TZID=Africa/Kigali:${dtStart}`,
+    `DTEND;TZID=Africa/Kigali:${dtEnd}`,
+    `SUMMARY:${escapeIcsText(session.title)}`,
+    `DESCRIPTION:${escapeIcsText(cohortName)}`,
+    `LOCATION:${escapeIcsText(session.location || session.meetingLink || "Kigali, Rwanda")}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+}
+
+export function downloadSessionIcs(
+  session: TrainingSession,
+  cohortName?: string
+): void {
+  if (typeof window === "undefined") return;
+  const content = buildSessionIcsContent(session, cohortName);
+  const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${session.id}.ics`;
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
