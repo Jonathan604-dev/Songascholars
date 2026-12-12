@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SongaAgentWidget } from "@/components/agent/SongaAgentWidget";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { useDemoStore } from "@/lib/store/demo-store";
@@ -28,6 +29,7 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
       <PublicHeader />
       <div className="flex-1">{children}</div>
       <PublicFooter />
+      <SongaAgentWidget />
     </div>
   );
 }
