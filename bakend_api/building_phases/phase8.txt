@@ -1,0 +1,79 @@
+================================================================================
+PHASE 8: PROGRAM OPERATIONS, CMS, FINANCE & SCRUNCHIES ENTERPRISE APIs
+================================================================================
+
+OBJECTIVE
+---------
+Build all authenticated operational APIs for Program Coordinators, Program
+Managers, Content Editors, and Finance Officers — including safeguarding-enforced
+CMS publishing, budget threshold alerts (80% warning / 100% exceeded), and Girls'
+Scrunchies inventory & sales tracking.
+
+1. PROGRAM OPERATIONS (`bakend_api/src/routes/programs.routes.ts`)
+------------------------------------------------------------------
+- `GET/POST/PATCH /api/v1/programs` — manage programs & activities (enforces
+  2027 planned launch integrity: transitioning a 2027 planned activity to `active`
+  requires Manager/Admin/Super-Admin + audit log)
+- `GET/POST/PATCH /api/v1/programs/cohorts` — create cohorts, assign mentors,
+  view cohort rosters & attendance rollups
+- `GET/POST/PATCH /api/v1/programs/opportunities` — create/edit/publish/close
+  opportunities with Neon S3 cover flyer link; broadcasts `opportunity:updated`
+- `GET/POST/PATCH /api/v1/programs/evaluations` — Program Manager objectives,
+  expected outcomes, KPI indicators, recommendations (`draft | final`)
+- `GET /api/v1/programs/reports` — aggregated program KPIs (applications funnel,
+  enrollment %, attendance rate, completion %, CSV export)
+
+2. CONTENT MANAGEMENT SYSTEM (`bakend_api/src/routes/cms.routes.ts`)
+--------------------------------------------------------------------
+- `GET/PATCH /api/v1/cms/public-content` — update homepage hero, announcement
+  banner, about copy, core values, featureFlags, FAQ; invalidates public cache
+  & emits Socket.IO `cms:updated`
+- `GET/POST/PATCH/DELETE /api/v1/cms/articles` — draft/scheduled/published/archived
+  news & stories (with Neon S3 cover image); scheduled publishing job checks
+  `publish_at <= NOW()`
+- `GET/POST/PATCH/DELETE /api/v1/cms/events` & `GET /api/v1/cms/events/:id/registrations`
+  — manage events, cover flyers, attendee lists (authenticated staff only!), and
+  CSV export; broadcasts `event:updated`
+- `GET/POST/PATCH /api/v1/cms/testimonials` — **HARD SAFEGUARDING GATE**:
+  * Reject `status = 'approved'` with `422 Unprocessable Entity` if `is_minor === true`
+  * Reject `status = 'approved'` if `consent_recorded !== true` OR `verified !== true`
+  * Mirrors the Phase 1 PostgreSQL CHECK constraint for defense-in-depth!
+- `GET /api/v1/cms/newsletter/subscribers`, `PATCH .../unsubscribe`,
+  `POST /api/v1/cms/newsletter/campaigns/send` (logged & rate-limited)
+- `GET/PATCH /api/v1/cms/messages` — manage Contact Us, School Visit, Volunteer,
+  Partner, and Scrunchies Order enquiries (`new -> in_progress -> replied -> closed`,
+  assign staff, internal notes)
+
+3. FINANCE & SCRUNCHIES ENTERPRISE (`bakend_api/src/routes/finance.routes.ts`)
+------------------------------------------------------------------------------
+- `GET /api/v1/finance/overview` — RWF totals (income, expenses, net balance,
+  monthly trend, per-program spend vs budget)
+- `GET/POST/PATCH /api/v1/finance/transactions` — record income/expenses in RWF
+  (integer RWF — zero floating-point drift!), link private S3 receipt attachments,
+  approve pending expenses (`finance:approve`)
+- `GET/POST/PATCH /api/v1/finance/budgets` — per-program annual RWF budgets;
+  whenever an approved expense pushes utilization >= 80% or >= 100%, automatically
+  create Finance + Manager alert notifications and push via Socket.IO `finance:updated`!
+- `GET/POST/PATCH /api/v1/finance/products` — Girls' Scrunchies catalog & stock
+- `GET/POST /api/v1/finance/sales` — atomic transaction recording a scrunchie sale:
+  * Decrements `products.stock` (blocks overselling if `stock < quantity`)
+  * Auto-flips product status to `out_of_stock` when `stock === 0`
+  * Automatically creates a linked `income` transaction (`category: 'Scrunchies Sales'`)
+  * Broadcasts `finance:updated` + public shop cache invalidation!
+- `GET /api/v1/finance/reports/export` — CSV financial statement & budget report
+
+PAGES POWERED BY PHASE 8
+------------------------
+- Coordinator (12 remaining), Manager (11 remaining), Content Editor (14),
+  Finance Officer (12)
+
+PHASE 8 CHECKLIST
+-----------------
+- [ ] Implement program, cohort, opportunity, and evaluation endpoints with assigned-program scoping
+- [ ] Implement CMS endpoints for public content, articles, events, newsletter, and contact inbox
+- [ ] Enforce server-side testimonial safeguarding block (minor / missing consent / unverified -> 422)
+- [ ] Implement Finance RWF ledger, expense approvals, and private S3 receipt attachments
+- [ ] Implement automated 80% warning and 100% exceeded budget utilization alerts
+- [ ] Implement atomic Girls' Scrunchies sale transaction (stock decrement + auto income transaction + shop cache invalidation)
+- [ ] Emit Socket.IO invalidation events (`cms:updated`, `event:updated`, `opportunity:updated`, `finance:updated`) on every write
+- [ ] Write tests for testimonial safeguarding, budget 80%/100% triggers, and scrunchie stock race conditions

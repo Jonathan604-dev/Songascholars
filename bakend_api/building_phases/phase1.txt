@@ -1,0 +1,192 @@
+================================================================================
+PHASE 1: NEON POSTGRESQL DATABASE DESIGN, SCHEMA, CONSTRAINTS & SEED DATA
+================================================================================
+
+OBJECTIVE
+---------
+Provision the remote Neon PostgreSQL database, design the normalized relational
+schema covering every entity in the Songa Scholars Foundation platform, enforce
+safeguarding & data-integrity constraints at the database layer, run initial
+migrations, and build an idempotent seed script.
+
+TECH STACK & CONNECTIONS
+------------------------
+- Database: Neon Serverless PostgreSQL (remote, SSL required: `sslmode=require`)
+- ORM / Migrations: Prisma (`bakend_api/prisma/schema.prisma`)
+- Pooled URL (`DATABASE_URL`): used by runtime Express/Socket.IO queries
+- Direct URL (`DIRECT_URL`): used by `prisma migrate dev` / `prisma migrate deploy`
+- Timezone standard: Store all timestamps in UTC (`TIMESTAMPTZ`), render in `Africa/Kigali`
+
+CORE TABLES & RECORDS TO CREATE
+-------------------------------
+1. Identity, Auth & Security Tables:
+   - `users`: id (UUID), first_name, last_name, email (CITEXT/unique lowercase),
+     phone, country, date_of_birth, role (enum: 9 roles), status (active |
+     pending_verification | deactivated), password_hash (Argon2id — NEVER exposed),
+     avatar_media_id, education_level, school_or_institution, bio,
+     failed_login_attempts, locked_until, last_login_at, created_at, updated_at
+   - `guardian_consents`: id, user_id (FK -> users), guardian_name, relationship,
+     guardian_phone, guardian_email, consent_given, consent_date, created_at
+   - `user_sessions` (refresh tokens): id, user_id (FK -> users), token_hash
+     (SHA-256 of refresh token — never store raw token), family_id (for reuse
+     detection), ip_address, user_agent, remember_me, expires_at, revoked_at,
+     created_at
+   - `email_verification_tokens`: id, user_id, token_hash, expires_at, used_at
+   - `password_reset_tokens`: id, user_id, token_hash, expires_at, used_at
+   - `role_permissions`: id, role (enum), module (enum), actions (text[]),
+     scope (own | assigned | all), updated_by, updated_at (unique on role+module)
+   - `program_staff_assignments`: id, user_id, program_id, assignment_role
+     (manager | coordinator | mentor)
+
+2. Programs, Activities, Cohorts & Opportunities:
+   - `programs`: id, slug (unique), name, short_name, audience, description,
+     mission, status (active | paused | archived), manager_id (FK -> users),
+     created_at, updated_at
+   - `program_activities`: id, program_id (FK), name, description, status
+     (active | planned | completed), planned_year (nullable int — 2027 courses
+     MUST have status='planned', planned_year=2027), type (bootcamp |
+     school_sessions | course | training | social_enterprise)
+   - `cohorts`: id, activity_id (FK), name, start_date, end_date, location,
+     capacity, status (upcoming | in_progress | completed)
+   - `cohort_mentors`: cohort_id (FK), mentor_id (FK -> users) (composite PK)
+   - `opportunities`: id, slug (unique), title, program_id (FK), activity_id (FK),
+     category, summary, description, eligibility (jsonb), benefits (jsonb),
+     requirements (jsonb), age_min (default 15), age_max (default 35),
+     gender_focus (all | female), location, mode (in_person | online | hybrid),
+     opens_at, deadline, start_date, status (draft | open | closing_soon |
+     closed | coming_soon), cover_media_id (FK -> media_items), created_at, updated_at
+   - `opportunity_waitlist` ("Notify Me" for 2027 courses): id, opportunity_id (FK),
+     email (lowercase), created_at (unique on opportunity_id+email)
+
+3. Applications & Review Workflow:
+   - `applications`: id, reference (unique, e.g. APP-2026-0001), applicant_id (FK),
+     opportunity_id (FK), program_id (FK), status (9-state enum), current_step,
+     personal_info (jsonb), education_info (jsonb), motivation (jsonb),
+     experience_info (jsonb), recommendation (accept | reject | waitlist),
+     declaration_accepted, submitted_at, created_at, updated_at
+   - `uploaded_documents`: id, owner_id (FK -> users), application_id (nullable FK),
+     transaction_id (nullable FK), submission_id (nullable FK), s3_bucket,
+     s3_key (unique), file_name, size_bytes, mime_type, category, upload_status,
+     created_at
+   - `application_review_notes`: id, application_id (FK), author_id (FK),
+     author_role, note, visible_to_applicant (boolean default false), created_at
+   - `application_status_history`: id, application_id (FK), changed_by_id (FK),
+     from_status, to_status, note, changed_at
+
+4. Learning Delivery (Participant & Mentor):
+   - `enrollments`: id, participant_id (FK), cohort_id (FK), status
+     (active | completed | withdrawn), progress_percent (0-100), created_at,
+     updated_at (unique on participant_id+cohort_id)
+   - `training_sessions`: id, cohort_id (FK), title, date, start_time, end_time,
+     location, meeting_link, trainer_id (FK), status (scheduled | completed |
+     cancelled | rescheduled), reschedule_reason, created_at, updated_at
+   - `attendance_records`: id, session_id (FK), participant_id (FK), status
+     (present | absent | late | excused), note, marked_by, updated_at
+     (unique on session_id+participant_id)
+   - `learning_materials`: id, cohort_id (FK), title, type, category, url,
+     media_id (nullable FK), added_by (FK), added_at
+   - `material_completions`: material_id (FK), participant_id (FK), completed_at
+   - `assignments`: id, cohort_id (FK), title, description, due_date, max_score,
+     created_by (FK), created_at
+   - `submissions`: id, assignment_id (FK), participant_id (FK), status
+     (not_started | submitted | late | graded), submitted_at, text_response,
+     score, feedback, graded_by, graded_at
+   - `assessments`: id, participant_id (FK), cohort_id (FK), evaluator_id (FK),
+     date, scores (jsonb: communication, leadership, teamwork,
+     technicalOrPreparation), notes, created_at
+   - `certificates`: id, participant_id (FK), cohort_id (FK), title, issued_at,
+     status (pending | approved | issued), verification_code (unique)
+   - `announcements`: id, program_id (nullable FK), cohort_id (nullable FK),
+     title, body, author_id (FK), audience (all_participants | cohort | staff),
+     published_at
+   - `session_feedback`: id, participant_id (FK), cohort_id (FK), session_id (FK),
+     rating (1-5), went_well, could_improve, anonymous (boolean), created_at
+   - `direct_messages`: id, sender_id (FK), recipient_id (FK), subject, body,
+     read_at, created_at
+
+5. Public CMS, Events, News, Testimonials & Outreach:
+   - `public_site_content`: id (singleton row 'default'), content_json (jsonb:
+     hero, announcementBar, aboutStrip, vision, mission, philosophy, sixGaps,
+     threeOutcomes, coreValues, approachPillars, featureFlags, faq),
+     last_edited_by, updated_at
+   - `events`: id, slug (unique), title, category, description, date, start_time,
+     end_time, location, mode (in_person | online), capacity, status
+     (upcoming | past | cancelled), program_id (nullable FK), cover_media_id,
+     created_at, updated_at
+   - `event_registrations`: id, event_id (FK), user_id (nullable FK), name,
+     email, phone, created_at (unique on event_id+email)
+   - `articles`: id, slug (unique), title, excerpt, body, category, cover_media_id,
+     author_id (FK), author_public_title, status (draft | scheduled | published |
+     archived), publish_at, created_at, updated_at
+   - `testimonials`: id, person_name, role, quote, program_id (nullable FK),
+     consent_recorded (boolean default false), verified (boolean default false),
+     is_minor (boolean default false), status (pending | approved | hidden),
+     CHECK constraint: NOT (status = 'approved' AND (is_minor = true OR consent_recorded = false OR verified = false))
+   - `media_items`: id, file_name, s3_bucket, s3_key (unique), url, alt
+     (NOT NULL, min length 3), category, size_bytes, mime_type, source
+     (stock | songa), attribution, uploaded_by (FK), uploaded_at
+   - `contact_messages`: id, name, email, phone, subject, message, topic (enum),
+     status (new | in_progress | replied | closed), assigned_to (nullable FK),
+     internal_notes, created_at, updated_at
+   - `newsletter_subscribers`: id, email (unique lowercase), status
+     (subscribed | unsubscribed), consent_recorded_at, unsubscribed_at, created_at
+
+6. Finance, Budgets, Scrunchies Enterprise & Governance:
+   - `transactions`: id, type (income | expense), category, amount_rwf (bigint > 0),
+     date, program_id (nullable FK), reference (unique), payee_or_source,
+     approval_status (pending | approved), description, recorded_by (FK),
+     approved_by (nullable FK), created_at, updated_at
+   - `budgets`: id, program_id (FK), year (int), allocated_rwf (bigint >= 0),
+     unique (program_id, year)
+   - `products`: id, name, colour, price_rwf (int > 0), stock (int >= 0),
+     status (available | out_of_stock), media_id (nullable FK), updated_at
+   - `sales`: id, product_id (FK), quantity (int > 0), unit_price_rwf (int > 0),
+     date, channel (Event | Direct | Online enquiry), recorded_by (FK), created_at
+   - `program_evaluations`: id, program_id (FK), activity_id (nullable FK),
+     objectives (jsonb), expected_outcomes (jsonb), indicators (jsonb), notes,
+     recommendations, status (draft | final), updated_by, updated_at
+   - `notifications`: id, user_id (FK), title, body, category, read_at, link,
+     created_at
+   - `audit_logs` (append-only): id, user_id (nullable FK), action, module,
+     target_id, ip_address, user_agent, description, status (success | failed),
+     metadata (jsonb), created_at
+   - `platform_settings`: id (singleton 'default'), organization_contact_email,
+     coordinators_can_approve_applications, default_page_size,
+     application_reminder_days, password_min_length, session_length_days,
+     lockout_attempts, updated_by, updated_at
+
+SECURITY & INTEGRITY RULES FOR PHASE 1
+--------------------------------------
+- Enforce TLS (`sslmode=require`) on both `DATABASE_URL` and `DIRECT_URL`.
+- Add SQL CHECK constraints for:
+  1. Safeguarding: minors' testimonials and unverified/unconsented testimonials
+     can NEVER have `status = 'approved'`.
+  2. Positive RWF amounts (`amount_rwf > 0`, `price_rwf > 0`, `stock >= 0`).
+  3. Non-empty `alt` text on `media_items`.
+- Index all foreign keys, `email`, `slug`, `status`, `created_at`, and
+  composite lookups (`(user_id, read_at)` on notifications, `(program_id, status)`
+  on applications) for fast, low-latency Neon queries.
+- Never store plaintext passwords or raw refresh tokens in PostgreSQL.
+
+SEED DATA REQUIREMENTS (`bakend_api/src/db/seed.ts`)
+----------------------------------------------------
+- Seed the 2 canonical Songa programs: `Songa Leadership Academy` and
+  `Songa Girls Initiative`.
+- Seed all 6 activities, strictly keeping the two 2027 courses as
+  `status = 'planned'`, `planned_year = 2027`.
+- Seed default `public_site_content` (hero, mission, vision, philosophy,
+  6 gaps, 5 core values, 10 FAQs).
+- Seed the 9-role `role_permissions` matrix matching `public/lib/permissions/permission-matrix.ts`.
+- Seed default `platform_settings` and initial bootstrap `super_admin` user
+  (password read from secure one-time env var and hashed with Argon2id).
+
+PHASE 1 CHECKLIST
+-----------------
+- [ ] Create Neon project and database `songa_scholars`; copy pooled `DATABASE_URL` and direct `DIRECT_URL` into `bakend_api/.env`
+- [ ] Define all enums, 30+ tables, foreign keys, and indexes in `bakend_api/prisma/schema.prisma`
+- [ ] Add PostgreSQL CHECK constraints for testimonial safeguarding, positive RWF amounts, and mandatory media alt text
+- [ ] Run initial Prisma migration (`npm run db:migrate`) against Neon `DIRECT_URL`
+- [ ] Verify Prisma client generation and connection health via `bakend_api/src/config/database.ts`
+- [ ] Implement idempotent seed script in `bakend_api/src/db/seed.ts` (programs, 2027 planned activities, permission matrix, public content, bootstrap super admin)
+- [ ] Run `npm run db:seed` twice and confirm idempotency (zero duplicate rows)
+- [ ] Confirm database backup/branching retention policy is enabled in Neon console

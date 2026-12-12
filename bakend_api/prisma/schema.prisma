@@ -1,0 +1,12 @@
+// Phase 1: Neon PostgreSQL Prisma Schema
+// Define all enums, models, relations, indexes, and safeguarding constraints per building_phases/phase1.txt.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}

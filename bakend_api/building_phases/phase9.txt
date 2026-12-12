@@ -1,0 +1,82 @@
+================================================================================
+PHASE 9: ADMIN, SUPER-ADMIN GOVERNANCE, AUDIT LOGS & SOCKET.IO REAL-TIME SYNC
+================================================================================
+
+OBJECTIVE
+---------
+Build the Admin & Super-Admin governance APIs (users, roles, dynamic permission
+matrix, staff assignments, org settings, immutable audit logs, AES-256-GCM
+encrypted backups) and implement the authenticated Socket.IO real-time sync
+engine that keeps all connected clients fresh without full page reloads.
+
+1. ADMIN & SUPER-ADMIN ENDPOINTS (`bakend_api/src/routes/admin.routes.ts`)
+--------------------------------------------------------------------------
+- User & Staff Management:
+  - `GET/POST/PATCH /api/v1/admin/users` — list, create staff/users, update status
+    (`active | deactivated`), assign role, assign `program_staff_assignments`.
+    * **ESCALATION GUARD:** `admin` role CANNOT view/edit/deactivate/promote any
+      `super_admin` user and CANNOT assign the `super_admin` role (403 Forbidden!).
+  - `GET /api/v1/admin/staff` — staff directory & program assignments
+- Roles & Dynamic Permission Matrix (Super Admin ONLY for writes):
+  - `GET /api/v1/admin/roles/matrix`
+  - `PUT /api/v1/admin/roles/matrix` (`super_admin` only — validates matrix schema,
+    prevents removing `super_admin`'s own `roles:manage` permission, updates DB,
+    flushes RBAC cache, and broadcasts Socket.IO `permissions:updated`!)
+- Organization & System Settings (Super Admin ONLY for writes):
+  - `GET/PATCH /api/v1/admin/settings` (`platform_settings` — session length,
+    lockout threshold, coordinator approval toggle, contact email, page size)
+- Immutable Audit Logs:
+  - `GET /api/v1/admin/audit-logs` (paginated filter by `userId`, `module`,
+    `action`, `status`, date range; NO update or delete endpoints exist!)
+  - `GET /api/v1/admin/reports` (cross-org executive KPIs & CSV export)
+- Encrypted Backup & Restore (Super Admin ONLY):
+  - `POST /api/v1/admin/backup/export` — exports full database snapshot excluding
+    `password_hash` and `user_sessions.token_hash`, encrypts with AES-256-GCM
+    (`BACKUP_ENCRYPTION_KEY`), uploads to private S3 bucket, returns 120s
+    presigned download URL + logs critical audit event.
+  - `POST /api/v1/admin/backup/restore` — requires re-entering Super Admin password
+    (step-up auth!), validates encrypted envelope & schema version before restoring.
+
+2. SOCKET.IO REAL-TIME SYNC ENGINE (`bakend_api/src/sockets/`)
+--------------------------------------------------------------
+- Handshake Authentication (`src/sockets/index.ts`):
+  - **Public visitors** (no auth cookie): allowed ONLY in read-only `public` room
+    to receive public catalog invalidation events (`cms:updated`, `event:updated`,
+    `opportunity:updated`, `shop:updated`) — zero private data ever emitted!
+  - **Authenticated users**: Socket.IO middleware verifies HTTP-only JWT cookie
+    (or Bearer token), confirms session is active in `user_sessions`, and joins:
+    * `user:<userId>` (personal notifications, application status changes, DMs)
+    * `role:<role>` (e.g., `role:coordinator`, `role:finance`, `role:content_editor`)
+    * `program:<programId>` (for assigned coordinators/managers)
+    * `cohort:<cohortId>` (for enrolled participants & assigned mentors)
+  - Rejects invalid/expired auth tokens cleanly (`connect_error: UNAUTHORIZED`) so
+    client refreshes JWT via `/auth/refresh` and reconnects.
+- Canonical Cache-Invalidation Payload (`SOCKET_EVENTS.CACHE_INVALIDATE`):
+  ```json
+  {
+    "entity": "opportunities | events | applications | learning | cms | finance | notifications | permissions",
+    "ids": ["optional-id"],
+    "version": 1734012345678,
+    "scope": "public | user | cohort | program | role"
+  }
+  ```
+  Every mutation controller calls `realtimeService.broadcastInvalidation(...)`
+  immediately after the Neon PostgreSQL transaction commits!
+
+PAGES POWERED BY PHASE 9
+------------------------
+- Admin (13 remaining): `/admin` + users, roles, staff, programs, participants,
+  events, opportunities, content, messages, reports, activity, notifications,
+  profile, settings
+- Super Admin (15): `/super-admin` + all 14 subpages
+
+PHASE 9 CHECKLIST
+-----------------
+- [ ] Implement Admin user/staff management with strict Super-Admin escalation block
+- [ ] Implement Super-Admin-only dynamic `role_permissions` editor (protecting `super_admin` self-lockout)
+- [ ] Implement append-only `audit_logs` middleware & query/export API (zero UPDATE/DELETE routes)
+- [ ] Implement AES-256-GCM encrypted backup export & step-up-authenticated restore
+- [ ] Attach Socket.IO server in `bakend_api/src/sockets/index.ts` with CORS allowlist and JWT handshake verification
+- [ ] Isolate rooms strictly (`public`, `user:<id>`, `role:<role>`, `program:<id>`, `cohort:<id>`)
+- [ ] Wire `realtimeService.broadcastInvalidation()` into all Phase 5–9 write endpoints
+- [ ] Write security tests verifying unauthenticated sockets cannot join private rooms and `admin` cannot modify `super_admin`

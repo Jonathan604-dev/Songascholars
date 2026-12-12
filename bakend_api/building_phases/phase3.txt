@@ -1,0 +1,91 @@
+================================================================================
+PHASE 3: AUTHENTICATION, SESSION SECURITY, RBAC & ZERO-UNAUTHENTICATED-API RULE
+================================================================================
+
+OBJECTIVE
+---------
+Implement ironclad authentication and 9-role RBAC authorization so that EVERY
+portal/protected API requires a verified authenticated session (NO unauthenticated
+access to any protected endpoint — default-deny), with Argon2id passwords,
+refresh token rotation + reuse detection, account lockout, and program-scoped
+permissions.
+
+CRITICAL SECURITY POLICY ("NO UNAUTHENTICATED PROTECTED API")
+-------------------------------------------------------------
+1. Every router EXCEPT `/api/v1/auth/*` (public login/register/reset only) and
+   `/api/v1/public/*` (strictly sanitized public website endpoints) MUST apply
+   `authenticate` at the router root (`router.use(authenticate)`).
+2. Unauthenticated requests to any protected route MUST return `401 Unauthorized`.
+3. Authenticated requests lacking the required `(module, action)` permission or
+   record scope (`own` vs `assigned` vs `all`) MUST return `403 Forbidden`.
+4. Every endpoint MUST perform **object-level authorization (BOLA/IDOR defense)**:
+   - `applicant` can ONLY read/edit/withdraw their OWN applications & documents.
+   - `participant` can ONLY access cohorts they are actively enrolled in.
+   - `mentor` can ONLY access cohorts assigned to them in `cohort_mentors`.
+   - `coordinator` can ONLY manage programs/applications in `program_staff_assignments`.
+   - `admin` CANNOT view, modify, deactivate, or promote any `super_admin` account.
+   - Only `super_admin` can edit `role_permissions`, `platform_settings`, or backups.
+
+AUTHENTICATION DESIGN
+---------------------
+- Password hashing: `argon2` (Argon2id, memoryCost 65536 KiB, timeCost 3)
+  in `bakend_api/src/utils/password.ts`.
+- Access token: short-lived JWT (15m) signed with `JWT_ACCESS_SECRET`, containing
+  `{ sub: userId, role, sid: sessionId }` — stored in HTTP-only `Secure`
+  `SameSite=Lax` cookie (`songa_access_token`) OR `Authorization: Bearer`.
+- Refresh token: cryptographically random 64-byte token hashed via SHA-256 and
+  stored in `user_sessions` with `family_id`. Sent ONLY in HTTP-only `Secure`
+  `SameSite=Lax` cookie scoped to `/api/v1/auth/refresh`.
+- Refresh token rotation & theft detection:
+  - Every `/auth/refresh` revokes the old session token and issues a new pair
+    in the same `family_id`.
+  - If an ALREADY-REVOKED refresh token is presented, immediately revoke ALL
+    sessions in that `family_id` and log a critical security `audit_logs` event!
+- Account lockout: after `LOGIN_MAX_ATTEMPTS` (5) consecutive failures, set
+  `locked_until = now + 15 minutes` and return generic error `"Email or password
+  is incorrect"` (never enumerate whether an email exists!).
+- Minor safeguarding on `/auth/register`:
+  - Validate age from `dateOfBirth`: reject `< 15` or `> 35` for applicant registration.
+  - If aged `15–17`, REQUIRE valid `guardian` consent object (`guardianName`,
+    `relationship`, `guardianPhone`, `consentGiven === true`) and save to
+    `guardian_consents` in the same DB transaction.
+
+AUTH ENDPOINTS (`bakend_api/src/routes/auth.routes.ts`)
+-------------------------------------------------------
+- `POST /api/v1/auth/register` (public, rate-limited, creates `applicant` only — ignores any `role` field!)
+- `POST /api/v1/auth/verify-email` (public, consumes single-use hashed token)
+- `POST /api/v1/auth/login` (public, rate-limited, lockout enforced, sets HTTP-only cookies)
+- `POST /api/v1/auth/refresh` (requires valid refresh cookie, rotates tokens)
+- `POST /api/v1/auth/logout` (authenticated, revokes current session & clears cookies)
+- `POST /api/v1/auth/logout-all` (authenticated, revokes all sessions for user)
+- `POST /api/v1/auth/forgot-password` (public, rate-limited, always returns generic 200 to prevent enumeration)
+- `POST /api/v1/auth/reset-password` (public, consumes single-use hashed token, revokes all existing sessions)
+- `GET  /api/v1/auth/me` (authenticated — returns user profile + effective permission rules, NEVER `password_hash`)
+- `PATCH /api/v1/auth/me/password` (authenticated — verifies current password, rotates sessions)
+
+MIDDLEWARES TO COMPLETE
+-----------------------
+- `bakend_api/src/middlewares/auth.middleware.ts`: verifies JWT signature,
+  checks user `status === 'active'` and session not revoked in `user_sessions`,
+  attaches `req.user` (including `assignedProgramIds`).
+- `bakend_api/src/middlewares/rbac.middleware.ts`: loads `role_permissions`
+  (cached in memory, invalidated when Super Admin updates matrix), enforces
+  `(module, action)` and exposes `req.permissionScope` (`own | assigned | all`).
+
+PAGES POWERED BY PHASE 3
+------------------------
+- `/login`, `/register`, `/verify-email`, `/account-confirmed`,
+  `/forgot-password`, `/reset-password`, `/access-denied`
+
+PHASE 3 CHECKLIST
+-----------------
+- [ ] Implement Argon2id hash & verify utilities in `bakend_api/src/utils/password.ts`
+- [ ] Implement JWT access/refresh signing & verification in `bakend_api/src/utils/jwt.ts`
+- [ ] Implement `auth.service.ts` with refresh token rotation, family reuse detection, and account lockout
+- [ ] Enforce age 15–35 and minor (15–17) parent/guardian consent transaction on `/auth/register`
+- [ ] Hardcode `role = 'applicant'` on public registration to prevent privilege escalation
+- [ ] Implement email verification and password reset single-use hashed token flows
+- [ ] Implement `authenticate` middleware (default-deny 401 on missing/expired/revoked tokens)
+- [ ] Implement `authorize(module, action)` RBAC middleware with `own | assigned | all` scope support
+- [ ] Ensure every non-public route group mounts `authenticate` at the router level
+- [ ] Write security tests for 401 unauthenticated access, 403 cross-role/IDOR attempts, lockout, and refresh token replay revocation

@@ -1,0 +1,85 @@
+================================================================================
+PHASE 5: PUBLIC WEBSITE APIs & SAFEGUARDED VISITOR ENDPOINTS
+================================================================================
+
+OBJECTIVE
+---------
+Expose dedicated, strictly sanitized, cached read/submit APIs under
+`/api/v1/public/*` so every one of the 19 public pages loads live data from
+Neon PostgreSQL while enforcing all Songa safeguarding, privacy, and caching
+rules.
+
+STRICT PUBLIC DATA SANITIZATION RULES
+-------------------------------------
+- NEVER return `draft` opportunities or `draft`/`scheduled`/`archived` articles.
+- NEVER return unverified, unconsented, or minor testimonials: SQL WHERE clause
+  MUST ALWAYS enforce `status = 'approved' AND verified = true AND
+  consent_recorded = true AND is_minor = false`.
+- NEVER return user PII (emails, phone numbers, internal review notes,
+  applicant counts with identities, or admin notes) on any `/public/*` route.
+- NEVER label 2027 planned activities (`Communication and Public Speaking Course`,
+  `Career Readiness Program`) as active — return `status: 'planned', plannedYear: 2027`.
+- All public responses include `ETag` (`generateWeakEtag`) and
+  `Cache-Control: public, max-age=60, stale-while-revalidate=120`, supporting
+  HTTP `304 Not Modified` via `If-None-Match`.
+
+PUBLIC READ ENDPOINTS (`bakend_api/src/routes/public.routes.ts`)
+----------------------------------------------------------------
+- `GET /api/v1/public/bootstrap`
+  Returns homepage & shell payload in 1 round-trip (cached): `publicContent`
+  (hero, announcementBar, aboutStrip, mission, vision, philosophy, sixGaps,
+  threeOutcomes, coreValues, approachPillars, featureFlags, faq), active
+  programs + activities, featured open opportunities (top 3), upcoming events
+  (top 3), and safeguarded verified adult testimonials.
+- `GET /api/v1/public/programs` & `GET /api/v1/public/programs/:slug`
+  Programs with nested activities (clearly separating active vs 2027 planned)
+  and related open opportunities.
+- `GET /api/v1/public/opportunities` & `GET /api/v1/public/opportunities/:slug`
+  Paginated/filterable non-draft opportunities (`program`, `status`, `category`,
+  `search`).
+- `GET /api/v1/public/events` & `GET /api/v1/public/events/:slug`
+  Paginated/filterable events (`status: upcoming | past`, `category`) with
+  aggregate `registrationsCount` & `remainingSeats` (never attendee lists!).
+- `GET /api/v1/public/events/:slug/ics`
+  Generates RFC 5545 `.ics` calendar file in `Africa/Kigali` timezone.
+- `GET /api/v1/public/news` & `GET /api/v1/public/news/:slug`
+  Paginated `published` articles (where `publish_at <= NOW()`), filterable by category.
+- `GET /api/v1/public/shop/products`
+  Available Girls' Scrunchies products with RWF pricing, stock count, and Neon S3 image URL.
+- `GET /api/v1/public/faq`
+  Public FAQ list from `public_site_content`.
+
+PUBLIC WRITE ENDPOINTS (RATE-LIMITED + ZOD STRICT + SANITIZED)
+--------------------------------------------------------------
+- `POST /api/v1/public/newsletter/subscribe`
+  Validates email + explicit `consent: true`, upserts `newsletter_subscribers`,
+  triggers Socket.IO `cms:updated` to Content Editor room.
+- `POST /api/v1/public/contact`
+  Handles Contact Us, Get Involved (Volunteer/Partner), Career Compass school
+  requests, and Girls' Scrunchies order enquiries; validates topic enum, stores
+  in `contact_messages`, notifies Content/Admin rooms via Socket.IO.
+- `POST /api/v1/public/events/:slug/register`
+  Atomic transaction checking event is `upcoming` and `registrations < capacity`,
+  inserts `event_registrations` (idempotent on `event_id + email`), broadcasts
+  `event:updated` via Socket.IO so seat counts sync live!
+- `POST /api/v1/public/opportunities/:slug/notify-me`
+  Validates opportunity is `coming_soon` (2027 courses), inserts into
+  `opportunity_waitlist`.
+
+ALL 19 PUBLIC PAGES COVERED
+---------------------------
+`/`, `/about`, `/programs`, `/programs/leadership-academy`,
+`/programs/girls-initiative`, `/opportunities`, `/opportunities/[slug]`,
+`/events`, `/events/[slug]`, `/news`, `/news/[slug]`, `/get-involved`,
+`/shop`, `/contact`, `/faq`, `/privacy`, `/terms`, `/safeguarding`,
+`/accessibility`
+
+PHASE 5 CHECKLIST
+-----------------
+- [ ] Implement all public read controllers in `bakend_api/src/controllers/public.controller.ts`
+- [ ] Enforce strict SQL filtering: exclude draft opportunities, non-published articles, and any minor/unverified/unconsented testimonials
+- [ ] Add weak `ETag` + `If-None-Match` (`304 Not Modified`) and `Cache-Control` headers to all public GET endpoints
+- [ ] Implement rate-limited, Zod-validated public POST endpoints (newsletter, contact/scrunchies/get-involved, event RSVP, 2027 notify-me)
+- [ ] Use PostgreSQL transaction / row-level lock on event RSVP to prevent overbooking capacity under concurrent load
+- [ ] Emit Socket.IO invalidation events on public writes so dashboards & visitors stay synchronized
+- [ ] Write API tests confirming zero PII leakage, zero draft leakage, testimonial safeguarding, and 304 ETag caching

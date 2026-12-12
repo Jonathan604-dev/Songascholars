@@ -1,14 +1,23 @@
 # Dependencies & Next.js build outputs inside public/
+node_modules/
 public/node_modules/
 public/.next/
 public/out/
 public/build/
 public/coverage/
+bakend_api/node_modules/
+bakend_api/dist/
 
-# Local env files
+# Local env files (never commit real secrets)
+.env
+.env.local
+.env*.local
+public/.env
 public/.env.local
 public/.env*.local
-.env.local
+bakend_api/.env
+bakend_api/.env.local
+bakend_api/.env*.local
 
 # Logs & OS files
 *.log

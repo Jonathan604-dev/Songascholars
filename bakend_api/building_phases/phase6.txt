@@ -1,0 +1,88 @@
+================================================================================
+PHASE 6: APPLICATIONS INTAKE, DOCUMENT LINKING & MULTI-STAGE REVIEW WORKFLOW
+================================================================================
+
+OBJECTIVE
+---------
+Build the authenticated end-to-end application lifecycle APIs powering the
+Applicant portal and the Coordinator / Manager / Admin / Super-Admin review
+pipeline, including draft autosave, minor safeguarding validation, atomic
+status transitions, review notes visibility control, and cohort enrollment.
+
+ALL ENDPOINTS REQUIRE `authenticate` + `authorize` + OBJECT-LEVEL SCOPE
+-----------------------------------------------------------------------
+1. Applicant Self-Service Endpoints (`scope = own`):
+   - `GET  /api/v1/applications/mine` — list authenticated applicant's own applications
+   - `POST /api/v1/applications` — create new draft for an `open` / `closing_soon`
+     opportunity (generates unique reference `APP-YYYY-XXXX`, enforces age 15–35,
+     blocks duplicate active applications for the same opportunity)
+   - `GET  /api/v1/applications/:id` — view own application (MUST filter out
+     internal review notes where `visible_to_applicant = false`!)
+   - `PATCH /api/v1/applications/:id` — autosave wizard steps (personal, education,
+     motivation, experience, attached S3 document IDs owned by this user); allowed
+     ONLY when status is `draft` or `information_required`
+   - `POST /api/v1/applications/:id/submit` — validates complete schema +
+     declaration + mandatory parent/guardian consent if applicant age is 15–17;
+     transitions `draft -> submitted`, appends `application_status_history`,
+     creates notifications for assigned Coordinator(s), and broadcasts Socket.IO
+     `application:updated`
+   - `POST /api/v1/applications/:id/withdraw` — applicant withdraws own non-enrolled
+     application; records status history & audit log
+
+2. Reviewer & Decision Endpoints (`coordinator`, `manager`, `admin`, `super_admin`):
+   - `GET  /api/v1/applications` — paginated list filtered by `status`, `programId`,
+     `opportunityId`, `search`:
+     * `coordinator`: strictly scoped to `assignedProgramIds`
+     * `manager` / `admin` / `super_admin`: scoped to assigned/all programs
+   - `POST /api/v1/applications/:id/notes` — add review note (`visibleToApplicant`
+     boolean; defaults to internal `false`)
+   - `POST /api/v1/applications/:id/recommend` — Coordinator sets recommendation
+     (`accept | reject | waitlist`) with reason; moves `submitted -> under_review`
+   - `POST /api/v1/applications/:id/decision` — Manager/Admin/Super-Admin (or
+     Coordinator ONLY when `platform_settings.coordinators_can_approve_applications
+     === true`) applies decision (`under_review | information_required | accepted |
+     waitlisted | rejected`); records history, audit log, notifies applicant, and
+     pushes live Socket.IO `notification:new` + `application:updated`
+   - `POST /api/v1/applications/:id/enroll` — Coordinator/Manager/Admin enrolls an
+     `accepted` applicant into a target `cohortId` inside a PostgreSQL transaction:
+     * Verifies cohort capacity not exceeded
+     * Creates `enrollments` record (`status = 'active', progress_percent = 0`)
+     * Updates application status `accepted -> enrolled`
+     * Upgrades user role `applicant -> participant` if still applicant
+     * Emits real-time Socket.IO events to participant & cohort rooms
+
+3. Applicant Profile, Support & Notifications:
+   - `GET/PATCH /api/v1/users/me/profile` — update own profile (strictly forbids
+     changing `role`, `status`, or `email` directly)
+   - `GET /api/v1/notifications`, `PATCH /api/v1/notifications/:id/read`,
+     `POST /api/v1/notifications/read-all`
+   - `POST /api/v1/support/tickets` — authenticated applicant support enquiry
+
+PAGES POWERED BY PHASE 6
+------------------------
+- Applicant (11): `/applicant`, `/applicant/programs`, `/applicant/opportunities`,
+  `/applicant/applications`, `/applicant/applications/new`,
+  `/applicant/applications/[id]`, `/applicant/documents`,
+  `/applicant/notifications`, `/applicant/profile`, `/applicant/settings`,
+  `/applicant/support`
+- Reviewer Application Views (6): `/coordinator/applications`,
+  `/coordinator/applications/[id]`, `/manager/applications`,
+  `/manager/applications/[id]`, `/admin/applications`, `/admin/applications/[id]`
+
+SECURITY INVARIANTS
+-------------------
+- Server-side state machine enforces valid transitions (e.g. cannot enroll a
+  `draft` or `rejected` application).
+- Applicants NEVER receive internal reviewer notes (`visible_to_applicant = false`).
+- Attached `documentIds` are verified to belong to `req.user.id` before linking.
+
+PHASE 6 CHECKLIST
+-----------------
+- [ ] Implement application Zod schemas in `bakend_api/src/validators/` (including 15–17 minor guardian consent check)
+- [ ] Implement `applications.controller.ts` & `applications.routes.ts` with strict `authenticate` + `authorize`
+- [ ] Enforce object-level ownership (`applicant`) and program-scope filtering (`coordinator`) on every query
+- [ ] Strip internal review notes (`visible_to_applicant = false`) from applicant responses
+- [ ] Implement atomic transaction for `submit`, `decision`, and `enroll` (capacity check + enrollment + role promotion)
+- [ ] Respect `platform_settings.coordinators_can_approve_applications` flag in decision endpoint
+- [ ] Emit Socket.IO `application:updated` and `notification:new` events and write `audit_logs` on every transition
+- [ ] Write integration tests for IDOR blocking, invalid state transitions, minor consent enforcement, and enrollment promotion

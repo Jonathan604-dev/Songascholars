@@ -1,0 +1,86 @@
+================================================================================
+PHASE 7: COHORT LEARNING DELIVERY (PARTICIPANT & MENTOR PORTALS)
+================================================================================
+
+OBJECTIVE
+---------
+Build all authenticated learning-delivery APIs powering the 13 Participant pages
+and 13 Mentor/Trainer pages: cohort rosters, training sessions, batch attendance,
+learning materials, assignments & submissions, rubric assessments, certificates,
+anonymous-capable session feedback, announcements, and direct messaging.
+
+STRICT COHORT-LEVEL AUTHORIZATION (ANTI-IDOR)
+---------------------------------------------
+- `participant` can ONLY query/act on cohorts where they have an `enrollments` row.
+- `mentor` can ONLY query/act on cohorts where they appear in `cohort_mentors`.
+- `coordinator` / `manager` / `admin` / `super_admin` are scoped by program assignment.
+- Session feedback marked `anonymous = true` MUST strip `participant_id` and
+  participant name/email in all Mentor/Coordinator/Manager/Admin read queries!
+
+ENDPOINTS (`bakend_api/src/routes/learning.routes.ts` — ALL AUTHENTICATED)
+--------------------------------------------------------------------------
+1. Cohorts & Enrollments:
+   - `GET /api/v1/learning/cohorts/mine` (enrolled cohorts for participant; assigned
+     cohorts with participant rosters for mentor)
+   - `GET /api/v1/learning/cohorts/:cohortId/progress` (participant personal progress
+     summary: attendance %, completed materials, graded assignments, rubric avg)
+
+2. Training Sessions & Batch Attendance:
+   - `GET   /api/v1/learning/sessions` (filter by `cohortId`, `status`, date range)
+   - `POST  /api/v1/learning/sessions` (Mentor/Coordinator — create session)
+   - `PATCH /api/v1/learning/sessions/:id` (edit, reschedule with mandatory reason,
+     or mark completed; notifies cohort participants via Socket.IO)
+   - `GET   /api/v1/learning/sessions/:id/attendance`
+   - `PUT   /api/v1/learning/sessions/:id/attendance/batch` (Mentor/Coordinator —
+     atomic upsert of all participant attendance statuses `present | absent |
+     late | excused` + auto-recomputes `enrollments.progress_percent`)
+
+3. Learning Materials:
+   - `GET    /api/v1/learning/materials` (cohort-scoped; supports Neon S3 presigned
+     download URLs for private PDFs/slides)
+   - `POST   /api/v1/learning/materials` (Mentor/Coordinator — upload/link material)
+   - `DELETE /api/v1/learning/materials/:id`
+   - `POST   /api/v1/learning/materials/:id/complete` (Participant marks completed;
+     updates `progress_percent`)
+
+4. Assignments & Submissions:
+   - `GET  /api/v1/learning/assignments` (cohort-scoped)
+   - `POST /api/v1/learning/assignments` (Mentor/Coordinator — creates assignment &
+     notifies cohort)
+   - `GET  /api/v1/learning/assignments/:id/submissions` (Participant sees own;
+     Mentor sees cohort submissions)
+   - `POST /api/v1/learning/assignments/:id/submit` (Participant submits text +
+     optional private S3 document; auto-tags `late` if past `due_date`)
+   - `PATCH /api/v1/learning/submissions/:id/grade` (Mentor assigns score `0..maxScore`
+     and feedback; notifies participant via Socket.IO)
+
+5. Assessments, Certificates, Feedback, Announcements & Messages:
+   - `GET/POST /api/v1/learning/assessments` (Mentor records 4-dimension rubric:
+     communication, leadership, teamwork, technicalOrPreparation; participant views own)
+   - `GET   /api/v1/learning/certificates` (Participant sees own; Coordinator/Manager
+     reviews pending)
+   - `POST  /api/v1/learning/certificates/:id/approve` & `/issue` (generates unique
+     `verification_code` and downloadable certificate payload)
+   - `GET/POST /api/v1/learning/feedback` (Participant submits 1–5 rating + notes;
+     server enforces anonymity strip on read when `anonymous = true`)
+   - `GET/POST /api/v1/learning/announcements` (Cohort/program announcements with
+     real-time Socket.IO push to `cohort:<id>` room)
+   - `GET/POST /api/v1/learning/messages` & `PATCH /api/v1/learning/messages/:id/read`
+     (Direct messages between mentors, participants, and coordinators; strict
+     sender/recipient access check!)
+
+PAGES POWERED BY PHASE 7
+------------------------
+- Participant (13): `/participant` + all 12 subpages
+- Mentor (13): `/mentor` + all 12 subpages
+
+PHASE 7 CHECKLIST
+-----------------
+- [ ] Implement cohort membership & mentor-assignment guard helpers to prevent cross-cohort IDOR
+- [ ] Implement training sessions CRUD & atomic batch attendance upsert with progress recalculation
+- [ ] Implement learning materials CRUD, Neon S3 presigned downloads, and participant completion tracking
+- [ ] Implement assignments, participant submissions (with late detection), and mentor grading
+- [ ] Implement 4-dimension rubric assessments and certificate approval/issuance workflow
+- [ ] Implement session feedback endpoint with strict server-side stripping of identity when `anonymous = true`
+- [ ] Implement cohort announcements and direct messages with real-time Socket.IO push (`learning:updated`, `notification:new`)
+- [ ] Write integration tests verifying participant cannot read another cohort's materials/submissions or un-anonymized feedback

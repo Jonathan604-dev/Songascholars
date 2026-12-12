@@ -1,0 +1,67 @@
+================================================================================
+PHASE 2: BACKEND ARCHITECTURE, SECURITY-FIRST MIDDLEWARE & ENV HARDENING
+================================================================================
+
+OBJECTIVE
+---------
+Build the production-ready Node.js + TypeScript Express server inside
+`bakend_api/` with security-first defaults: strict environment validation,
+security headers, CORS allowlist, tiered rate limiting, Zod strict validation,
+structured redacted logging, graceful shutdown, and clean separation of
+`routes -> middlewares -> validators -> controllers -> services -> db`.
+
+FILES TO IMPLEMENT / COMPLETE
+-----------------------------
+- `bakend_api/src/config/env.ts` (fail-fast Zod validation on boot)
+- `bakend_api/src/config/database.ts` (Prisma singleton + Neon disconnect hook)
+- `bakend_api/src/config/security.ts` (CORS, Helmet CSP, Cookie policy)
+- `bakend_api/src/utils/logger.ts` (Pino JSON logger with sensitive-field redaction)
+- `bakend_api/src/middlewares/rateLimit.middleware.ts` (global, auth, public forms)
+- `bakend_api/src/middlewares/validate.middleware.ts` (Zod body/query/params)
+- `bakend_api/src/middlewares/error.middleware.ts` (AppError + safe HTTP error map)
+- `bakend_api/src/validators/common.validator.ts` (UUID, pagination, sort, search)
+- `bakend_api/src/app.ts` (Express app assembly & middleware ordering)
+- `bakend_api/src/server.ts` (HTTP server + SIGINT/SIGTERM graceful shutdown)
+
+SECURITY-FIRST MIDDLEWARE PIPELINE ORDER
+----------------------------------------
+1. `app.set("trust proxy", 1)` (behind reverse proxy / cloud load balancer)
+2. `app.disable("x-powered-by")`
+3. `helmet()` with strict CSP, HSTS (in prod), `noSniff`, `frameguard: deny`,
+   `referrerPolicy: strict-origin-when-cross-origin`
+4. `cors()` enforcing exact origin match against `CORS_ALLOWED_ORIGINS` with
+   `credentials: true` (NEVER `origin: "*"` with credentials)
+5. `pino-http` request logger with automatic redaction of `authorization`,
+   `cookie`, `password`, `newPassword`, `refreshToken`, `s3_secret`
+6. `compression()` + `express.json({ limit: "1mb" })` + `cookieParser(env.COOKIE_SECRET)`
+7. Tiered rate limiters:
+   - Global API: 300 req / 15 min per IP
+   - Auth endpoints (`/auth/login`, `/auth/register`, `/auth/forgot-password`):
+     15 req / 15 min per IP + email key
+   - Public submission forms (`/public/contact`, `/public/newsletter`,
+     `/public/events/:slug/register`): 20 req / 15 min per IP
+8. Request ID (`x-request-id`) attachment for tracing & audit correlation
+9. Strict Origin / CSRF protection for state-changing cookie requests
+   (`POST`, `PUT`, `PATCH`, `DELETE` verify `Origin`/`Referer` matches allowlist
+   + double-submit or custom header `x-songa-csrf`)
+10. Custom `AppError` hierarchy (`UnauthorizedError 401`, `ForbiddenError 403`,
+    `NotFoundError 404`, `ConflictError 409`, `ValidationError 422`) caught by
+    `errorHandler` — never leak Prisma internals or stack traces in production.
+
+HEALTH & DIAGNOSTICS
+--------------------
+- `GET /health` -> `{ status: "ok" }` (unauthenticated liveness probe only, zero secrets)
+- `GET /health/ready` -> verifies Neon PostgreSQL `SELECT 1` connectivity (no credentials)
+
+PHASE 2 CHECKLIST
+-----------------
+- [ ] Install dependencies in `bakend_api/` (`npm install`) and verify `npm run typecheck` passes
+- [ ] Enforce fail-fast `loadEnv()` at startup so missing secrets or weak JWT keys abort boot immediately
+- [ ] Configure `helmet()`, strict `cors()` allowlist with `credentials: true`, and `cookie-parser`
+- [ ] Implement Pino structured logger with mandatory redaction of passwords, tokens, and cookies
+- [ ] Implement global, auth, and public-form rate limiters in `rateLimit.middleware.ts`
+- [ ] Implement `validateRequest()` middleware using Zod `.strict()` to reject unknown fields (anti-mass-assignment)
+- [ ] Implement centralized `AppError` class and production-safe `error.middleware.ts`
+- [ ] Add `Origin` + CSRF protection for all mutating cookie-authenticated requests
+- [ ] Add graceful `SIGINT`/`SIGTERM` shutdown closing HTTP server and Prisma pool cleanly
+- [ ] Write unit tests verifying rate limits, malformed JSON handling, CORS blocking, and redacted error responses

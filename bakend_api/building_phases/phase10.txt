@@ -1,0 +1,100 @@
+================================================================================
+PHASE 10: FRONTEND API MIGRATION, INDEXEDDB + SMART CACHE & SECURITY QA
+================================================================================
+
+OBJECTIVE
+---------
+Connect all 149 Next.js frontend pages (`public/`) to the live `bakend_api/`
+endpoints, enforce authenticated sessions end-to-end, implement an IndexedDB +
+in-memory stale-while-revalidate caching layer synced with Socket.IO so pages
+load instantaneously on revisit WITHOUT ever sticking on stale data, and pass a
+full security & production readiness audit.
+
+1. AUTHENTICATED FRONTEND API CLIENT (`public/lib/api/client.ts`)
+-----------------------------------------------------------------
+- Central `apiFetch<T>(path, options)` wrapper targeting `NEXT_PUBLIC_API_BASE_URL`:
+  * Always sends `credentials: "include"` (HTTP-only access & refresh cookies)
+    plus `x-songa-csrf` header on mutating requests.
+  * Transparent single-flight token refresh: on `401 Unauthorized`, invokes
+    `POST /api/v1/auth/refresh` once (queuing concurrent requests); if refresh
+    fails, wipes local caches + IndexedDB and redirects cleanly to `/login`.
+  * Attaches `If-None-Match: <cachedEtag>` on GET requests and seamlessly serves
+    cached data on `304 Not Modified` (saving bandwidth and Neon DB queries!).
+  * Removes demo password / localStorage mock auth fallbacks when
+    `NEXT_PUBLIC_DEMO_MODE=false`.
+
+2. INDEXEDDB + SMART ANTI-STALENESS CACHE (`public/lib/cache/idb-cache.ts`)
+---------------------------------------------------------------------------
+Goal: Avoid reloading data every time the user returns to a page, while
+GUARANTEEING users never get stuck with stale or cross-user cached data!
+
+Architecture (4-Layer Freshness Defense):
+1. **Scoped Cache Keying**:
+   - Store records in IndexedDB (`NEXT_PUBLIC_IDB_DB_NAME = songa_scholars_cache`,
+     versioned via `NEXT_PUBLIC_IDB_SCHEMA_VERSION`) keyed as:
+     `<userId | "public">::<entity>::<queryKey>`
+   - Each record stores: `{ data, etag, cachedAt, expiresAt, entity, serverVersion }`.
+2. **Stale-While-Revalidate (SWR) + Short TTLs**:
+   - Public pages TTL: `120s` (`NEXT_PUBLIC_CACHE_PUBLIC_TTL_MS`)
+   - Portal/dashboard TTL: `45s` (`NEXT_PUBLIC_CACHE_PORTAL_TTL_MS`)
+   - On page revisit:
+     * If IndexedDB entry is fresh (`now < expiresAt`) -> render IMMEDIATELY (0ms
+       loading flash!).
+     * If entry is stale (`now >= expiresAt`) -> render cached snapshot while
+       revalidating in background with `If-None-Match: etag`; if server returns
+       `304`, bump `expiresAt`; if `200`, update UI + IndexedDB seamlessly!
+3. **Real-Time Socket.IO Cache Invalidation (`public/lib/realtime/socket-client.ts`)**:
+   - Connects to `NEXT_PUBLIC_SOCKET_URL` with credentials.
+   - On `cache:invalidate` event (`{ entity, ids, version }`):
+     * Immediately purges or marks stale all matching IndexedDB keys for `entity`
+       (where `record.serverVersion < version`).
+     * Automatically refetches any currently mounted page subscribed to `entity`!
+   - On socket reconnect (after network drop / laptop sleep):
+     * Marks all portal IndexedDB records stale so next focus/navigation revalidates
+       via `If-None-Match` — eliminates stale state after offline gaps!
+4. **Mutation & Auth Lifecycle Hygiene (SECURITY CRITICAL)**:
+   - Any successful `POST`/`PATCH`/`PUT`/`DELETE` immediately invalidates its
+     entity namespace in IndexedDB before resolving.
+   - **On Logout / Session Expiry / User Switch / Role Change**:
+     * IMMEDIATELY run `clearPrivateIndexedDbCache()` (deletes every non-`public`
+       record) and disconnect/reconnect Socket.IO so no user can EVER see a
+       previous user's cached PII, applications, or finance records on a shared device!
+   - NEVER store sensitive documents, presigned URLs, or passwords in IndexedDB.
+
+3. REPLACE FRONTEND SERVICES (ALL 149 PAGES)
+--------------------------------------------
+Swap mock implementations in `public/lib/services/` to call `apiFetch` + IDB cache:
+- `auth.service.ts` -> `/api/v1/auth/*` (update `proxy.ts` to validate real auth cookie)
+- `public` loaders (home, about, programs, opportunities, events, news, shop, faq)
+  -> `/api/v1/public/*` + `SongaAgentWidget` live API backing
+- `applications.service.ts` -> `/api/v1/applications/*`
+- `learning.service.ts` -> `/api/v1/learning/*`
+- `operations.service.ts` -> `/api/v1/programs/*`
+- `cms.service.ts` -> `/api/v1/cms/*` + `/api/v1/media/*` (Neon S3 presigned uploads)
+- `finance.service.ts` -> `/api/v1/finance/*`
+- `admin.service.ts` -> `/api/v1/admin/*`
+
+4. SECURITY-FIRST FINAL QA & DEPLOYMENT AUDIT
+---------------------------------------------
+- Verify ZERO protected API endpoints succeed without valid auth (`401` audit).
+- Verify OWASP Top 10 protections:
+  * Broken Access Control / IDOR across all 9 roles
+  * SQL Injection (100% parameterized Prisma queries)
+  * XSS / CSRF (strict CSP, Helmet, HTTP-only cookies, Origin + CSRF header)
+  * File upload abuse (Neon S3 private bucket + MIME/magic-byte check + 120s presigned URLs)
+  * Rate limiting & brute-force lockout verified
+  * Zero secrets in `git`, browser bundle, or server logs
+- Verify `NEXT_PUBLIC_DEMO_MODE=false` hides `DemoRoleSwitcher` and demo banners in production.
+
+PHASE 10 CHECKLIST
+------------------
+- [ ] Build `public/lib/api/client.ts` with `credentials: "include"`, single-flight refresh on 401, and ETag `304` handling
+- [ ] Build `public/lib/cache/idb-cache.ts` (IndexedDB scoped by `userId + schemaVersion + entity`, TTL + SWR)
+- [ ] Build `public/lib/realtime/socket-client.ts` subscribing to `cache:invalidate` & `notification:new`
+- [ ] Wire logout, session expiry, and tab-reconnect cache invalidation/wipe hooks (zero stale or leaked data)
+- [ ] Migrate all service files in `public/lib/services/` from Zustand demo store to real `bakend_api` endpoints
+- [ ] Connect `FileUploadSimulated` & `CoverFlyerPicker` to real Neon S3 presigned upload flow
+- [ ] Update Next.js `proxy.ts` and `DashboardRouteGuard` to verify real backend session via `/api/v1/auth/me`
+- [ ] Set `NEXT_PUBLIC_DEMO_MODE=false` in production env and confirm zero mock/demo fallbacks remain
+- [ ] Run end-to-end test suite across all 9 portals + public site + offline/revisit IndexedDB cache verification
+- [ ] Complete OWASP security checklist & verify TLS, HSTS, Neon backups, and S3 private bucket policies before launch

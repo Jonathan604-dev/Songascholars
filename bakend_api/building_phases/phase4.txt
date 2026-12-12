@@ -1,0 +1,79 @@
+================================================================================
+PHASE 4: NEON S3 MEDIA STORAGE & SECURE DOCUMENT PIPELINE
+================================================================================
+
+OBJECTIVE
+---------
+Integrate Neon S3-compatible object storage for all platform images, cover
+flyers, learning materials, applicant documents, and finance receipts using
+short-lived presigned URLs, strict bucket isolation, MIME/size/magic-byte
+validation, and accessibility enforcement.
+
+BUCKET ISOLATION STRATEGY (SECURITY FIRST)
+------------------------------------------
+1. Public Media Bucket (`S3_PUBLIC_BUCKET`, e.g., `songa-public-media`):
+   - Stores ONLY approved public website visuals: event/opportunity cover flyers,
+     news article covers, Girls' Scrunchies product photos, CMS media library images.
+   - Served read-only via `S3_PUBLIC_BASE_URL` with immutable `Cache-Control` headers.
+   - Upload requires `authenticate` + `authorize("media", "create")` (Content Editor,
+     Coordinator, Admin, Super Admin).
+2. Private Documents Bucket (`S3_PRIVATE_BUCKET`, e.g., `songa-private-documents`):
+   - Block ALL public access (ACL = private, zero public bucket policy).
+   - Stores sensitive files: applicant IDs/passports, academic transcripts,
+     CVs, minor parent/guardian consent forms, assignment submissions, finance
+     receipts, and encrypted Super Admin backups.
+   - NEVER return a permanent URL — generate short-lived presigned GET URLs
+     (`S3_PRESIGNED_DOWNLOAD_TTL_SECONDS = 120`) ONLY after verifying ownership
+     or reviewer/finance RBAC permission!
+
+UPLOAD FLOW (PRESIGNED DIRECT-TO-S3 WITH SERVER VERIFICATION)
+-------------------------------------------------------------
+1. Client calls `POST /api/v1/media/presign-upload` (authenticated):
+   - Body validated with Zod: `{ purpose: "public_media" | "document", fileName,
+     mimeType, sizeBytes, category, alt? }`.
+   - Enforce allowlisted MIME types:
+     - `public_media`: `image/jpeg`, `image/png`, `image/webp`, `image/avif`
+       (and REQUIRE non-empty `alt` text for WCAG 2.2 AA accessibility!).
+     - `document`: `application/pdf`, `image/jpeg`, `image/png`.
+   - Enforce max size (`MAX_UPLOAD_SIZE_MB = 10` MB; max 5 MB for images).
+   - Generate server-controlled random key: `<purpose>/<yyyy>/<mm>/<uuid>.<ext>`
+     (NEVER trust user-supplied paths — prevents path traversal & overwrite).
+   - Return short-lived presigned PUT URL (5 min) with `Content-Type` and
+     `Content-Length` signed constraints + pending record ID.
+2. Client uploads directly to Neon S3 via presigned PUT URL.
+3. Client calls `POST /api/v1/media/confirm-upload`:
+   - Backend runs `HeadObjectCommand` on Neon S3 to confirm object exists,
+     matches expected size & content-type (and optionally reads first 16 bytes
+     to verify magic bytes match declared MIME type — blocks spoofed executables!).
+   - Marks `media_items` or `uploaded_documents` record as `uploaded` and writes
+     an `audit_logs` entry.
+
+ENDPOINTS (`bakend_api/src/routes/media.routes.ts` — ALL AUTHENTICATED)
+-----------------------------------------------------------------------
+- `POST   /api/v1/media/presign-upload`   (authenticated, role-checked by purpose)
+- `POST   /api/v1/media/confirm-upload`   (authenticated, owner verification + S3 HEAD check)
+- `GET    /api/v1/media/library`          (authenticated CMS/staff — list public media items)
+- `DELETE /api/v1/media/library/:id`      (authenticated `media:delete` — deletes S3 object + DB row)
+- `GET    /api/v1/media/documents`        (authenticated — applicant sees own; staff sees scoped)
+- `GET    /api/v1/media/documents/:id/download-url` (authenticated + strict ownership/RBAC check -> 120s presigned GET URL)
+- `DELETE /api/v1/media/documents/:id`    (authenticated owner or admin — deletes S3 object + DB row)
+
+SECURITY & CLEANUP HYGIENE
+--------------------------
+- Strip EXIF/GPS metadata if server-side image processing is added later, and
+  always set `Content-Disposition: attachment` on private document downloads
+  to prevent stored XSS via malicious SVG/HTML uploads (explicitly forbid `image/svg+xml`!).
+- Schedule cleanup job (cron) to purge orphan `uploading` records & unconfirmed
+  S3 objects older than 1 hour.
+
+PHASE 4 CHECKLIST
+-----------------
+- [ ] Provision `songa-public-media` (public read-only) and `songa-private-documents` (fully private) in Neon S3 storage
+- [ ] Configure S3 CORS policy strictly allowing only `FRONTEND_URL` for PUT uploads
+- [ ] Implement `s3.service.ts` with `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`
+- [ ] Enforce MIME allowlist (strictly block SVG/HTML/executables), file size limits, and random UUID object keys
+- [ ] Enforce mandatory `alt` text on all public media uploads
+- [ ] Implement `HeadObject` + magic-byte verification in `confirm-upload`
+- [ ] Enforce ownership & RBAC checks before issuing 120s presigned GET URLs for private documents
+- [ ] Implement S3 object deletion when removing media items or documents
+- [ ] Write integration tests verifying cross-user private document download returns 403 and invalid MIME returns 422
