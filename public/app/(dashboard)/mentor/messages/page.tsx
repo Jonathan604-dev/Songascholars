@@ -71,7 +71,7 @@ export default function MentorMessagesPage() {
       });
       setSubject("");
       setBody("");
-      toast.success("In-app message sent (simulated in demo store).");
+      toast.success("In-app message sent (simulated locally store).");
     } finally {
       setSending(false);
     }
@@ -79,7 +79,7 @@ export default function MentorMessagesPage() {
 
   return (
     <DashboardRouteGuard allowedRole="mentor">
-      <DashboardShell role="mentor" pageTitle="Messages (In-App Demo)">
+      <DashboardShell role="mentor" pageTitle="Messages (In-App)">
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader>

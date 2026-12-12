@@ -3,7 +3,6 @@
 import * as React from "react";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -30,7 +29,6 @@ export default function ManagerBudgetsPage() {
               Officer budget allocations and recorded expenses in the shared demo
               store.
             </span>
-            <DemoBadge label="Demo Figures" />
           </div>
 
           <div className="grid gap-6 md:grid-cols-2">

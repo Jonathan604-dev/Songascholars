@@ -62,7 +62,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/shared/Logo";
-import { DemoBanner } from "@/components/shared/DemoMarkers";
 import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
@@ -398,7 +397,7 @@ export function DashboardHeader({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuLabel className="text-xs font-medium text-[#64748B]">
-                {user?.email ?? "Fictional demo account"}
+                {user?.email ?? "Fictional account"}
               </DropdownMenuLabel>
               {siteConfig.demoMode && (
                 <>
@@ -406,7 +405,7 @@ export function DashboardHeader({
                   <DropdownMenuItem
                     onSelect={() => state.setRoleSwitcherOpen(true)}
                   >
-                    Switch role – demo only
+                    Switch role – 
                   </DropdownMenuItem>
                 </>
               )}
@@ -440,7 +439,7 @@ export function DashboardShell({
 
   const handleLogout = () => {
     setSession(null);
-    toast.success("Logged out of demo session.");
+    toast.success("Logged out of session.");
     router.push("/login");
   };
 
@@ -471,7 +470,6 @@ export function DashboardShell({
       </Sheet>
 
       <div className="flex flex-1 flex-col min-w-0">
-        <DemoBanner />
         <DashboardHeader
           title={pageTitle}
           role={role}

@@ -5,7 +5,6 @@ import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
@@ -80,10 +79,9 @@ export default function FinanceBudgetsPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E5E7EB] bg-white p-4">
             <p className="text-sm text-[#64748B]">
-              Track allocated program funds against recorded demo expenses.
+              Track allocated program funds against recorded expenses.
               Warning triggers at 80% utilization and danger alert at 100%.
             </p>
-            <DemoBadge label="Fictional demonstration data" />
           </div>
 
           <div className="grid gap-6 md:grid-cols-2">
@@ -186,7 +184,7 @@ export default function FinanceBudgetsPage() {
               <DialogHeader>
                 <DialogTitle>Edit Budget Allocation</DialogTitle>
                 <DialogDescription>
-                  Update FY {editing?.budget.year} demo allocation for{" "}
+                  Update FY {editing?.budget.year} allocation for{" "}
                   {editing?.programName}. Changes are also reflected in the
                   Manager read-only view.
                 </DialogDescription>

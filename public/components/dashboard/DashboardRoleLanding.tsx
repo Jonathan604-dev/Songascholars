@@ -25,7 +25,7 @@ export function DashboardRoleLanding({ role }: { role: RoleKey }) {
                   <CardTitle>
                     Welcome, {user ? `${user.firstName} ${user.lastName}` : roleDef.label}
                   </CardTitle>
-                  <Badge variant="outline">Fictional demo person</Badge>
+                  <Badge variant="outline">Fictional person</Badge>
                 </div>
                 <p className="mt-1 text-sm text-[#64748B]">
                   {roleDef.description}
@@ -43,7 +43,7 @@ export function DashboardRoleLanding({ role }: { role: RoleKey }) {
             <StatCard label="Programs" value={state.db.programs.length} />
             <StatCard label="Opportunities" value={state.db.opportunities.length} />
             <StatCard label="Applications" value={state.db.applications.length} />
-            <StatCard label="Users (Demo)" value={state.db.users.length} />
+            <StatCard label="Users" value={state.db.users.length} />
           </div>
         </div>
       </DashboardShell>

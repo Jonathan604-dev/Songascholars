@@ -78,11 +78,11 @@ SECURITY INVARIANTS
 
 PHASE 6 CHECKLIST
 -----------------
-- [ ] Implement application Zod schemas in `bakend_api/src/validators/` (including 15–17 minor guardian consent check)
-- [ ] Implement `applications.controller.ts` & `applications.routes.ts` with strict `authenticate` + `authorize`
-- [ ] Enforce object-level ownership (`applicant`) and program-scope filtering (`coordinator`) on every query
-- [ ] Strip internal review notes (`visible_to_applicant = false`) from applicant responses
-- [ ] Implement atomic transaction for `submit`, `decision`, and `enroll` (capacity check + enrollment + role promotion)
-- [ ] Respect `platform_settings.coordinators_can_approve_applications` flag in decision endpoint
-- [ ] Emit Socket.IO `application:updated` and `notification:new` events and write `audit_logs` on every transition
-- [ ] Write integration tests for IDOR blocking, invalid state transitions, minor consent enforcement, and enrollment promotion
+- [x] Implement application Zod schemas in `bakend_api/src/validators/` (including 15–17 minor guardian consent check)
+- [x] Implement `applications.controller.ts` & `applications.routes.ts` with strict `authenticate` + `authorize`
+- [x] Enforce object-level ownership (`applicant`) and program-scope filtering (`coordinator`) on every query
+- [x] Strip internal review notes (`visible_to_applicant = false`) from applicant responses
+- [x] Implement atomic transaction for `submit`, `decision`, and `enroll` (capacity check + enrollment + role promotion)
+- [x] Respect `platform_settings.coordinators_can_approve_applications` flag in decision endpoint
+- [x] Emit Socket.IO `application:updated` and `notification:new` events and write `audit_logs` on every transition
+- [x] Write integration tests for IDOR blocking, invalid state transitions, minor consent enforcement, and enrollment promotion

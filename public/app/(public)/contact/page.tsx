@@ -107,7 +107,7 @@ function ContactPageContent() {
       setMessage("");
       setConsent(false);
       toast.success(
-        `Message saved in this demo (no email was delivered). For urgent enquiries, email ${brandConfig.email}.`
+        `Message saved here (no email was delivered). For urgent enquiries, email ${brandConfig.email}.`
       );
     } finally {
       setSubmitting(false);
@@ -131,7 +131,7 @@ function ContactPageContent() {
             {submitted ? (
               <div className="space-y-3 rounded-[12px] bg-[#DCFCE7] p-5 text-sm text-[#15803D]">
                 <p className="font-bold">
-                  Message saved in this demo (simulated – no email was sent).
+                  Message saved here (simulated – no email was sent).
                 </p>
                 <p className="text-[#1E293B]">
                   In production, messages reach Songa&apos;s communications

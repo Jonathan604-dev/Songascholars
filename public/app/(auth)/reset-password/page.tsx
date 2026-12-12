@@ -38,7 +38,7 @@ function ResetPasswordContent() {
     try {
       await authService.resetPassword(email, password);
       toast.success(
-        "Password updated in demo memory (simulated). You can now sign in."
+        "Password updated locally memory (simulated). You can now sign in."
       );
       router.push("/login");
     } finally {
@@ -50,14 +50,14 @@ function ResetPasswordContent() {
     <div className="space-y-6">
       <div className="space-y-2">
         <p className="text-xs font-bold tracking-widest text-[#D9702A] uppercase">
-          Reset Password (Demo)
+          Reset Password
         </p>
         <h1 className="font-serif text-3xl font-bold text-[#14265B]">
           Choose a new password
         </h1>
         {email && (
           <p className="text-sm text-[#64748B]">
-            Resetting demo account for <strong className="text-[#14265B]">{email}</strong>.
+            Resetting account for <strong className="text-[#14265B]">{email}</strong>.
           </p>
         )}
       </div>
@@ -89,7 +89,7 @@ function ResetPasswordContent() {
         </FormField>
 
         <PrimaryButton type="submit" loading={submitting} className="w-full">
-          Update Password (Demo)
+          Update Password
         </PrimaryButton>
       </form>
 

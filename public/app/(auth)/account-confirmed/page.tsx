@@ -18,15 +18,15 @@ function AccountConfirmedContent() {
       </div>
       <div className="space-y-2">
         <p className="text-xs font-bold tracking-widest text-[#15803D] uppercase">
-          Demo Account Confirmed
+          Account Confirmed
         </p>
         <h1 className="font-serif text-3xl font-bold text-[#14265B]">
           Welcome to Songa Scholars Foundation
         </h1>
         <p className="text-sm text-[#64748B]">
           {nextPath
-            ? "Your demo applicant profile is active and signed in. You can now continue directly to your course application."
-            : "Your demo applicant profile is active and signed in. You can now explore opportunities and begin an application draft."}
+            ? "Your applicant profile is active and signed in. You can now continue directly to your course application."
+            : "Your applicant profile is active and signed in. You can now explore opportunities and begin an application draft."}
         </p>
       </div>
 

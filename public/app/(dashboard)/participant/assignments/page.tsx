@@ -211,7 +211,7 @@ export default function ParticipantAssignmentsPage() {
                   Cancel
                 </SecondaryButton>
                 <PrimaryButton type="submit" size="sm" loading={submitting}>
-                  Submit Assignment (Demo)
+                  Submit Assignment
                 </PrimaryButton>
               </div>
             </form>

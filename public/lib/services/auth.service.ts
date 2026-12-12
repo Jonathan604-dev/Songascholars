@@ -1,4 +1,5 @@
-import type { AuthSession, GuardianConsent, User } from "@/types";
+import type { AuthSession, GuardianConsent, RoleKey, User } from "@/types";
+import { liveAuthApi } from "@/lib/api/live-services";
 import { DEMO_PASSWORD } from "@/lib/mock-data/users";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { simulateLatency } from "./service-utils";
@@ -54,6 +55,80 @@ export const mockAuthService: AuthService = {
     const user = store.db.users.find(
       (u) => u.email.toLowerCase() === normalized
     );
+
+    // Authenticate real Neon PostgreSQL accounts against the live backend API
+    if (
+      !normalized.endsWith("@demo.songa.test") &&
+      (!user || !userPasswordMemoryHashes.has(user.id))
+    ) {
+      try {
+        const liveRes = await liveAuthApi.login(normalized, password, rememberMe);
+        const liveUser = liveRes.user as {
+          id: string;
+          firstName: string;
+          lastName: string;
+          email: string;
+          phone?: string | null;
+          country?: string;
+          dateOfBirth?: string | null;
+          role: RoleKey;
+          status: "active" | "pending_verification" | "deactivated";
+          createdAt?: string;
+        };
+
+        let assignedProgramIds: string[] = [];
+        try {
+          const meRes = await liveAuthApi.me();
+          assignedProgramIds = meRes.assignedProgramIds ?? [];
+        } catch {
+          // Optional enrichment
+        }
+
+        const syncedUser: User = {
+          id: liveUser.id,
+          firstName: liveUser.firstName,
+          lastName: liveUser.lastName,
+          email: liveUser.email,
+          phone: liveUser.phone ?? undefined,
+          country: liveUser.country || "Rwanda",
+          dateOfBirth: liveUser.dateOfBirth ?? undefined,
+          role: liveUser.role,
+          status: liveUser.status,
+          isDemo: true,
+          createdAt: liveUser.createdAt ?? new Date().toISOString(),
+          lastLoginAt: new Date().toISOString(),
+          assignedProgramIds,
+        };
+
+        store.resetLoginLockout();
+        const expiresAt = new Date(
+          Date.now() +
+            (rememberMe ? store.db.platformSettings.sessionLengthDays : 1) *
+              86400000
+        ).toISOString();
+        const session: AuthSession = {
+          userId: syncedUser.id,
+          role: syncedUser.role,
+          expiresAt,
+          rememberMe,
+        };
+
+        store.updateDb((db) => ({
+          ...db,
+          users: [
+            syncedUser,
+            ...db.users.filter((u) => u.id !== syncedUser.id && u.email.toLowerCase() !== normalized),
+          ],
+        }));
+        store.setSession(session, rememberMe);
+        return session;
+      } catch (err) {
+        store.recordFailedLogin();
+        throw new Error(
+          err instanceof Error ? err.message : "Email or password is incorrect"
+        );
+      }
+    }
 
     if (!user || user.status === "deactivated") {
       store.recordFailedLogin();
@@ -114,6 +189,11 @@ export const mockAuthService: AuthService = {
 
   async logout() {
     await simulateLatency();
+    try {
+      await liveAuthApi.logout();
+    } catch {
+      // Ignore if signing out of a local demo-only session
+    }
     useDemoStore.getState().setSession(null);
   },
 

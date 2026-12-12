@@ -40,7 +40,7 @@ export default function PrivacyPage() {
             </h2>
             <p>
               This frontend demonstration uses browser <code>localStorage</code>{" "}
-              and <code>sessionStorage</code> strictly for functional demo state
+              and <code>sessionStorage</code> strictly for functional state
               (simulated records, role switching, and UI preferences). No live
               server transmits data, and no passwords are written to storage.
             </p>

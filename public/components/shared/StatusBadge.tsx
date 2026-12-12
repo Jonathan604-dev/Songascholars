@@ -48,7 +48,7 @@ const STATUS_STYLE_MAP: Record<
   pending: { label: "Pending", variant: "warning" },
   pending_verification: { label: "Pending Verification", variant: "warning" },
   approved: { label: "Approved", variant: "success" },
-  issued: { label: "Issued (Demo)", variant: "success" },
+  issued: { label: "Issued", variant: "success" },
   active: { label: "Active", variant: "success" },
   paused: { label: "Paused", variant: "warning" },
   deactivated: { label: "Deactivated", variant: "danger" },

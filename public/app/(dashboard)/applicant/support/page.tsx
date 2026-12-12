@@ -24,7 +24,7 @@ const APPLICATION_TIPS = [
   "Read the opportunity eligibility and requirements carefully before starting.",
   "Write clear, honest 150–500 word motivation responses reflecting Songa's Preparation Before Opportunity philosophy.",
   "If you are aged 15–17, prepare parent/guardian contact details and a signed guardian consent document.",
-  "Use 'Save draft' anytime—your progress also autosaves every 10 seconds in this demo.",
+  "Use 'Save draft' anytime—your progress also autosaves every 10 seconds here.",
 ];
 
 export default function ApplicantSupportPage() {
@@ -45,7 +45,7 @@ export default function ApplicantSupportPage() {
     setSubmitting(true);
     try {
       await contentService.submitContactMessage({
-        name: user ? `${user.firstName} ${user.lastName}` : "Demo Applicant",
+        name: user ? `${user.firstName} ${user.lastName}` : "Applicant",
         email: user?.email ?? "applicant@demo.songa.test",
         topic: "Programs",
         subject: subject.trim(),
@@ -54,7 +54,7 @@ export default function ApplicantSupportPage() {
       setSubject("");
       setMessage("");
       toast.success(
-        `Support enquiry saved in demo store (no email sent). Direct email: ${brandConfig.email}`
+        `Support enquiry saved locally store (no email sent). Direct email: ${brandConfig.email}`
       );
     } finally {
       setSubmitting(false);
@@ -109,7 +109,7 @@ export default function ApplicantSupportPage() {
               <div className="flex items-start gap-2.5 rounded-[10px] bg-[#FDEEE3] p-3 text-xs text-[#14265B]">
                 <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#D9702A]" />
                 <span>
-                  Demo messages are saved locally and do not send email. For real
+                  messages are saved locally and do not send email. For real
                   assistance, write to <strong>{brandConfig.email}</strong>.
                 </span>
               </div>
@@ -132,7 +132,7 @@ export default function ApplicantSupportPage() {
                   />
                 </FormField>
                 <PrimaryButton type="submit" loading={submitting}>
-                  Send Support Message (Demo)
+                  Send Support Message
                 </PrimaryButton>
               </form>
             </CardContent>

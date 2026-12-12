@@ -139,7 +139,7 @@ export default function ParticipantDashboardPage() {
               icon={<BookOpen className="h-5 w-5" />}
             />
             <StatCard
-              label="Demo Certificates"
+              label="Certificates"
               value={scope.certificates.length}
               trend="Preview & print available"
               icon={<Award className="h-5 w-5" />}

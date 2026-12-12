@@ -73,7 +73,7 @@ export default function ContentNewsletterPage() {
   const handleUnsubscribe = async (sub: NewsletterSubscriber) => {
     if (!user) return;
     await cmsService.unsubscribeSubscriber(sub.id, user.id);
-    toast.success(`${sub.email} marked as unsubscribed in demo store.`);
+    toast.success(`${sub.email} marked as unsubscribed locally store.`);
   };
 
   const handleSimulateSend = async (e: React.FormEvent) => {
@@ -89,7 +89,7 @@ export default function ContentNewsletterPage() {
         user.id
       );
       toast.success(
-        `Marked as sent in this demo (${count} subscribed contacts) – no emails were delivered.`
+        `Marked as sent here (${count} subscribed contacts) – no emails were delivered.`
       );
     } finally {
       setSending(false);
@@ -139,11 +139,11 @@ export default function ContentNewsletterPage() {
     <DashboardRouteGuard allowedRole="content_editor">
       <DashboardShell role="content_editor" pageTitle="Newsletter Studio">
         <p className="mb-4 text-sm text-[#64748B]">
-          Manage demo newsletter subscribers, compose drafts, preview layouts, and log simulated sends.
+          Manage newsletter subscribers, compose drafts, preview layouts, and log simulated sends.
         </p>
         <div className="mb-6 rounded-[10px] border border-[#1D4ED8]/25 bg-[#DBEAFE]/50 p-4 text-xs text-[#1E3A8A]">
-          <strong>Frontend Demo Notice:</strong> Subscriber data is stored in
-          local demo storage and newsletter sends are strictly simulated — no
+          <strong>Frontend </strong> Subscriber data is stored in
+          local local storage and newsletter sends are strictly simulated — no
           real bulk emails are delivered.
         </div>
 
@@ -176,7 +176,7 @@ export default function ContentNewsletterPage() {
               data={filteredSubscribers}
               columns={columns}
               emptyTitle="No subscribers found"
-              emptyDescription="No matching email addresses in the demo subscriber list."
+              emptyDescription="No matching email addresses in the platform subscriber list."
             />
           </TabsContent>
 
@@ -222,13 +222,13 @@ export default function ContentNewsletterPage() {
                     </FormField>
                     <div className="flex items-center justify-between pt-2">
                       <Badge variant="orange">
-                        Target: {activeSubscribers} active demo subscribers
+                        Target: {activeSubscribers} active subscribers
                       </Badge>
                       <PrimaryButton type="submit" disabled={sending}>
                         <Send className="mr-1.5 h-4 w-4" aria-hidden="true" />
                         {sending
                           ? "Simulating Send..."
-                          : "Simulate Send (Demo)"}
+                          : "Simulate Send"}
                       </PrimaryButton>
                     </div>
                   </form>

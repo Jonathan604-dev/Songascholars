@@ -39,7 +39,7 @@ export default function ApplicantApplicationDetailPage() {
         <DashboardShell role="applicant" pageTitle="Application Details">
           <EmptyState
             title="Application not found"
-            description="We could not locate this application under your demo account."
+            description="We could not locate this application under your account."
             action={
               <SecondaryButton asChild>
                 <Link href="/applicant/applications">Back to My Applications</Link>
@@ -318,7 +318,7 @@ export default function ApplicantApplicationDetailPage() {
           onOpenChange={setWithdrawOpen}
           variant="destructive"
           title={`Withdraw ${application.reference}?`}
-          description="Are you sure you want to withdraw this application in the demo?"
+          description="Are you sure you want to withdraw this application in the platform?"
           confirmLabel="Withdraw"
           onConfirm={async () => {
             await applicationsService.withdraw(application.id);

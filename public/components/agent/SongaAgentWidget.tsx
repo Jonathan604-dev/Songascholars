@@ -173,7 +173,7 @@ function InlineActionForm({ kind, preset, onComplete }: InlineActionFormProps) {
           return;
         }
         await contentService.subscribeNewsletter(email.trim());
-        toast.success("Subscribed to Songa newsletter (demo).");
+        toast.success("Subscribed to Songa newsletter.");
         onComplete(
           `Subscribed ${email.trim().toLowerCase()} to the Songa newsletter.`,
           "subscribe_newsletter"
@@ -214,7 +214,7 @@ function InlineActionForm({ kind, preset, onComplete }: InlineActionFormProps) {
           email: email.trim(),
           phone: phone.trim() || undefined,
         });
-        toast.success(`Registered for ${evt.title} (demo).`);
+        toast.success(`Registered for ${evt.title}.`);
         onComplete(
           `Registered ${name.trim()} for ${evt.title} (${evt.date}, ${evt.startTime} Kigali time).`,
           "register_event"
@@ -245,7 +245,7 @@ function InlineActionForm({ kind, preset, onComplete }: InlineActionFormProps) {
             prod.priceRwf * qty
           )}\nSubmitted via Songa Assistant.`,
         });
-        toast.success("Scrunchies order enquiry saved (demo).");
+        toast.success("Scrunchies order enquiry saved.");
         onComplete(
           `Submitted order enquiry for ${prod.name} × ${qty} (${formatRwf(prod.priceRwf * qty)}).`,
           "send_contact_message"
@@ -268,7 +268,7 @@ function InlineActionForm({ kind, preset, onComplete }: InlineActionFormProps) {
           subject: finalSubject,
           message: message.trim(),
         });
-        toast.success("Message submitted to Songa (demo).");
+        toast.success("Message submitted to Songa.");
         onComplete(
           `Sent "${finalSubject}" (${topic}) to Songa's inbox.`,
           "send_contact_message"
@@ -436,7 +436,7 @@ function InlineActionForm({ kind, preset, onComplete }: InlineActionFormProps) {
             onChange={(e) => setConsent(e.target.checked)}
             className="mt-0.5 accent-[#14265B]"
           />
-          <span>I agree to receive Songa Scholars Foundation demo updates.</span>
+          <span>I agree to receive Songa Scholars Foundation updates.</span>
         </label>
       )}
 
@@ -601,14 +601,14 @@ export function SongaAgentWidget() {
         const def = ROLES_CONFIG[action.role];
         state.switchDemoRole(action.role);
         const dest = getDashboardBaseRoute(action.role);
-        toast.success(`Switched to ${def.label} demo portal`);
+        toast.success(`Switched to ${def.label} portal`);
         router.push(dest);
         setMessages((prev) => [
           ...prev,
           {
             id: `rol_${Date.now()}`,
             sender: "agent",
-            text: `Switched into the **${def.label}** demo portal and navigated to \`${dest}\`.`,
+            text: `Switched into the **${def.label}** portal and navigated to \`${dest}\`.`,
             createdAt: new Date().toISOString(),
             executions: [
               {

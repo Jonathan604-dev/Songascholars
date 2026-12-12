@@ -17,7 +17,6 @@ import { ChartCard } from "@/components/dashboard/ChartCard";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatCardRow } from "@/components/dashboard/DashboardWidgets";
 import { DataTable } from "@/components/shared/DataTable";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
@@ -77,10 +76,9 @@ export default function CoordinatorReportsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Program Reports (Demo)">
+      <DashboardShell role="coordinator" pageTitle="Program Reports">
         <div className="space-y-6">
           <div className="no-print flex items-center justify-between gap-3">
-            <DemoBadge label="Demonstration Figures" />
             <Button
               type="button"
               variant="outline"

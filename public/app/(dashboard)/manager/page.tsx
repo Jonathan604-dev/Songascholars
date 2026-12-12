@@ -116,7 +116,7 @@ export default function ManagerDashboardPage() {
             <StatCard
               label="Completion Rate"
               value={`${scope.completionRate}%`}
-              trend="Across enrolled cohorts (Demo)"
+              trend="Across enrolled cohorts"
               icon={<CheckCircle2 className="h-5 w-5" />}
             />
           </StatCardRow>

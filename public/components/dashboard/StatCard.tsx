@@ -1,6 +1,5 @@
 import * as React from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { cn } from "@/lib/utils/cn";
 
 export interface StatCardProps {
@@ -33,7 +32,7 @@ export function StatCard({
               <p className="text-xs font-bold tracking-wide text-[#64748B] uppercase">
                 {label}
               </p>
-              {isDemo && <DemoBadge label={demoLabel} />}
+              
             </div>
             <p className="font-serif text-2xl font-bold text-[#14265B] tabular-nums">
               {value}

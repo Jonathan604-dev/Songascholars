@@ -1,17 +1,185 @@
-// Phase 3: Fine-grained RBAC & program-scope authorization middleware.
+// Phase 3: Fine-grained default-deny RBAC & object/program-scope authorization middleware.
 // Enforces 9-role PermissionMatrix (module, action, scope: own | assigned | all)
 // and prevents privilege escalation (e.g. Admin cannot edit/promote Super Admin).
-
 import type { NextFunction, Request, Response } from "express";
-import type { PermissionAction, PermissionModule } from "../types/index.js";
+import { getPool, type QueryExecutor } from "../config/database.js";
+import { DEFAULT_PERMISSION_MATRIX } from "../db/seed-data.js";
+import type {
+  PermissionAction,
+  PermissionModule,
+  PermissionScope,
+  RoleKey,
+} from "../types/index.js";
+import { ForbiddenError, UnauthorizedError } from "../utils/errors.js";
+import type { AuthenticatedRequest } from "./auth.middleware.js";
+
+export interface PermissionRule {
+  actions: PermissionAction[];
+  scope: PermissionScope;
+}
+
+export type RolePermissionMap = Partial<Record<PermissionModule, PermissionRule>>;
+
+export interface AuthorizedRequest extends AuthenticatedRequest {
+  permissionScope?: PermissionScope;
+}
+
+export interface RbacDeps {
+  query: QueryExecutor["query"];
+}
+
+let customDeps: RbacDeps | null = null;
+let cachedMatrix: Record<RoleKey, RolePermissionMap> | null = null;
+let cacheLoadedAt = 0;
+const CACHE_TTL_MS = 60_000;
+
+export function setRbacDeps(deps: RbacDeps | null): void {
+  customDeps = deps;
+  invalidatePermissionCache();
+}
+
+export function invalidatePermissionCache(): void {
+  cachedMatrix = null;
+  cacheLoadedAt = 0;
+}
+
+async function loadPermissionMatrix(): Promise<Record<RoleKey, RolePermissionMap>> {
+  if (cachedMatrix && Date.now() - cacheLoadedAt < CACHE_TTL_MS) {
+    return cachedMatrix;
+  }
+
+  try {
+    const executor: QueryExecutor = customDeps ?? getPool();
+    const res = await executor.query<{
+      role: RoleKey;
+      module: PermissionModule;
+      actions: PermissionAction[];
+      scope: PermissionScope;
+    }>("SELECT role, module, actions, scope FROM role_permissions");
+
+    if (res.rows.length > 0) {
+      const built: Record<RoleKey, RolePermissionMap> = {
+        applicant: {},
+        participant: {},
+        mentor: {},
+        coordinator: {},
+        manager: {},
+        content_editor: {},
+        finance: {},
+        admin: {},
+        super_admin: {},
+      };
+
+      for (const row of res.rows) {
+        built[row.role][row.module] = {
+          actions: row.actions,
+          scope: row.scope,
+        };
+      }
+
+      cachedMatrix = built;
+      cacheLoadedAt = Date.now();
+      return built;
+    }
+  } catch {
+    // Fallback to canonical default matrix when DB query is unavailable in isolated unit tests
+  }
+
+  cachedMatrix = DEFAULT_PERMISSION_MATRIX;
+  cacheLoadedAt = Date.now();
+  return cachedMatrix;
+}
+
+export async function getEffectivePermissionsForRole(
+  role: RoleKey
+): Promise<RolePermissionMap> {
+  const matrix = await loadPermissionMatrix();
+  return matrix[role] ?? {};
+}
 
 export function authorize(
-  _module: PermissionModule,
-  _action: PermissionAction
+  module: PermissionModule,
+  action: PermissionAction
 ) {
-  return (_req: Request, res: Response, _next: NextFunction): void => {
-    res.status(501).json({
-      error: "Not implemented — complete Phase 3 (authorize middleware).",
-    });
+  return async (
+    req: Request,
+    _res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    const authReq = req as AuthorizedRequest;
+    if (!authReq.user) {
+      next(new UnauthorizedError("Authentication required"));
+      return;
+    }
+
+    try {
+      const rolePerms = await getEffectivePermissionsForRole(authReq.user.role);
+      const rule = rolePerms[module];
+
+      if (!rule || !rule.actions.includes(action)) {
+        next(
+          new ForbiddenError(
+            `Role '${authReq.user.role}' is not permitted to '${action}' on '${module}'`
+          )
+        );
+        return;
+      }
+
+      authReq.permissionScope = rule.scope;
+      next();
+    } catch (err) {
+      next(err);
+    }
   };
+}
+
+/**
+ * Object-level BOLA/IDOR guard: enforces `own` scope ownership check.
+ */
+export function assertOwnershipOrScope(
+  req: AuthorizedRequest,
+  ownerUserId: string
+): void {
+  if (!req.user) {
+    throw new UnauthorizedError("Authentication required");
+  }
+  if (req.permissionScope === "all") return;
+  if (req.permissionScope === "own" && req.user.id !== ownerUserId) {
+    throw new ForbiddenError("You can only access your own records");
+  }
+}
+
+/**
+ * Program-level scope guard: enforces `assigned` scope check against `program_staff_assignments`.
+ */
+export function assertProgramScope(
+  req: AuthorizedRequest,
+  programId: string
+): void {
+  if (!req.user) {
+    throw new UnauthorizedError("Authentication required");
+  }
+  if (req.permissionScope === "all") return;
+  if (
+    req.permissionScope === "assigned" &&
+    !req.user.assignedProgramIds.includes(programId)
+  ) {
+    throw new ForbiddenError(
+      "You are not assigned to this program"
+    );
+  }
+}
+
+/**
+ * Privilege escalation guard: `admin` role CANNOT view, modify, deactivate, or promote `super_admin`.
+ */
+export function assertNotSuperAdminTarget(
+  actorRole: RoleKey,
+  targetRole: RoleKey
+): void {
+  if (targetRole === "super_admin" && actorRole !== "super_admin") {
+    throw new ForbiddenError(
+      "Only a Super Admin can view, modify, or assign Super Admin accounts"
+    );
+  }
 }

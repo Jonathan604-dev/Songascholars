@@ -137,7 +137,7 @@ export default function ContentMessagesPage() {
 
       toast.success(
         markReplied
-          ? "Message marked as replied in demo inbox (no email sent automatically)."
+          ? "Message marked as replied locally inbox (no email sent automatically)."
           : "Inquiry status and internal notes updated."
       );
       setSelected(null);
@@ -335,7 +335,7 @@ export default function ContentMessagesPage() {
                   <FormField
                     label="Simulated Reply Draft"
                     id="msg-reply"
-                    hint={`Simulated replies update demo status only. To send an actual email, use your mail client via ${brandConfig.email}.`}
+                    hint={`Simulated replies update status only. To send an actual email, use your mail client via ${brandConfig.email}.`}
                   >
                     <Textarea
                       id="msg-reply"

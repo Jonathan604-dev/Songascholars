@@ -716,7 +716,7 @@ export function ProgramCourseShowcase({
               type="button"
               onClick={handleSwitchToApplicantAndApply}
             >
-              Use Demo Applicant Account &amp; Apply
+              Use Applicant Account &amp; Apply
             </SecondaryButton>
           </div>
         </DialogContent>

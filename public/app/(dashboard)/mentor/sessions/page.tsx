@@ -117,7 +117,7 @@ export default function MentorSessionsPage() {
           trainerId: user.id,
           status: "scheduled",
         });
-        toast.success("Session created and participants notified (demo).");
+        toast.success("Session created and participants notified.");
       }
       setFormOpen(false);
     } finally {
@@ -354,7 +354,7 @@ export default function MentorSessionsPage() {
               <DialogTitle>Reschedule Session</DialogTitle>
               <DialogDescription>
                 A reason is required and cohort participants will be notified in
-                the demo.
+                the platform.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleRescheduleSubmit} className="space-y-3">
@@ -414,7 +414,7 @@ export default function MentorSessionsPage() {
           onOpenChange={(open) => !open && setCancelTarget(null)}
           variant="destructive"
           title={`Cancel "${cancelTarget?.title}"?`}
-          description="Cohort participants will receive a cancellation notification in the demo."
+          description="Cohort participants will receive a cancellation notification in the platform."
           confirmLabel="Cancel session"
           onConfirm={async () => {
             if (!user || !cancelTarget) return;

@@ -69,11 +69,11 @@ PAGES POWERED BY PHASE 8
 
 PHASE 8 CHECKLIST
 -----------------
-- [ ] Implement program, cohort, opportunity, and evaluation endpoints with assigned-program scoping
-- [ ] Implement CMS endpoints for public content, articles, events, newsletter, and contact inbox
-- [ ] Enforce server-side testimonial safeguarding block (minor / missing consent / unverified -> 422)
-- [ ] Implement Finance RWF ledger, expense approvals, and private S3 receipt attachments
-- [ ] Implement automated 80% warning and 100% exceeded budget utilization alerts
-- [ ] Implement atomic Girls' Scrunchies sale transaction (stock decrement + auto income transaction + shop cache invalidation)
-- [ ] Emit Socket.IO invalidation events (`cms:updated`, `event:updated`, `opportunity:updated`, `finance:updated`) on every write
-- [ ] Write tests for testimonial safeguarding, budget 80%/100% triggers, and scrunchie stock race conditions
+- [x] Implement program, cohort, opportunity, and evaluation endpoints with assigned-program scoping
+- [x] Implement CMS endpoints for public content, articles, events, newsletter, and contact inbox
+- [x] Enforce server-side testimonial safeguarding block (minor / missing consent / unverified -> 422)
+- [x] Implement Finance RWF ledger, expense approvals, and private S3 receipt attachments
+- [x] Implement automated 80% warning and 100% exceeded budget utilization alerts
+- [x] Implement atomic Girls' Scrunchies sale transaction (stock decrement + auto income transaction + shop cache invalidation)
+- [x] Emit Socket.IO invalidation events (`cms:updated`, `event:updated`, `opportunity:updated`, `finance:updated`) on every write
+- [x] Write tests for testimonial safeguarding, budget 80%/100% triggers, and scrunchie stock race conditions

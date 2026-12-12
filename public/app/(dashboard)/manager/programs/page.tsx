@@ -98,7 +98,7 @@ export default function ManagerProgramsPage() {
         },
         user.id
       );
-      toast.success(editingProg ? "Program updated." : "Demo program created.");
+      toast.success(editingProg ? "Program updated." : "program created.");
       setProgDialogOpen(false);
     } finally {
       setSaving(false);
@@ -128,7 +128,7 @@ export default function ManagerProgramsPage() {
       );
       setCohortName("");
       setCohortDialogOpen(false);
-      toast.success("Demo cohort created.");
+      toast.success("cohort created.");
     } finally {
       setSaving(false);
     }
@@ -141,11 +141,11 @@ export default function ManagerProgramsPage() {
           <div className="flex flex-wrap justify-end gap-2">
             <SecondaryButton size="sm" onClick={() => setCohortDialogOpen(true)}>
               <Plus className="h-4 w-4" />
-              <span>New Cohort (Demo)</span>
+              <span>New Cohort</span>
             </SecondaryButton>
             <PrimaryButton size="sm" onClick={openNewProg}>
               <Plus className="h-4 w-4" />
-              <span>New Program (Demo)</span>
+              <span>New Program</span>
             </PrimaryButton>
           </div>
 
@@ -213,10 +213,10 @@ export default function ManagerProgramsPage() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
-                {editingProg ? "Edit Program" : "Create Demo Program"}
+                {editingProg ? "Edit Program" : "Create Program"}
               </DialogTitle>
               <DialogDescription>
-                Changes update every program list in the demo immediately.
+                Changes update every program list in the platform immediately.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSaveProg} className="space-y-3">
@@ -269,7 +269,7 @@ export default function ManagerProgramsPage() {
         <Dialog open={cohortDialogOpen} onOpenChange={setCohortDialogOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Create Demo Cohort</DialogTitle>
+              <DialogTitle>Create Cohort</DialogTitle>
               <DialogDescription>
                 Attach a cohort to an active program activity.
               </DialogDescription>

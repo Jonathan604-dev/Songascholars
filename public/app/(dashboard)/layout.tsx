@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { DemoRoleSwitcher } from "@/components/shared/DemoRoleSwitcher";
 
 export const metadata: Metadata = {
   robots: {
@@ -16,7 +15,6 @@ export default function DashboardRootLayout({
   return (
     <>
       {children}
-      <DemoRoleSwitcher />
     </>
   );
 }

@@ -5,7 +5,6 @@ import { Download, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -185,7 +184,6 @@ export default function FinanceReportsPage() {
                   Balance: {formatRwf(totals.availableBalance)}
                 </p>
               </div>
-              <DemoBadge label="Fictional demonstration data" />
             </CardHeader>
             <CardContent className="pt-4">
               {reportType === "monthly_summary" && (
@@ -281,7 +279,7 @@ export default function FinanceReportsPage() {
                           <td className="py-2 pr-4 capitalize">{t.type}</td>
                           <td className="py-2 pr-4">{t.category}</td>
                           <td className="py-2 pr-4">
-                            {t.payeeOrSource ?? "Demo Record"}
+                            {t.payeeOrSource ?? "Record"}
                           </td>
                           <td className="py-2 font-semibold">
                             {formatRwf(t.amountRwf)}

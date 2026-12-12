@@ -47,7 +47,7 @@ export default function ContentDashboardPage() {
             </CardHeader>
             <CardContent className="text-sm text-[#64748B]">
               Edits saved here update the public website immediately in this
-              browser demo. All statements of mission, vision, and values remain
+              application. All statements of mission, vision, and values remain
               governed by leadership approval.
             </CardContent>
           </Card>

@@ -155,7 +155,7 @@ export default function MentorAssessmentsPage() {
                 </FormField>
 
                 <PrimaryButton type="submit" loading={saving}>
-                  Save Assessment (Demo)
+                  Save Assessment
                 </PrimaryButton>
               </form>
             </CardContent>

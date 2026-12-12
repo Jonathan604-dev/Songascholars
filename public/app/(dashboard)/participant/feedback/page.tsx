@@ -73,7 +73,7 @@ export default function ParticipantFeedbackPage() {
       setCouldImprove("");
       setAnonymous(false);
       setRating(5);
-      toast.success("Feedback recorded in this demo.");
+      toast.success("Feedback recorded here.");
     } finally {
       setSubmitting(false);
     }
@@ -189,7 +189,7 @@ export default function ParticipantFeedbackPage() {
                 </div>
 
                 <PrimaryButton type="submit" loading={submitting}>
-                  Submit Feedback (Demo)
+                  Submit Feedback
                 </PrimaryButton>
               </form>
             </CardContent>

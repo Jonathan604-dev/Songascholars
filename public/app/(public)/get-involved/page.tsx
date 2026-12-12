@@ -53,7 +53,7 @@ export default function GetInvolvedPage() {
         message,
       });
       toast.success(
-        `Saved in this demo (no email was sent). You can also write directly to ${brandConfig.email}.`
+        `Saved here (no email was sent). You can also write directly to ${brandConfig.email}.`
       );
       setName("");
       setEmail("");
@@ -88,7 +88,7 @@ export default function GetInvolvedPage() {
                 size="sm"
                 onClick={() => setActiveTopic("Volunteering")}
               >
-                Express interest (Demo)
+                Express interest
               </PrimaryButton>
             </CardContent>
           </Card>
@@ -180,7 +180,7 @@ export default function GetInvolvedPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{activeTopic} Enquiry (Simulated Demo)</DialogTitle>
+            <DialogTitle>{activeTopic} Enquiry (Simulated)</DialogTitle>
             <DialogDescription>
               This demonstration does not send emails. Submitting saves your
               enquiry locally and you can also reach Songa directly at{" "}
@@ -219,7 +219,7 @@ export default function GetInvolvedPage() {
                 Cancel
               </SecondaryButton>
               <PrimaryButton type="submit" size="sm" loading={submitting}>
-                Submit Enquiry (Demo)
+                Submit Enquiry
               </PrimaryButton>
             </div>
           </form>

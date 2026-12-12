@@ -9,7 +9,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { EmptyState, LoadingState } from "@/components/shared/States";
 import { cn } from "@/lib/utils/cn";
 
@@ -44,7 +43,7 @@ export function ChartCard({
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <CardTitle>{title}</CardTitle>
-            {isDemo && <DemoBadge />}
+            
           </div>
           {description && <CardDescription>{description}</CardDescription>}
         </div>

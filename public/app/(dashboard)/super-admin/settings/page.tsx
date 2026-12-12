@@ -4,7 +4,6 @@ import * as React from "react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -75,13 +74,12 @@ export default function SuperAdminSystemSettingsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
-      <DashboardShell role="super_admin" pageTitle="System Settings (Demo)">
+      <DashboardShell role="super_admin" pageTitle="System Settings">
         <div className="max-w-3xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/50 bg-[#FDEEE3] p-4 text-xs text-[#14265B]">
             <strong>
               Demonstration settings – no server configuration is changed.
             </strong>
-            <DemoBadge label="Client-side demo only" />
           </div>
 
           <form onSubmit={handleSave} className="space-y-6">
@@ -128,7 +126,7 @@ export default function SuperAdminSystemSettingsPage() {
                       Coordinators may approve applications
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Controls demo permission toggle in Roles & Permissions.
+                      Controls permission toggle in Roles & Permissions.
                     </p>
                   </div>
                   <Switch
@@ -141,7 +139,7 @@ export default function SuperAdminSystemSettingsPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Authentication & Security Policy (Demo)</CardTitle>
+                <CardTitle>Authentication & Security Policy</CardTitle>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <FormField id="sa-set-pw" label="Min Password Length">

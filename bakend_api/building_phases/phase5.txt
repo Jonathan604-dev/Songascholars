@@ -76,10 +76,10 @@ ALL 19 PUBLIC PAGES COVERED
 
 PHASE 5 CHECKLIST
 -----------------
-- [ ] Implement all public read controllers in `bakend_api/src/controllers/public.controller.ts`
-- [ ] Enforce strict SQL filtering: exclude draft opportunities, non-published articles, and any minor/unverified/unconsented testimonials
-- [ ] Add weak `ETag` + `If-None-Match` (`304 Not Modified`) and `Cache-Control` headers to all public GET endpoints
-- [ ] Implement rate-limited, Zod-validated public POST endpoints (newsletter, contact/scrunchies/get-involved, event RSVP, 2027 notify-me)
-- [ ] Use PostgreSQL transaction / row-level lock on event RSVP to prevent overbooking capacity under concurrent load
-- [ ] Emit Socket.IO invalidation events on public writes so dashboards & visitors stay synchronized
-- [ ] Write API tests confirming zero PII leakage, zero draft leakage, testimonial safeguarding, and 304 ETag caching
+- [x] Implement all public read controllers in `bakend_api/src/controllers/public.controller.ts`
+- [x] Enforce strict SQL filtering: exclude draft opportunities, non-published articles, and any minor/unverified/unconsented testimonials
+- [x] Add weak `ETag` + `If-None-Match` (`304 Not Modified`) and `Cache-Control` headers to all public GET endpoints
+- [x] Implement rate-limited, Zod-validated public POST endpoints (newsletter, contact/scrunchies/get-involved, event RSVP, 2027 notify-me)
+- [x] Use PostgreSQL transaction / row-level lock on event RSVP to prevent overbooking capacity under concurrent load
+- [x] Emit Socket.IO invalidation events on public writes so dashboards & visitors stay synchronized
+- [x] Write API tests confirming zero PII leakage, zero draft leakage, testimonial safeguarding, and 304 ETag caching

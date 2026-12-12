@@ -15,7 +15,6 @@ import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ChartCard } from "@/components/dashboard/ChartCard";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatCardRow } from "@/components/dashboard/DashboardWidgets";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -55,19 +54,18 @@ export default function SuperAdminFinancePage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/40 bg-[#FDEEE3]/70 p-4 text-xs text-[#14265B]">
             <span>
-              Organization-wide demo ledger and program budget visibility across
+              Organization-wide ledger and program budget visibility across
               the Finance Officer module.
             </span>
-            <DemoBadge label="Fictional demonstration data" />
           </div>
 
           <StatCardRow>
             <StatCard
-              label="Total Income (Demo)"
+              label="Total Income"
               value={formatRwf(totals.totalIncome)}
             />
             <StatCard
-              label="Total Expenses (Demo)"
+              label="Total Expenses"
               value={formatRwf(totals.totalExpenses)}
             />
             <StatCard

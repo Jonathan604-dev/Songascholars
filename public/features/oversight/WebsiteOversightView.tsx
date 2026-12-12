@@ -59,7 +59,7 @@ export function WebsiteOversightView({
         `${actor.firstName} ${actor.lastName}`,
         actor.id
       );
-      toast.success("Public website copy updated in demo store.");
+      toast.success("Public website copy updated locally store.");
     } finally {
       setSaving(false);
     }

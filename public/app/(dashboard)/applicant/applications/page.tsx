@@ -163,12 +163,12 @@ export default function ApplicantApplicationsPage() {
           onOpenChange={(open) => !open && setWithdrawTarget(null)}
           variant="destructive"
           title={`Withdraw ${withdrawTarget?.reference}?`}
-          description="Withdrawing cancels consideration for this intake in the demo."
+          description="Withdrawing cancels consideration for this intake in the platform."
           confirmLabel="Withdraw application"
           onConfirm={async () => {
             if (!withdrawTarget) return;
             await applicationsService.withdraw(withdrawTarget.id);
-            toast.success("Application withdrawn in this demo.");
+            toast.success("Application withdrawn here.");
           }}
         />
 
@@ -177,7 +177,7 @@ export default function ApplicantApplicationsPage() {
           onOpenChange={(open) => !open && setDeleteTarget(null)}
           variant="destructive"
           title={`Delete draft ${deleteTarget?.reference}?`}
-          description="This permanently removes your saved draft from the demo store."
+          description="This permanently removes your saved draft from the platform store."
           confirmLabel="Delete draft"
           onConfirm={async () => {
             if (!deleteTarget) return;

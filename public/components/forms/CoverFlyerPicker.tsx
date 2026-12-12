@@ -51,7 +51,7 @@ export function CoverFlyerPicker({
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      toast.error("Image must be 2 MB or smaller in demo mode.");
+      toast.error("Image must be 2 MB or smaller locally mode.");
       return;
     }
 

@@ -41,7 +41,7 @@ export default function EventDetailPage() {
       <main id="main-content" className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
         <EmptyState
           title="Event not found"
-          description="We could not locate that event in the demo catalog."
+          description="We could not locate that event in the platform catalog."
           action={
             <SecondaryButton asChild>
               <Link href="/events">Back to Events</Link>
@@ -84,7 +84,7 @@ export default function EventDetailPage() {
       setPhone("");
       setConsent(false);
       toast.success(
-        "Event registration saved in this demo (simulated – no confirmation email sent)."
+        "Event registration saved here (simulated – no confirmation email sent)."
       );
     } finally {
       setSubmitting(false);
@@ -158,7 +158,7 @@ export default function EventDetailPage() {
                 {event.capacity && (
                   <div className="space-y-1.5 pt-2">
                     <div className="flex justify-between text-xs font-bold text-[#14265B]">
-                      <span>Sample Demo Registrations</span>
+                      <span>Sample Registrations</span>
                       <span className="tabular-nums">
                         {event.registrations} / {event.capacity}
                       </span>
@@ -208,7 +208,7 @@ export default function EventDetailPage() {
                 ) : registered ? (
                   <div className="space-y-3 rounded-[10px] bg-[#DCFCE7] p-4 text-sm text-[#15803D]">
                     <p className="font-bold">
-                      Registration simulated in this demo!
+                      Registration simulated here!
                     </p>
                     <p className="text-xs text-[#1E293B]">
                       This demonstration platform does not send emails. To reach
@@ -225,7 +225,7 @@ export default function EventDetailPage() {
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                     <p className="rounded-[8px] bg-[#FDEEE3] p-3 text-xs text-[#14265B]">
-                      Demo notice: this form stores your registration locally
+                      this form stores your registration locally
                       and does not send an email. To contact Songa today, email{" "}
                       <strong>{brandConfig.email}</strong>.
                     </p>
@@ -276,7 +276,7 @@ export default function EventDetailPage() {
                           htmlFor="evt-consent"
                           className="text-xs text-[#1E293B] cursor-pointer"
                         >
-                          I confirm my details for this simulated demo registration.
+                          I confirm my details for this simulated registration.
                         </label>
                       </div>
                       {errors.consent && (

@@ -36,7 +36,7 @@ export default function ForgotPasswordPage() {
     <div className="space-y-6">
       <div className="space-y-2">
         <p className="text-xs font-bold tracking-widest text-[#D9702A] uppercase">
-          Account Recovery (Demo)
+          Account Recovery
         </p>
         <h1 className="font-serif text-3xl font-bold text-[#14265B]">
           Reset your password
@@ -52,7 +52,7 @@ export default function ForgotPasswordPage() {
             <Mail className="mt-0.5 h-5 w-5 shrink-0 text-[#D9702A]" />
             <div className="space-y-1">
               <p className="font-bold">
-                In this demo no email is sent to {email}.
+                here no email is sent to {email}.
               </p>
               <p className="text-xs">
                 Use the button below to simulate opening the reset link from your

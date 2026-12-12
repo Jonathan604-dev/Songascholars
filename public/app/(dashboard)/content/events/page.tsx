@@ -336,7 +336,7 @@ export default function ContentEventsPage() {
             <DialogHeader>
               <DialogTitle>Registrations · {regTarget?.title}</DialogTitle>
               <DialogDescription>
-                Recorded demo signups ({targetRegs.length} detailed entries).
+                Recorded signups ({targetRegs.length} detailed entries).
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">

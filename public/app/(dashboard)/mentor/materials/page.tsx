@@ -236,7 +236,7 @@ export default function MentorMaterialsPage() {
                   />
                 </FormField>
               </div>
-              <FormField id="mat-url" label="Reference URL (demo)">
+              <FormField id="mat-url" label="Reference URL">
                 <Input
                   id="mat-url"
                   value={url}

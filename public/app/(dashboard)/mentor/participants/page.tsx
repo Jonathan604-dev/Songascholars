@@ -176,7 +176,7 @@ export default function MentorParticipantsPage() {
         subject: subject.trim(),
         body: body.trim(),
       });
-      toast.success(`In-app message sent to ${messageTarget.fullName} (demo).`);
+      toast.success(`In-app message sent to ${messageTarget.fullName}.`);
       setSubject("");
       setBody("");
       setMessageTarget(null);
@@ -287,7 +287,7 @@ export default function MentorParticipantsPage() {
             <DialogHeader>
               <DialogTitle>Message {messageTarget?.fullName}</DialogTitle>
               <DialogDescription>
-                In-app simulated mentorship message (stored locally in demo).
+                In-app simulated mentorship message (stored locally locally).
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSendMessage} className="space-y-3">
@@ -316,7 +316,7 @@ export default function MentorParticipantsPage() {
                   Cancel
                 </SecondaryButton>
                 <PrimaryButton type="submit" size="sm" loading={sending}>
-                  Send Message (Demo)
+                  Send Message
                 </PrimaryButton>
               </div>
             </form>

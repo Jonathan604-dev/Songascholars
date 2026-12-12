@@ -141,3 +141,63 @@ export function createSeedDatabase(now: Date = new Date()): DemoDatabase {
     notifyWaitlist: [],
   };
 }
+
+/**
+ * Clean production database state with ZERO demo users, ZERO sample records,
+ * and ONLY canonical Songa programs, 6 official activities (2027 marked planned),
+ * verified public copy, default permission matrix, and default settings.
+ */
+export function createEmptyLiveDatabase(): DemoDatabase {
+  const canonicalPrograms = createSeedPrograms().map((p) => ({
+    ...p,
+    managerId: undefined,
+    coordinatorIds: [],
+  }));
+  const canonicalActivities = createSeedActivities();
+
+  return {
+    users: [],
+    programs: canonicalPrograms,
+    activities: canonicalActivities,
+    cohorts: [],
+    opportunities: [],
+    applications: [],
+    enrollments: [],
+    trainingSessions: [],
+    attendanceRecords: [],
+    learningMaterials: [],
+    assignments: [],
+    submissions: [],
+    certificates: [],
+    announcements: [],
+    assessments: [],
+    sessionFeedback: [],
+    directMessages: [],
+    evaluations: [],
+    events: [],
+    eventRegistrations: [],
+    articles: [],
+    testimonials: [],
+    mediaItems: [],
+    contactMessages: [],
+    newsletterSubscribers: [],
+    transactions: [],
+    budgets: [],
+    products: [],
+    sales: [],
+    notifications: [],
+    auditLogs: [],
+    publicContent: DEFAULT_PUBLIC_CONTENT,
+    permissionMatrix: DEFAULT_PERMISSION_MATRIX,
+    platformSettings: {
+      coordinatorsCanApproveApplications: false,
+      organizationContactEmail: "songascholars@gmail.com",
+      defaultPageSize: 20,
+      applicationReminderDays: 7,
+      passwordMinLength: 10,
+      sessionLengthDays: 30,
+      lockoutAttempts: 5,
+    },
+    notifyWaitlist: [],
+  };
+}

@@ -70,7 +70,7 @@ export default function ShopPage() {
         )}\nNotes: ${notes || "None"}`,
       });
       toast.success(
-        `Order enquiry saved in this demo (no payment or email sent). To place a real order, email ${brandConfig.email}.`
+        `Order enquiry saved here (no payment or email sent). To place a real order, email ${brandConfig.email}.`
       );
       setSelectedProduct(null);
       setQuantity(1);
@@ -169,7 +169,7 @@ export default function ShopPage() {
             <DialogDescription>
               {selectedProduct?.name} ·{" "}
               {selectedProduct ? formatRwf(selectedProduct.priceRwf) : ""} each.
-              This demo records your enquiry locally (no payment is processed;
+              this platform records your enquiry locally (no payment is processed;
               email {brandConfig.email} for real orders).
             </DialogDescription>
           </DialogHeader>
@@ -231,7 +231,7 @@ export default function ShopPage() {
                 Cancel
               </SecondaryButton>
               <PrimaryButton type="submit" size="sm" loading={submitting}>
-                Send Order Enquiry (Demo)
+                Send Order Enquiry
               </PrimaryButton>
             </div>
           </form>

@@ -233,7 +233,7 @@ export default function ManagerApplicationsPage() {
           onOpenChange={(open) => !open && setBulkAction(null)}
           variant={bulkAction?.status === "rejected" ? "destructive" : "default"}
           title={`Mark ${bulkAction?.ids.length ?? 0} application(s) as ${bulkAction?.status}?`}
-          description="Applicants will receive a simulated status notification in the demo."
+          description="Applicants will receive a simulated status notification in the platform."
           confirmLabel={`Confirm ${bulkAction?.status ?? ""}`}
           onConfirm={async () => {
             if (!user || !bulkAction) return;

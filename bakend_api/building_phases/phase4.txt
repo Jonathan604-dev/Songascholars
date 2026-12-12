@@ -68,12 +68,12 @@ SECURITY & CLEANUP HYGIENE
 
 PHASE 4 CHECKLIST
 -----------------
-- [ ] Provision `songa-public-media` (public read-only) and `songa-private-documents` (fully private) in Neon S3 storage
-- [ ] Configure S3 CORS policy strictly allowing only `FRONTEND_URL` for PUT uploads
-- [ ] Implement `s3.service.ts` with `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`
-- [ ] Enforce MIME allowlist (strictly block SVG/HTML/executables), file size limits, and random UUID object keys
-- [ ] Enforce mandatory `alt` text on all public media uploads
-- [ ] Implement `HeadObject` + magic-byte verification in `confirm-upload`
-- [ ] Enforce ownership & RBAC checks before issuing 120s presigned GET URLs for private documents
-- [ ] Implement S3 object deletion when removing media items or documents
-- [ ] Write integration tests verifying cross-user private document download returns 403 and invalid MIME returns 422
+- [x] Provision `songa-public-media` (public read-only) and `songa-private-documents` (fully private) in Neon S3 storage
+- [x] Configure S3 CORS policy strictly allowing only `FRONTEND_URL` for PUT uploads
+- [x] Implement `s3.service.ts` with `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`
+- [x] Enforce MIME allowlist (strictly block SVG/HTML/executables), file size limits, and random UUID object keys
+- [x] Enforce mandatory `alt` text on all public media uploads
+- [x] Implement `HeadObject` + magic-byte verification in `confirm-upload`
+- [x] Enforce ownership & RBAC checks before issuing 120s presigned GET URLs for private documents
+- [x] Implement S3 object deletion when removing media items or documents
+- [x] Write integration tests verifying cross-user private document download returns 403 and invalid MIME returns 422

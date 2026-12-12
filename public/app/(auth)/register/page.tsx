@@ -100,7 +100,7 @@ function RegisterPageContent() {
         guardian: isMinor ? parsed.guardian : undefined,
         newsletterOptIn: Boolean(parsed.newsletterOptIn),
       });
-      toast.success("Demo account created. Please simulate email verification.");
+      toast.success("account created. Please simulate email verification.");
       const nextParam = nextPath
         ? `&next=${encodeURIComponent(nextPath)}`
         : "";
@@ -525,7 +525,7 @@ function RegisterPageContent() {
                   className="text-xs text-[#64748B] cursor-pointer"
                 >
                   Send me updates about Songa opportunities (optional, simulated
-                  in this demo).
+                  here).
                 </label>
               </div>
             )}

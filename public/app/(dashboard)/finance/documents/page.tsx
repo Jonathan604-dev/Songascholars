@@ -7,7 +7,6 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { DataTable } from "@/components/shared/DataTable";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
@@ -162,7 +161,6 @@ export default function FinanceDocumentsPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <DemoBadge label="Fictional demonstration data" />
               <span className="text-xs text-[#64748B]">
                 Simulated document metadata store (receipts & reports)
               </span>
@@ -207,7 +205,7 @@ export default function FinanceDocumentsPage() {
                   Add Financial Document (Simulated)
                 </DialogTitle>
                 <DialogDescription>
-                  Metadata is stored locally in demo state — no binary files are
+                  Metadata is stored locally locally state — no binary files are
                   uploaded to any server.
                 </DialogDescription>
               </DialogHeader>

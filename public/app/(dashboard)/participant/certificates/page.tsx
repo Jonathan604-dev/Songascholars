@@ -41,7 +41,7 @@ export default function ParticipantCertificatesPage() {
       <DashboardShell role="participant" pageTitle="Certificates">
         <div className="space-y-6">
           <div className="rounded-[12px] border border-[#EF863E] bg-[#FDEEE3] p-4 text-xs font-medium text-[#14265B]">
-            <strong>Demo honesty notice:</strong> Certificates shown below are
+            <strong>honesty notice:</strong> Certificates shown below are
             simulated demonstration previews and carry a &ldquo;DEMONSTRATION –
             NOT A VALID CERTIFICATE&rdquo; watermark.
           </div>
@@ -61,7 +61,7 @@ export default function ParticipantCertificatesPage() {
                   <Card key={cert.id} className="border-t-4 border-t-[#14265B]">
                     <CardHeader className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <Badge variant="orange">Demo Certificate</Badge>
+                        <Badge variant="orange">Certificate</Badge>
                         <StatusBadge status={cert.status} />
                       </div>
                       <CardTitle className="flex items-start gap-2 text-lg">
@@ -125,9 +125,9 @@ export default function ParticipantCertificatesPage() {
                 <h2 className="font-serif text-2xl font-bold text-[#14265B]">
                   {previewCert?.title}
                 </h2>
-                <p className="text-sm text-[#64748B]">Awarded in demo mode to</p>
+                <p className="text-sm text-[#64748B]">Awarded locally mode to</p>
                 <p className="font-serif text-3xl font-bold text-[#14265B]">
-                  {user ? `${user.firstName} ${user.lastName}` : "Demo Scholar"}
+                  {user ? `${user.firstName} ${user.lastName}` : "Scholar"}
                 </p>
                 <p className="text-sm text-[#1E293B]">
                   For participation in{" "}

@@ -7,7 +7,6 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { DataTable } from "@/components/shared/DataTable";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -109,13 +108,13 @@ export default function FinanceExpensesPage() {
           reference: `EXP-${Date.now().toString().slice(-5)}`,
           payeeOrSource: payeeOrSource.trim(),
           approvalStatus,
-          description: description.trim() || `${category} demo expense`,
+          description: description.trim() || `${category} expense`,
           attachments,
           recordedBy: user.id,
         },
         user.id
       );
-      toast.success("Demo expense recorded.");
+      toast.success("expense recorded.");
       setPayeeOrSource("");
       setDescription("");
       setAttachments([]);
@@ -132,7 +131,7 @@ export default function FinanceExpensesPage() {
   const handleApprove = async (txn: Transaction) => {
     if (!user) return;
     await financeService.updateExpenseApproval(txn.id, "approved", user.id);
-    toast.success("Expense marked as approved (demo).");
+    toast.success("Expense marked as approved.");
   };
 
   const handleExport = () => {
@@ -169,7 +168,7 @@ export default function FinanceExpensesPage() {
       cell: ({ row }) => (
         <div>
           <p className="font-semibold text-[#14265B]">
-            {row.original.payeeOrSource ?? "Demo Vendor"}
+            {row.original.payeeOrSource ?? "Vendor"}
           </p>
           <p className="text-xs text-[#64748B]">
             {programs.find((p) => p.id === row.original.programId)?.shortName ??
@@ -180,7 +179,7 @@ export default function FinanceExpensesPage() {
     },
     {
       accessorKey: "approvalStatus",
-      header: "Approval (Demo)",
+      header: "Approval",
       cell: ({ row }) => (
         <StatusBadge status={row.original.approvalStatus ?? "approved"} />
       ),
@@ -220,7 +219,6 @@ export default function FinanceExpensesPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <DemoBadge label="Fictional demonstration data" />
               <span className="text-xs text-[#64748B]">
                 {expenseRows.length} expense records
               </span>
@@ -252,8 +250,8 @@ export default function FinanceExpensesPage() {
             <FilterDropdown
               label="Approval"
               options={[
-                { value: "pending", label: "Pending (Demo)" },
-                { value: "approved", label: "Approved (Demo)" },
+                { value: "pending", label: "Pending" },
+                { value: "approved", label: "Approved" },
               ]}
               selected={approvalFilter}
               onChange={setApprovalFilter}
@@ -271,7 +269,7 @@ export default function FinanceExpensesPage() {
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogContent className="max-w-lg">
               <DialogHeader>
-                <DialogTitle>Record Expense (Demo)</DialogTitle>
+                <DialogTitle>Record Expense</DialogTitle>
                 <DialogDescription>
                   Assign an expense to a Songa program with simulated receipt
                   metadata.
@@ -341,7 +339,7 @@ export default function FinanceExpensesPage() {
                       required
                     />
                   </FormField>
-                  <FormField id="exp-app" label="Demo Approval Status">
+                  <FormField id="exp-app" label="Approval Status">
                     <Select
                       value={approvalStatus}
                       onValueChange={(v) =>

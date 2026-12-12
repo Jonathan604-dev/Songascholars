@@ -113,7 +113,7 @@ export default function CoordinatorEventsPage() {
         },
         user.id
       );
-      toast.success(editing ? "Event updated." : "Event created in demo.");
+      toast.success(editing ? "Event updated." : "Event created locally.");
       setOpen(false);
     } finally {
       setSaving(false);

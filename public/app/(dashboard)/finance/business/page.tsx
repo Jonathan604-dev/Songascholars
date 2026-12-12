@@ -7,7 +7,6 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { DataTable } from "@/components/shared/DataTable";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatCardRow } from "@/components/dashboard/DashboardWidgets";
@@ -295,7 +294,6 @@ export default function FinanceBusinessPage() {
               <strong>Side Project Note:</strong> Simple tracking for a side
               project – not a full accounting system.
             </span>
-            <DemoBadge label="Fictional demonstration data" />
           </div>
 
           {(summary.lowStockProducts.length > 0 ||
@@ -322,7 +320,7 @@ export default function FinanceBusinessPage() {
             <StatCard
               label="Scrunchies Revenue"
               value={formatRwf(summary.salesRevenue)}
-              trend={`${summary.unitsSold} units sold (demo)`}
+              trend={`${summary.unitsSold} units sold`}
               icon={<ShoppingBag className="h-5 w-5 text-[#14265B]" />}
             />
             <StatCard
@@ -436,7 +434,7 @@ export default function FinanceBusinessPage() {
               <DialogHeader>
                 <DialogTitle>Record Scrunchie Sale</DialogTitle>
                 <DialogDescription>
-                  Automatically updates demo stock and logs a Scrunchies Sales
+                  Automatically updates stock and logs a Scrunchies Sales
                   income transaction.
                 </DialogDescription>
               </DialogHeader>

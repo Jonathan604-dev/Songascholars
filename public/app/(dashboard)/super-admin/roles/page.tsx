@@ -7,7 +7,6 @@ import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import { SecondaryButton } from "@/components/shared/ActionButtons";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -72,7 +71,7 @@ export default function SuperAdminRolesPage() {
       },
     };
     await adminService.updatePermissionMatrix(nextMatrix, actor.id);
-    toast.success(`Updated ${selectedRole} ${mod}.${action} in demo store.`);
+    toast.success(`Updated ${selectedRole} ${mod}.${action} locally store.`);
   };
 
   const changeScope = async (
@@ -99,7 +98,7 @@ export default function SuperAdminRolesPage() {
       actor.id
     );
     toast.success(
-      `Coordinators approve applications demo toggle: ${checked ? "ON" : "OFF"}.`
+      `Coordinators approve applications toggle: ${checked ? "ON" : "OFF"}.`
     );
   };
 
@@ -116,11 +115,10 @@ export default function SuperAdminRolesPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#EF863E]/40 bg-[#FDEEE3]/70 p-4 text-xs text-[#14265B]">
             <span>
-              <strong>Instant Client Demo Matrix:</strong> Toggling permissions
+              <strong>Instant Client Matrix:</strong> Toggling permissions
               here updates client-side role checks immediately across this
               session.
             </span>
-            <DemoBadge label="Demo Governance" />
           </div>
 
           <Card>

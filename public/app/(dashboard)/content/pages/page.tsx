@@ -66,7 +66,7 @@ export default function ContentPagesEditorPage() {
         `${user.firstName} ${user.lastName}`,
         user.id
       );
-      toast.success("Public website copy updated in demo store.");
+      toast.success("Public website copy updated locally store.");
     } finally {
       setSaving(false);
     }
@@ -83,7 +83,7 @@ export default function ContentPagesEditorPage() {
               at {formatDateTime(content.lastEditedAt)}
             </span>
             <PrimaryButton type="submit" size="sm" loading={saving}>
-              Save Public Copy (Demo)
+              Save Public Copy
             </PrimaryButton>
           </div>
 

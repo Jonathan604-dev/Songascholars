@@ -221,7 +221,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
         schoolOrInstitution: school.trim(),
         avatarUrl: avatarPreview || undefined,
       });
-      toast.success("Profile updated in this demo (header updated).");
+      toast.success("Profile updated here (header updated).");
     } finally {
       setSaving(false);
     }
@@ -240,7 +240,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
     }
     setNewPassword("");
     setConfirmPassword("");
-    toast.success("Password change simulated in demo memory (not persisted).");
+    toast.success("Password change simulated locally memory (not persisted).");
   };
 
   return (
@@ -261,7 +261,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                     <CardTitle>
                       {firstName} {lastName}
                     </CardTitle>
-                    <Badge variant="outline">Fictional demo person</Badge>
+                    <Badge variant="outline">Fictional person</Badge>
                   </div>
                   <CardDescription>{user?.email}</CardDescription>
                 </div>
@@ -360,7 +360,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 )}
 
                 <PrimaryButton type="submit" loading={saving}>
-                  Save Profile Changes (Demo)
+                  Save Profile Changes
                 </PrimaryButton>
               </form>
             </CardContent>
@@ -368,7 +368,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
 
           <Card>
             <CardHeader>
-              <CardTitle>Change Password (Demo)</CardTitle>
+              <CardTitle>Change Password</CardTitle>
               <CardDescription>
                 Simulates password rules without persisting credentials to
                 storage.
@@ -406,7 +406,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 Account Deletion Request (Simulated)
               </CardTitle>
               <CardDescription>
-                Requests deactivation of this demo account session.
+                Requests deactivation of this platform account session.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -428,7 +428,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           onOpenChange={setDeleteConfirmOpen}
           variant="destructive"
           title="Simulate account deletion request?"
-          description="In this demo, your session will be signed out and the request recorded in the audit log."
+          description="here, your session will be signed out and the request recorded in the audit log."
           confirmLabel="Confirm request"
           onConfirm={() => {
             if (user) {
@@ -441,7 +441,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
               });
             }
             state.setSession(null);
-            toast.success("Account deletion request simulated in demo.");
+            toast.success("Account deletion request simulated locally.");
             router.push("/login");
           }}
         />
@@ -467,9 +467,9 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
         <div className="mx-auto max-w-3xl space-y-6">
           <Card>
             <CardHeader>
-              <CardTitle>Notification Preferences (Demo)</CardTitle>
+              <CardTitle>Notification Preferences</CardTitle>
               <CardDescription>
-                Choose which notification categories appear in your demo inbox.
+                Choose which notification categories appear in your inbox.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

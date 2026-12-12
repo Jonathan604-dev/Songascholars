@@ -13,7 +13,7 @@ structured redacted logging, graceful shutdown, and clean separation of
 FILES TO IMPLEMENT / COMPLETE
 -----------------------------
 - `bakend_api/src/config/env.ts` (fail-fast Zod validation on boot)
-- `bakend_api/src/config/database.ts` (Prisma singleton + Neon disconnect hook)
+- `bakend_api/src/config/database.ts` (PostgreSQL `pg` pool singleton + Neon disconnect hook)
 - `bakend_api/src/config/security.ts` (CORS, Helmet CSP, Cookie policy)
 - `bakend_api/src/utils/logger.ts` (Pino JSON logger with sensitive-field redaction)
 - `bakend_api/src/middlewares/rateLimit.middleware.ts` (global, auth, public forms)
@@ -46,7 +46,7 @@ SECURITY-FIRST MIDDLEWARE PIPELINE ORDER
    + double-submit or custom header `x-songa-csrf`)
 10. Custom `AppError` hierarchy (`UnauthorizedError 401`, `ForbiddenError 403`,
     `NotFoundError 404`, `ConflictError 409`, `ValidationError 422`) caught by
-    `errorHandler` — never leak Prisma internals or stack traces in production.
+    `errorHandler` — never leak raw PostgreSQL internals or stack traces in production.
 
 HEALTH & DIAGNOSTICS
 --------------------
@@ -55,13 +55,13 @@ HEALTH & DIAGNOSTICS
 
 PHASE 2 CHECKLIST
 -----------------
-- [ ] Install dependencies in `bakend_api/` (`npm install`) and verify `npm run typecheck` passes
-- [ ] Enforce fail-fast `loadEnv()` at startup so missing secrets or weak JWT keys abort boot immediately
-- [ ] Configure `helmet()`, strict `cors()` allowlist with `credentials: true`, and `cookie-parser`
-- [ ] Implement Pino structured logger with mandatory redaction of passwords, tokens, and cookies
-- [ ] Implement global, auth, and public-form rate limiters in `rateLimit.middleware.ts`
-- [ ] Implement `validateRequest()` middleware using Zod `.strict()` to reject unknown fields (anti-mass-assignment)
-- [ ] Implement centralized `AppError` class and production-safe `error.middleware.ts`
-- [ ] Add `Origin` + CSRF protection for all mutating cookie-authenticated requests
-- [ ] Add graceful `SIGINT`/`SIGTERM` shutdown closing HTTP server and Prisma pool cleanly
-- [ ] Write unit tests verifying rate limits, malformed JSON handling, CORS blocking, and redacted error responses
+- [x] Install dependencies in `bakend_api/` (`npm install`) and verify `npm run typecheck` passes
+- [x] Enforce fail-fast `loadEnv()` at startup so missing secrets or weak JWT keys abort boot immediately
+- [x] Configure `helmet()`, strict `cors()` allowlist with `credentials: true`, and `cookie-parser`
+- [x] Implement Pino structured logger with mandatory redaction of passwords, tokens, and cookies
+- [x] Implement global, auth, and public-form rate limiters in `rateLimit.middleware.ts`
+- [x] Implement `validateRequest()` middleware using Zod `.strict()` to reject unknown fields (anti-mass-assignment)
+- [x] Implement centralized `AppError` class and production-safe `error.middleware.ts`
+- [x] Add `Origin` + CSRF protection for all mutating cookie-authenticated requests
+- [x] Add graceful `SIGINT`/`SIGTERM` shutdown closing HTTP server and PostgreSQL pool cleanly
+- [x] Write unit tests verifying rate limits, malformed JSON handling, CORS blocking, and redacted error responses

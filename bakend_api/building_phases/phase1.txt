@@ -12,9 +12,9 @@ migrations, and build an idempotent seed script.
 TECH STACK & CONNECTIONS
 ------------------------
 - Database: Neon Serverless PostgreSQL (remote, SSL required: `sslmode=require`)
-- ORM / Migrations: Prisma (`bakend_api/prisma/schema.prisma`)
+- Driver / Migrations: `pg` (node-postgres parameterized SQL) + SQL migrations (`bakend_api/sql/001_init_schema.sql`, `bakend_api/src/db/migrate.ts`)
 - Pooled URL (`DATABASE_URL`): used by runtime Express/Socket.IO queries
-- Direct URL (`DIRECT_URL`): used by `prisma migrate dev` / `prisma migrate deploy`
+- Direct URL (`DIRECT_URL`): used by `npm run db:migrate` / `npm run db:deploy`
 - Timezone standard: Store all timestamps in UTC (`TIMESTAMPTZ`), render in `Africa/Kigali`
 
 CORE TABLES & RECORDS TO CREATE
@@ -182,11 +182,11 @@ SEED DATA REQUIREMENTS (`bakend_api/src/db/seed.ts`)
 
 PHASE 1 CHECKLIST
 -----------------
-- [ ] Create Neon project and database `songa_scholars`; copy pooled `DATABASE_URL` and direct `DIRECT_URL` into `bakend_api/.env`
-- [ ] Define all enums, 30+ tables, foreign keys, and indexes in `bakend_api/prisma/schema.prisma`
-- [ ] Add PostgreSQL CHECK constraints for testimonial safeguarding, positive RWF amounts, and mandatory media alt text
-- [ ] Run initial Prisma migration (`npm run db:migrate`) against Neon `DIRECT_URL`
-- [ ] Verify Prisma client generation and connection health via `bakend_api/src/config/database.ts`
-- [ ] Implement idempotent seed script in `bakend_api/src/db/seed.ts` (programs, 2027 planned activities, permission matrix, public content, bootstrap super admin)
-- [ ] Run `npm run db:seed` twice and confirm idempotency (zero duplicate rows)
+- [x] Create Neon project and database `songa_scholars`; copy pooled `DATABASE_URL` and direct `DIRECT_URL` into `bakend_api/.env`
+- [x] Define all enums, 45 tables, foreign keys, and indexes in `bakend_api/sql/001_init_schema.sql`
+- [x] Add PostgreSQL CHECK constraints for testimonial safeguarding, positive RWF amounts, and mandatory media alt text
+- [x] Run initial SQL migration (`npm run db:migrate`) against Neon `DIRECT_URL`
+- [x] Implement `pg` connection pool, TLS enforcement, migration runner, and health check in `bakend_api/src/config/database.ts` & `bakend_api/src/db/migrate.ts`
+- [x] Implement idempotent parameterized-SQL seed script in `bakend_api/src/db/seed.ts` (programs, 2027 planned activities, permission matrix, public content, bootstrap super admin)
+- [x] Run `npm run db:seed` twice and confirm idempotency (zero duplicate rows) — verified live on Neon (`programsInDb: 2`, `activitiesInDb: 6`, `rolePermissionsUpserted: 121`)
 - [ ] Confirm database backup/branching retention policy is enabled in Neon console

@@ -72,11 +72,11 @@ PAGES POWERED BY PHASE 9
 
 PHASE 9 CHECKLIST
 -----------------
-- [ ] Implement Admin user/staff management with strict Super-Admin escalation block
-- [ ] Implement Super-Admin-only dynamic `role_permissions` editor (protecting `super_admin` self-lockout)
-- [ ] Implement append-only `audit_logs` middleware & query/export API (zero UPDATE/DELETE routes)
-- [ ] Implement AES-256-GCM encrypted backup export & step-up-authenticated restore
-- [ ] Attach Socket.IO server in `bakend_api/src/sockets/index.ts` with CORS allowlist and JWT handshake verification
-- [ ] Isolate rooms strictly (`public`, `user:<id>`, `role:<role>`, `program:<id>`, `cohort:<id>`)
-- [ ] Wire `realtimeService.broadcastInvalidation()` into all Phase 5–9 write endpoints
-- [ ] Write security tests verifying unauthenticated sockets cannot join private rooms and `admin` cannot modify `super_admin`
+- [x] Implement Admin user/staff management with strict Super-Admin escalation block
+- [x] Implement Super-Admin-only dynamic `role_permissions` editor (protecting `super_admin` self-lockout)
+- [x] Implement append-only `audit_logs` middleware & query/export API (zero UPDATE/DELETE routes)
+- [x] Implement AES-256-GCM encrypted backup export & step-up-authenticated restore
+- [x] Attach Socket.IO server in `bakend_api/src/sockets/index.ts` with CORS allowlist and JWT handshake verification
+- [x] Isolate rooms strictly (`public`, `user:<id>`, `role:<role>`, `program:<id>`, `cohort:<id>`)
+- [x] Wire `realtimeService.broadcastInvalidation()` into all Phase 5–9 write endpoints
+- [x] Write security tests verifying unauthenticated sockets cannot join private rooms and `admin` cannot modify `super_admin`

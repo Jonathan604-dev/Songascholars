@@ -344,7 +344,7 @@ export default function ContentArticlesPage() {
           onOpenChange={(open) => !open && setDeleteTarget(null)}
           variant="destructive"
           title={`Delete "${deleteTarget?.title}"?`}
-          description="This permanently removes the article from the demo CMS."
+          description="This permanently removes the article from the platform CMS."
           confirmLabel="Delete article"
           onConfirm={async () => {
             if (!user || !deleteTarget) return;

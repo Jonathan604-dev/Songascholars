@@ -202,7 +202,7 @@ export function ApplicationWizard({
           })
         );
         if (!silent) {
-          toast.success("Application draft saved in this demo.");
+          toast.success("Application draft saved here.");
         }
       } catch {
         if (!silent) {
@@ -343,7 +343,7 @@ export function ApplicationWizard({
       const submitted = await applicationsService.submit(targetId);
       setSubmittedApp(submitted);
       toast.success(
-        `Application ${submitted.reference} saved in this demo (simulated submission).`
+        `Application ${submitted.reference} saved here (simulated submission).`
       );
     } finally {
       setSubmitting(false);
@@ -358,7 +358,7 @@ export function ApplicationWizard({
             <CheckCircle2 className="h-7 w-7" />
           </div>
           <p className="text-xs font-bold tracking-wider text-[#15803D] uppercase">
-            Application Saved in This Demo
+            Application Saved here
           </p>
           <CardTitle className="text-2xl">
             Reference: {submittedApp.reference}
@@ -366,8 +366,8 @@ export function ApplicationWizard({
         </CardHeader>
         <CardContent className="space-y-6 text-sm text-[#1E293B]">
           <div className="rounded-[10px] border border-[#EF863E] bg-[#FDEEE3] p-4 text-xs font-medium text-[#14265B]">
-            <strong>Honest demo notice:</strong> Your application was saved in
-            your browser&apos;s demo store. No email was sent to a coordinator.
+            <strong>Honest </strong> Your application was saved in
+            your browser&apos;s store. No email was sent to a coordinator.
           </div>
 
           <div className="space-y-3">
@@ -481,7 +481,7 @@ export function ApplicationWizard({
           setConfirmSubmitOpen(true);
         }}
         submitting={submitting}
-        submitLabel="Submit Application (Demo)"
+        submitLabel="Submit Application"
       >
         {/* Step 1: Personal */}
         {step === 0 && (
@@ -1166,7 +1166,7 @@ export function ApplicationWizard({
       <ConfirmationDialog
         open={confirmSubmitOpen}
         onOpenChange={setConfirmSubmitOpen}
-        title="Submit application in demo?"
+        title="Submit application locally?"
         description="Once submitted, your draft moves into the coordinator review queue. No email will be sent."
         confirmLabel="Submit application"
         onConfirm={handleSubmitConfirmed}

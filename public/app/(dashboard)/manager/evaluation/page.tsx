@@ -6,7 +6,6 @@ import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { FormField } from "@/components/forms/FormField";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -47,7 +46,7 @@ export default function ManagerEvaluationPage() {
     currentEval?.expectedOutcomes.join("\n") ?? ""
   );
   const [indicatorName, setIndicatorName] = React.useState(
-    currentEval?.indicators[0]?.name ?? "Cohort attendance rate (Demo)"
+    currentEval?.indicators[0]?.name ?? "Cohort attendance rate"
   );
   const [indicatorTarget, setIndicatorTarget] = React.useState(
     currentEval?.indicators[0]?.target ?? "85%"
@@ -106,7 +105,7 @@ export default function ManagerEvaluationPage() {
             .filter(Boolean),
           indicators: [
             {
-              name: indicatorName.trim() || "Progress Indicator (Demo)",
+              name: indicatorName.trim() || "Progress Indicator",
               target: indicatorTarget.trim() || "80%",
               currentDemoValue: indicatorCurrent.trim() || "80%",
             },
@@ -172,7 +171,6 @@ export default function ManagerEvaluationPage() {
           <Card className="lg:col-span-2">
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <CardTitle>Evaluation Details</CardTitle>
-              <DemoBadge label="Demo Indicators" />
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSave} className="space-y-4">
@@ -248,7 +246,7 @@ export default function ManagerEvaluationPage() {
                       onChange={(e) => setIndicatorTarget(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="ind-curr" label="Current Demo Value">
+                  <FormField id="ind-curr" label="Current Value">
                     <Input
                       id="ind-curr"
                       value={indicatorCurrent}

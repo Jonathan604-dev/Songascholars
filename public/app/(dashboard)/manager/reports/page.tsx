@@ -17,7 +17,6 @@ import { ChartCard } from "@/components/dashboard/ChartCard";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatCardRow } from "@/components/dashboard/DashboardWidgets";
 import { DataTable } from "@/components/shared/DataTable";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { Button } from "@/components/ui/button";
 import { getManagerScope } from "@/features/managers/manager-selectors";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -95,10 +94,9 @@ export default function ManagerReportsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="manager">
-      <DashboardShell role="manager" pageTitle="Performance Reports (Demo)">
+      <DashboardShell role="manager" pageTitle="Performance Reports">
         <div className="space-y-6">
           <div className="no-print flex items-center justify-between gap-3">
-            <DemoBadge label="Demo Figures" />
             <Button
               type="button"
               variant="outline"

@@ -6,7 +6,6 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { DataTable } from "@/components/shared/DataTable";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
@@ -102,13 +101,12 @@ export default function MentorReportsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="mentor">
-      <DashboardShell role="mentor" pageTitle="Progress Reports (Demo)">
+      <DashboardShell role="mentor" pageTitle="Progress Reports">
         <div className="space-y-6">
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <CardTitle>Cohort &amp; Participant Progress Summary</CardTitle>
-                <DemoBadge label="Demo Figures" />
               </div>
               <Button
                 type="button"

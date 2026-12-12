@@ -275,7 +275,7 @@ export function NotifyMeDialog({
     try {
       await opportunitiesService.registerNotifyMe(opportunity.id, email);
       toast.success(
-        "Saved in demo notification list for 2027 launch (simulated – no email sent)."
+        "Saved locally notification list for 2027 launch (simulated – no email sent)."
       );
       setEmail("");
       onOpenChange(false);
@@ -294,7 +294,7 @@ export function NotifyMeDialog({
           </DialogTitle>
           <DialogDescription>
             {opportunity?.title} is planned for 2027. Leave your email below to
-            simulate registering interest in this demo (no real emails are sent).
+            simulate registering interest here (no real emails are sent).
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">

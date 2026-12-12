@@ -1,0 +1,511 @@
+// Phase 8: CMS service (public content, articles, events, testimonial safeguarding gate, newsletter, contact inbox).
+import { getPool, type QueryExecutor } from "../config/database.js";
+import { DEFAULT_PUBLIC_SITE_CONTENT } from "../db/seed-data.js";
+import { SOCKET_EVENTS } from "../sockets/events.js";
+import type { AuthenticatedRequestUser } from "../types/index.js";
+import { NotFoundError, ValidationError } from "../utils/errors.js";
+import { cacheService } from "./cache.service.js";
+import { realtimeService } from "./realtime.service.js";
+
+export interface CmsServiceDeps {
+  query: QueryExecutor["query"];
+}
+
+let customDeps: CmsServiceDeps | null = null;
+
+export function setCmsServiceDeps(deps: CmsServiceDeps | null): void {
+  customDeps = deps;
+}
+
+function getQuery(): QueryExecutor["query"] {
+  if (customDeps) return customDeps.query;
+  return (text, params) => getPool().query(text, params ? [...params] : undefined);
+}
+
+/**
+ * HARD SAFEGUARDING GATE (defense-in-depth mirroring PostgreSQL CHECK constraint):
+ * Rejects status = 'approved' with 422 Unprocessable Entity if isMinor=true,
+ * consentRecorded!=true, or verified!=true.
+ */
+export function assertTestimonialSafeguarding(state: {
+  status: string;
+  isMinor: boolean;
+  consentRecorded: boolean;
+  verified: boolean;
+}): void {
+  if (state.status !== "approved") return;
+
+  if (state.isMinor) {
+    throw new ValidationError(
+      "Safeguarding violation: testimonials from minors (under 18) can NEVER be approved for public display."
+    );
+  }
+  if (!state.consentRecorded) {
+    throw new ValidationError(
+      "Safeguarding violation: explicit consent must be recorded before approving a testimonial."
+    );
+  }
+  if (!state.verified) {
+    throw new ValidationError(
+      "Safeguarding violation: testimonial must be verified before approval."
+    );
+  }
+}
+
+export async function getCmsPublicContent() {
+  const query = getQuery();
+  const res = await query<{ content_json: Record<string, unknown>; updated_at: string }>(
+    "SELECT content_json, updated_at FROM public_site_content WHERE id = 'default'"
+  );
+  return (
+    res.rows[0] ?? {
+      content_json: DEFAULT_PUBLIC_SITE_CONTENT,
+      updated_at: new Date().toISOString(),
+    }
+  );
+}
+
+export async function updateCmsPublicContent(
+  user: AuthenticatedRequestUser,
+  contentJson: Record<string, unknown>
+) {
+  const query = getQuery();
+  const res = await query(
+    `
+      INSERT INTO public_site_content (id, content_json, last_edited_by)
+      VALUES ('default', $1::jsonb, $2)
+      ON CONFLICT (id) DO UPDATE
+      SET content_json = EXCLUDED.content_json,
+          last_edited_by = EXCLUDED.last_edited_by,
+          updated_at = NOW()
+      RETURNING id, content_json, updated_at
+    `,
+    [JSON.stringify(contentJson), user.id]
+  );
+
+  cacheService.invalidatePrefix("public:");
+  realtimeService.broadcastInvalidation({
+    rooms: ["public", "role:content_editor", "role:admin"],
+    entity: "cms",
+    scope: "public",
+    domainEvent: SOCKET_EVENTS.CMS_UPDATED,
+  });
+
+  return res.rows[0];
+}
+
+// --- Articles ---
+export async function listCmsArticles() {
+  const query = getQuery();
+  const res = await query("SELECT * FROM articles ORDER BY updated_at DESC LIMIT 200");
+  return res.rows;
+}
+
+export async function createCmsArticle(
+  user: AuthenticatedRequestUser,
+  input: Record<string, unknown>
+) {
+  const query = getQuery();
+  const res = await query<{ id: string }>(
+    `
+      INSERT INTO articles (
+        slug, title, excerpt, body, category, cover_media_id,
+        author_id, author_public_title, status, publish_at
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      RETURNING *
+    `,
+    [
+      input.slug,
+      input.title,
+      input.excerpt,
+      input.body,
+      input.category,
+      input.coverMediaId ?? null,
+      user.id,
+      input.authorPublicTitle ?? "Songa Editorial Team",
+      input.status ?? "draft",
+      input.publishAt ?? null,
+    ]
+  );
+
+  cacheService.invalidatePrefix("public:");
+  realtimeService.broadcastInvalidation({
+    rooms: ["public", "role:content_editor", "role:admin"],
+    entity: "cms",
+    scope: "public",
+    ids: res.rows[0]?.id ? [res.rows[0].id] : undefined,
+    domainEvent: SOCKET_EVENTS.CMS_UPDATED,
+  });
+
+  return res.rows[0];
+}
+
+export async function updateCmsArticle(
+  articleId: string,
+  patch: Record<string, unknown>
+) {
+  const query = getQuery();
+  const res = await query(
+    `
+      UPDATE articles
+      SET title = COALESCE($1, title),
+          excerpt = COALESCE($2, excerpt),
+          body = COALESCE($3, body),
+          category = COALESCE($4, category),
+          cover_media_id = COALESCE($5, cover_media_id),
+          status = COALESCE($6, status),
+          publish_at = COALESCE($7, publish_at),
+          updated_at = NOW()
+      WHERE id = $8
+      RETURNING *
+    `,
+    [
+      patch.title ?? null,
+      patch.excerpt ?? null,
+      patch.body ?? null,
+      patch.category ?? null,
+      patch.coverMediaId ?? null,
+      patch.status ?? null,
+      patch.publishAt ?? null,
+      articleId,
+    ]
+  );
+  if (res.rows.length === 0) throw new NotFoundError("Article not found");
+
+  cacheService.invalidatePrefix("public:");
+  realtimeService.broadcastInvalidation({
+    rooms: ["public", "role:content_editor", "role:admin"],
+    entity: "cms",
+    scope: "public",
+    ids: [articleId],
+    domainEvent: SOCKET_EVENTS.CMS_UPDATED,
+  });
+
+  return res.rows[0];
+}
+
+export async function deleteCmsArticle(articleId: string) {
+  const query = getQuery();
+  const res = await query("DELETE FROM articles WHERE id = $1 RETURNING id", [articleId]);
+  if (res.rows.length === 0) throw new NotFoundError("Article not found");
+  cacheService.invalidatePrefix("public:");
+  return { deleted: true };
+}
+
+// --- Events ---
+export async function listCmsEvents() {
+  const query = getQuery();
+  const res = await query(
+    `
+      SELECT e.*, COUNT(r.id)::int AS registrations_count
+      FROM events e
+      LEFT JOIN event_registrations r ON r.event_id = e.id
+      GROUP BY e.id
+      ORDER BY e.date DESC
+      LIMIT 200
+    `
+  );
+  return res.rows;
+}
+
+export async function createCmsEvent(input: Record<string, unknown>) {
+  const query = getQuery();
+  const res = await query<{ id: string }>(
+    `
+      INSERT INTO events (
+        slug, title, category, description, date, start_time, end_time,
+        location, mode, capacity, status, program_id, cover_media_id
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      RETURNING *
+    `,
+    [
+      input.slug,
+      input.title,
+      input.category,
+      input.description,
+      input.date,
+      input.startTime,
+      input.endTime,
+      input.location,
+      input.mode ?? "in_person",
+      input.capacity ?? null,
+      input.status ?? "upcoming",
+      input.programId ?? null,
+      input.coverMediaId ?? null,
+    ]
+  );
+
+  cacheService.invalidatePrefix("public:");
+  realtimeService.broadcastInvalidation({
+    rooms: ["public", "role:content_editor", "role:coordinator", "role:admin"],
+    entity: "events",
+    scope: "public",
+    ids: res.rows[0]?.id ? [res.rows[0].id] : undefined,
+    domainEvent: SOCKET_EVENTS.EVENT_UPDATED,
+  });
+
+  return res.rows[0];
+}
+
+export async function updateCmsEvent(eventId: string, patch: Record<string, unknown>) {
+  const query = getQuery();
+  const res = await query(
+    `
+      UPDATE events
+      SET title = COALESCE($1, title),
+          description = COALESCE($2, description),
+          date = COALESCE($3, date),
+          location = COALESCE($4, location),
+          capacity = COALESCE($5, capacity),
+          status = COALESCE($6, status),
+          cover_media_id = COALESCE($7, cover_media_id),
+          updated_at = NOW()
+      WHERE id = $8
+      RETURNING *
+    `,
+    [
+      patch.title ?? null,
+      patch.description ?? null,
+      patch.date ?? null,
+      patch.location ?? null,
+      patch.capacity ?? null,
+      patch.status ?? null,
+      patch.coverMediaId ?? null,
+      eventId,
+    ]
+  );
+  if (res.rows.length === 0) throw new NotFoundError("Event not found");
+
+  cacheService.invalidatePrefix("public:");
+  realtimeService.broadcastInvalidation({
+    rooms: ["public", "role:content_editor", "role:coordinator", "role:admin"],
+    entity: "events",
+    scope: "public",
+    ids: [eventId],
+    domainEvent: SOCKET_EVENTS.EVENT_UPDATED,
+  });
+
+  return res.rows[0];
+}
+
+export async function deleteCmsEvent(eventId: string) {
+  const query = getQuery();
+  const res = await query("DELETE FROM events WHERE id = $1 RETURNING id", [eventId]);
+  if (res.rows.length === 0) throw new NotFoundError("Event not found");
+  cacheService.invalidatePrefix("public:");
+  return { deleted: true };
+}
+
+export async function listEventRegistrations(eventId: string) {
+  const query = getQuery();
+  const res = await query(
+    `
+      SELECT id, event_id, user_id, name, email, phone, created_at
+      FROM event_registrations
+      WHERE event_id = $1
+      ORDER BY created_at DESC
+    `,
+    [eventId]
+  );
+  return res.rows;
+}
+
+// --- Testimonials (with HARD SAFEGUARDING GATE) ---
+export async function listCmsTestimonials() {
+  const query = getQuery();
+  const res = await query("SELECT * FROM testimonials ORDER BY created_at DESC LIMIT 200");
+  return res.rows;
+}
+
+export async function createCmsTestimonial(input: {
+  personName: string;
+  role?: string;
+  quote: string;
+  programId?: string;
+  consentRecorded: boolean;
+  verified: boolean;
+  isMinor: boolean;
+  status: "pending" | "approved" | "hidden";
+}) {
+  assertTestimonialSafeguarding(input);
+  const query = getQuery();
+  const res = await query(
+    `
+      INSERT INTO testimonials (
+        person_name, role, quote, program_id, consent_recorded, verified, is_minor, status
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      RETURNING *
+    `,
+    [
+      input.personName,
+      input.role ?? null,
+      input.quote,
+      input.programId ?? null,
+      input.consentRecorded,
+      input.verified,
+      input.isMinor,
+      input.status,
+    ]
+  );
+  cacheService.invalidatePrefix("public:");
+  return res.rows[0];
+}
+
+export async function updateCmsTestimonial(
+  testimonialId: string,
+  patch: {
+    personName?: string;
+    role?: string;
+    quote?: string;
+    consentRecorded?: boolean;
+    verified?: boolean;
+    isMinor?: boolean;
+    status?: "pending" | "approved" | "hidden";
+  }
+) {
+  const query = getQuery();
+  const existingRes = await query<{
+    id: string;
+    status: string;
+    is_minor: boolean;
+    consent_recorded: boolean;
+    verified: boolean;
+  }>(
+    "SELECT id, status, is_minor, consent_recorded, verified FROM testimonials WHERE id = $1",
+    [testimonialId]
+  );
+  const current = existingRes.rows[0];
+  if (!current) throw new NotFoundError("Testimonial not found");
+
+  const nextState = {
+    status: patch.status ?? current.status,
+    isMinor: patch.isMinor ?? current.is_minor,
+    consentRecorded: patch.consentRecorded ?? current.consent_recorded,
+    verified: patch.verified ?? current.verified,
+  };
+  assertTestimonialSafeguarding(nextState);
+
+  const updated = await query(
+    `
+      UPDATE testimonials
+      SET person_name = COALESCE($1, person_name),
+          role = COALESCE($2, role),
+          quote = COALESCE($3, quote),
+          consent_recorded = $4,
+          verified = $5,
+          is_minor = $6,
+          status = $7,
+          updated_at = NOW()
+      WHERE id = $8
+      RETURNING *
+    `,
+    [
+      patch.personName ?? null,
+      patch.role ?? null,
+      patch.quote ?? null,
+      nextState.consentRecorded,
+      nextState.verified,
+      nextState.isMinor,
+      nextState.status,
+      current.id,
+    ]
+  );
+
+  cacheService.invalidatePrefix("public:");
+  realtimeService.broadcastInvalidation({
+    rooms: ["public", "role:content_editor", "role:admin"],
+    entity: "cms",
+    scope: "public",
+    ids: [current.id],
+    domainEvent: SOCKET_EVENTS.CMS_UPDATED,
+  });
+
+  return updated.rows[0];
+}
+
+export async function deleteCmsTestimonial(testimonialId: string) {
+  const query = getQuery();
+  const res = await query("DELETE FROM testimonials WHERE id = $1 RETURNING id", [
+    testimonialId,
+  ]);
+  if (res.rows.length === 0) throw new NotFoundError("Testimonial not found");
+  cacheService.invalidatePrefix("public:");
+  return { deleted: true };
+}
+
+// --- Newsletter & Contact Inbox ---
+export async function listNewsletterSubscribers() {
+  const query = getQuery();
+  const res = await query(
+    "SELECT * FROM newsletter_subscribers ORDER BY created_at DESC LIMIT 500"
+  );
+  return res.rows;
+}
+
+export async function unsubscribeNewsletterSubscriber(subscriberId: string) {
+  const query = getQuery();
+  const res = await query(
+    `
+      UPDATE newsletter_subscribers
+      SET status = 'unsubscribed', unsubscribed_at = NOW()
+      WHERE id = $1
+      RETURNING *
+    `,
+    [subscriberId]
+  );
+  if (res.rows.length === 0) throw new NotFoundError("Subscriber not found");
+  return res.rows[0];
+}
+
+export async function sendNewsletterCampaign(
+  user: AuthenticatedRequestUser,
+  input: { subject: string; body: string }
+) {
+  const query = getQuery();
+  const countRes = await query<{ count: number }>(
+    "SELECT COUNT(*)::int AS count FROM newsletter_subscribers WHERE status = 'subscribed'"
+  );
+  const recipientCount = Number(countRes.rows[0]?.count ?? 0);
+
+  await query(
+    `
+      INSERT INTO audit_logs (user_id, action, module, description, status)
+      VALUES ($1, 'newsletter_campaign_sent', 'newsletter', $2, 'success')
+    `,
+    [user.id, `Queued newsletter campaign '${input.subject}' to ${recipientCount} subscribers`]
+  );
+
+  return { queued: true, subject: input.subject, recipientCount };
+}
+
+export async function listContactMessages() {
+  const query = getQuery();
+  const res = await query(
+    "SELECT * FROM contact_messages ORDER BY created_at DESC LIMIT 200"
+  );
+  return res.rows;
+}
+
+export async function updateContactMessage(
+  messageId: string,
+  patch: { status?: string; assignedTo?: string | null; internalNotes?: string }
+) {
+  const query = getQuery();
+  const res = await query(
+    `
+      UPDATE contact_messages
+      SET status = COALESCE($1, status),
+          assigned_to = COALESCE($2, assigned_to),
+          internal_notes = COALESCE($3, internal_notes),
+          updated_at = NOW()
+      WHERE id = $4
+      RETURNING *
+    `,
+    [patch.status ?? null, patch.assignedTo ?? null, patch.internalNotes ?? null, messageId]
+  );
+  if (res.rows.length === 0) throw new NotFoundError("Contact message not found");
+  return res.rows[0];
+}

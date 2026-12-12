@@ -76,11 +76,11 @@ PAGES POWERED BY PHASE 7
 
 PHASE 7 CHECKLIST
 -----------------
-- [ ] Implement cohort membership & mentor-assignment guard helpers to prevent cross-cohort IDOR
-- [ ] Implement training sessions CRUD & atomic batch attendance upsert with progress recalculation
-- [ ] Implement learning materials CRUD, Neon S3 presigned downloads, and participant completion tracking
-- [ ] Implement assignments, participant submissions (with late detection), and mentor grading
-- [ ] Implement 4-dimension rubric assessments and certificate approval/issuance workflow
-- [ ] Implement session feedback endpoint with strict server-side stripping of identity when `anonymous = true`
-- [ ] Implement cohort announcements and direct messages with real-time Socket.IO push (`learning:updated`, `notification:new`)
-- [ ] Write integration tests verifying participant cannot read another cohort's materials/submissions or un-anonymized feedback
+- [x] Implement cohort membership & mentor-assignment guard helpers to prevent cross-cohort IDOR
+- [x] Implement training sessions CRUD & atomic batch attendance upsert with progress recalculation
+- [x] Implement learning materials CRUD, Neon S3 presigned downloads, and participant completion tracking
+- [x] Implement assignments, participant submissions (with late detection), and mentor grading
+- [x] Implement 4-dimension rubric assessments and certificate approval/issuance workflow
+- [x] Implement session feedback endpoint with strict server-side stripping of identity when `anonymous = true`
+- [x] Implement cohort announcements and direct messages with real-time Socket.IO push (`learning:updated`, `notification:new`)
+- [x] Write integration tests verifying participant cannot read another cohort's materials/submissions or un-anonymized feedback

@@ -79,13 +79,13 @@ PAGES POWERED BY PHASE 3
 
 PHASE 3 CHECKLIST
 -----------------
-- [ ] Implement Argon2id hash & verify utilities in `bakend_api/src/utils/password.ts`
-- [ ] Implement JWT access/refresh signing & verification in `bakend_api/src/utils/jwt.ts`
-- [ ] Implement `auth.service.ts` with refresh token rotation, family reuse detection, and account lockout
-- [ ] Enforce age 15–35 and minor (15–17) parent/guardian consent transaction on `/auth/register`
-- [ ] Hardcode `role = 'applicant'` on public registration to prevent privilege escalation
-- [ ] Implement email verification and password reset single-use hashed token flows
-- [ ] Implement `authenticate` middleware (default-deny 401 on missing/expired/revoked tokens)
-- [ ] Implement `authorize(module, action)` RBAC middleware with `own | assigned | all` scope support
-- [ ] Ensure every non-public route group mounts `authenticate` at the router level
-- [ ] Write security tests for 401 unauthenticated access, 403 cross-role/IDOR attempts, lockout, and refresh token replay revocation
+- [x] Implement Argon2id hash & verify utilities in `bakend_api/src/utils/password.ts`
+- [x] Implement JWT access/refresh signing & verification in `bakend_api/src/utils/jwt.ts`
+- [x] Implement `auth.service.ts` with refresh token rotation, family reuse detection, and account lockout
+- [x] Enforce age 15–35 and minor (15–17) parent/guardian consent transaction on `/auth/register`
+- [x] Hardcode `role = 'applicant'` on public registration to prevent privilege escalation
+- [x] Implement email verification and password reset single-use hashed token flows
+- [x] Implement `authenticate` middleware (default-deny 401 on missing/expired/revoked tokens)
+- [x] Implement `authorize(module, action)` RBAC middleware with `own | assigned | all` scope support
+- [x] Ensure every non-public route group mounts `authenticate` at the router level
+- [x] Write security tests for 401 unauthenticated access, 403 cross-role/IDOR attempts, lockout, and refresh token replay revocation

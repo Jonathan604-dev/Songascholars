@@ -4,7 +4,6 @@ import * as React from "react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,7 +50,7 @@ export default function AdminSettingsPage() {
         },
         actor.id
       );
-      toast.success("Administrator demo preferences saved locally.");
+      toast.success("Administrator preferences saved locally.");
     } finally {
       setSaving(false);
     }
@@ -66,7 +65,6 @@ export default function AdminSettingsPage() {
               <strong>Demonstration Settings:</strong> Changes persist locally
               in your browser — no server configuration is modified.
             </span>
-            <DemoBadge label="Demo Settings" />
           </div>
 
           <Card>

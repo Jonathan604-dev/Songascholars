@@ -7,7 +7,6 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { DataTable } from "@/components/shared/DataTable";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
@@ -98,13 +97,13 @@ export default function FinanceIncomePage() {
           programId: programId === "general" ? undefined : programId,
           reference: reference.trim() || `INC-${Date.now().toString().slice(-5)}`,
           payeeOrSource: payeeOrSource.trim(),
-          description: description.trim() || `${category} demo income record`,
+          description: description.trim() || `${category} income record`,
           attachments,
           recordedBy: user.id,
         },
         user.id
       );
-      toast.success("Demo income entry recorded.");
+      toast.success("income entry recorded.");
       setPayeeOrSource("");
       setReference("");
       setDescription("");
@@ -146,7 +145,7 @@ export default function FinanceIncomePage() {
       cell: ({ row }) => (
         <div>
           <p className="font-semibold text-[#14265B]">
-            {row.original.payeeOrSource ?? "Demo Supporter"}
+            {row.original.payeeOrSource ?? "Supporter"}
           </p>
           <p className="text-xs text-[#64748B]">
             Ref: {row.original.reference ?? "—"}
@@ -180,7 +179,6 @@ export default function FinanceIncomePage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <DemoBadge label="Fictional demonstration data" />
               <span className="text-xs text-[#64748B]">
                 {incomeRows.length} income entries
               </span>
@@ -222,9 +220,9 @@ export default function FinanceIncomePage() {
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogContent className="max-w-lg">
               <DialogHeader>
-                <DialogTitle>Record Income (Demo)</DialogTitle>
+                <DialogTitle>Record Income</DialogTitle>
                 <DialogDescription>
-                  Adds a fictional income entry to the shared local demo ledger.
+                  Adds a fictional income entry to the shared local ledger.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleSave} className="space-y-4">

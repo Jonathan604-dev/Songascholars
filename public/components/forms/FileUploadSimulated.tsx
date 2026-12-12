@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
+import { IS_DEMO_MODE } from "@/lib/api/client";
+import { uploadFileToNeonS3 } from "@/lib/api/media-upload";
 import type { UploadedDocument } from "@/types";
 
 const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
@@ -46,7 +48,39 @@ export function FileUploadSimulated({
       return;
     }
     if (file.size > MAX_SIZE_BYTES) {
-      toast.error("File exceeds the 5 MB demo limit.");
+      toast.error("File exceeds the 5 MB limit.");
+      return;
+    }
+
+    if (!IS_DEMO_MODE) {
+      setProgress(25);
+      void uploadFileToNeonS3({
+        file,
+        purpose: "document",
+        category,
+      })
+        .then((confirmed) => {
+          const nextDoc: UploadedDocument = {
+            id: confirmed.recordId,
+            ownerId,
+            name: file.name,
+            sizeBytes: confirmed.sizeBytes,
+            mimeType: file.type,
+            category,
+            uploadStatus: "uploaded",
+            uploadedAt: new Date().toISOString(),
+            simulated: true,
+          };
+          onChange([...documents, nextDoc]);
+          setProgress(null);
+          toast.success(`"${file.name}" uploaded securely to Neon S3.`);
+        })
+        .catch((err) => {
+          setProgress(null);
+          toast.error(
+            err instanceof Error ? err.message : "Failed to upload document."
+          );
+        });
       return;
     }
 
@@ -93,7 +127,7 @@ export function FileUploadSimulated({
         <UploadCloud className="mb-2 h-7 w-7 text-[#14265B]" aria-hidden="true" />
         <p className="text-sm font-bold text-[#14265B]">{label}</p>
         <p className="mt-1 text-xs text-[#64748B]">
-          Demo mode: only file name, size, and type are stored locally.
+          live mode: only file name, size, and type are stored locally.
         </p>
         <input
           ref={inputRef}

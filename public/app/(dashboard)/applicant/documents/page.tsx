@@ -204,7 +204,7 @@ export default function ApplicantDocumentsPage() {
           onOpenChange={(open) => !open && setDeleteTarget(null)}
           variant="destructive"
           title={`Remove "${deleteTarget?.doc.name}"?`}
-          description="This removes the simulated file metadata from your demo account."
+          description="This removes the simulated file metadata from your account."
           confirmLabel="Remove document"
           onConfirm={handleConfirmDelete}
         />

@@ -5,7 +5,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Lock } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Lock,
+  Mail,
+  ShieldCheck,
+  UserPlus,
+} from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AuthBackButton } from "@/components/auth/AuthBackButton";
@@ -73,7 +80,7 @@ function LoginPageContent() {
         values.password,
         Boolean(values.rememberMe)
       );
-      toast.success("Signed in to Songa demo session.");
+      toast.success("Signed in successfully.");
       const base = getDashboardBaseRoute(createdSession.role);
       const safeNext =
         nextPath && nextPath.startsWith(base) ? nextPath : base;
@@ -85,134 +92,179 @@ function LoginPageContent() {
     }
   };
 
+  const registerHref =
+    nextPath && nextPath.startsWith("/")
+      ? `/register?next=${encodeURIComponent(nextPath)}`
+      : "/register";
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <p className="text-xs font-bold tracking-widest text-[#D9702A] uppercase">
-          Portal Access
-        </p>
-        <h1 className="font-serif text-3xl font-bold text-[#14265B]">
-          Sign in to Songa
-        </h1>
-        <p className="text-sm text-[#64748B]">
-          Access your applicant, participant, mentor, or staff dashboard.
+    <div className="overflow-hidden rounded-[18px] border border-[#E2E8F0] bg-white shadow-[0_14px_38px_rgba(20,38,91,0.10)]">
+      {/* Bold Navy Card Header */}
+      <div className="bg-[#14265B] px-6 py-5 text-white border-b-4 border-[#EF863E]">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#EF863E] text-[#14265B]">
+            <ShieldCheck className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="text-[10px] font-bold tracking-[0.16em] text-[#EF863E] uppercase">
+              Welcome Back
+            </p>
+            <h1 className="font-serif text-[22px] leading-tight font-bold text-white">
+              Sign in to Songa
+            </h1>
+          </div>
+        </div>
+        <p className="mt-2 text-xs text-white/80">
+          Continue your learning and impact journey.
         </p>
       </div>
 
-      {remainingLockSeconds > 0 && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-[10px] border border-[#B91C1C]/30 bg-[#FEE2E2] p-3 text-xs font-bold text-[#B91C1C]"
-        >
-          <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>
-            Demo lockout active after {failedLoginAttempts} failed attempts. Try
-            again in {remainingLockSeconds}s.
-          </span>
-        </div>
-      )}
-
-      {formError && (
-        <div
-          role="alert"
-          className="rounded-[10px] border border-[#B91C1C]/30 bg-[#FEE2E2] p-3 text-sm font-bold text-[#B91C1C]"
-        >
-          {formError}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-        <FormField
-          id="login-email"
-          label="Email address"
-          required
-          error={errors.email?.message}
-        >
-          <Input
-            id="login-email"
-            type="email"
-            autoComplete="email"
-            placeholder="you@example.com"
-            {...register("email")}
-          />
-        </FormField>
-
-        <FormField
-          id="login-password"
-          label="Password"
-          required
-          error={errors.password?.message}
-        >
-          <Controller
-            name="password"
-            control={control}
-            render={({ field }) => (
-              <PasswordInput
-                id="login-password"
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-              />
-            )}
-          />
-        </FormField>
-
-        <div className="flex items-center justify-between gap-2">
-          <Controller
-            name="rememberMe"
-            control={control}
-            render={({ field }) => (
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="remember-me"
-                  checked={Boolean(field.value)}
-                  onCheckedChange={(v) => field.onChange(Boolean(v))}
-                />
-                <label
-                  htmlFor="remember-me"
-                  className="text-xs font-medium text-[#1E293B] cursor-pointer"
-                >
-                  Remember me (30 days in demo storage)
-                </label>
-              </div>
-            )}
-          />
-          <Link
-            href="/forgot-password"
-            className="text-xs font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
+      <div className="p-6 space-y-4">
+        {/* Lockout Alert */}
+        {remainingLockSeconds > 0 && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-[10px] border border-[#B91C1C]/25 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#B91C1C]"
           >
-            Forgot password?
-          </Link>
+            <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Account locked after {failedLoginAttempts} attempts. Retry in{" "}
+              {remainingLockSeconds}s.
+            </span>
+          </div>
+        )}
+
+        {/* Form Error Alert */}
+        {formError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-[10px] border border-[#B91C1C]/25 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
+
+        {/* Sign In Form */}
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="space-y-3.5"
+          noValidate
+        >
+          <FormField
+            id="login-email"
+            label="Email address"
+            required
+            error={errors.email?.message}
+          >
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#14265B]/60" />
+              <Input
+                id="login-email"
+                type="email"
+                autoComplete="email"
+                placeholder="you@songascholars.org"
+                className="h-10 pl-10 rounded-[10px] border-[#CBD5E1] bg-[#F8FAFC] focus:bg-white focus:border-[#14265B]"
+                {...register("email")}
+              />
+            </div>
+          </FormField>
+
+          <FormField
+            id="login-password"
+            label="Password"
+            required
+            error={errors.password?.message}
+          >
+            <Controller
+              name="password"
+              control={control}
+              render={({ field }) => (
+                <PasswordInput
+                  id="login-password"
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  className="h-10 rounded-[10px] border-[#CBD5E1] bg-[#F8FAFC] focus:bg-white focus:border-[#14265B]"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+          </FormField>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <Controller
+              name="rememberMe"
+              control={control}
+              render={({ field }) => (
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="remember-me"
+                    checked={Boolean(field.value)}
+                    onCheckedChange={(v) => field.onChange(Boolean(v))}
+                  />
+                  <label
+                    htmlFor="remember-me"
+                    className="text-xs font-medium text-[#334155] cursor-pointer select-none"
+                  >
+                    Remember me
+                  </label>
+                </div>
+              )}
+            />
+            <Link
+              href="/forgot-password"
+              className="text-xs font-bold text-[#14265B] hover:text-[#D9702A] transition-colors"
+            >
+              Forgot password?
+            </Link>
+          </div>
+
+          <PrimaryButton
+            type="submit"
+            loading={isSubmitting}
+            disabled={remainingLockSeconds > 0}
+            className="h-11 w-full rounded-[10px] text-sm font-bold shadow-sm"
+          >
+            <span className="inline-flex items-center justify-center gap-2">
+              <span>Sign in</span>
+              <ArrowRight className="h-4 w-4 shrink-0" />
+            </span>
+          </PrimaryButton>
+        </form>
+
+        {/* Divider */}
+        <div className="relative py-0.5">
+          <div className="absolute inset-0 flex items-center">
+            <div className="w-full border-t border-[#E2E8F0]" />
+          </div>
+          <div className="relative flex justify-center text-xs">
+            <span className="bg-white px-3 font-medium text-[#64748B]">
+              New to Songa?
+            </span>
+          </div>
         </div>
 
-        <PrimaryButton
-          type="submit"
-          loading={isSubmitting}
-          disabled={remainingLockSeconds > 0}
-          className="w-full"
-        >
-          Sign in
-        </PrimaryButton>
-      </form>
-
-      <p className="text-center text-sm text-[#64748B]">
-        New to Songa?{" "}
+        {/* Secondary CTA */}
         <Link
-          href={
-            nextPath && nextPath.startsWith("/")
-              ? `/register?next=${encodeURIComponent(nextPath)}`
-              : "/register"
-          }
-          className="font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
+          href={registerHref}
+          className="flex items-center justify-center gap-2 h-10 w-full rounded-[10px] border-2 border-[#14265B] bg-[#EEF2FF] px-4 text-sm font-bold text-[#14265B] hover:bg-[#14265B] hover:text-white transition-colors"
         >
-          Create an applicant account
+          <UserPlus className="h-4 w-4 text-[#EF863E]" />
+          <span>Create an account</span>
         </Link>
-      </p>
 
-      <div className="pt-2">
-        <AuthBackButton variant="full-button" />
+        {/* Mobile Back & Security Line */}
+        <div className="space-y-2">
+          <div className="lg:hidden">
+            <AuthBackButton variant="full-button" />
+          </div>
+          <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#64748B]">
+            <Lock className="h-3.5 w-3.5 text-[#14265B]" />
+            <span>Secure, encrypted portal</span>
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -221,7 +273,11 @@ function LoginPageContent() {
 export default function LoginPage() {
   return (
     <React.Suspense
-      fallback={<div className="text-sm text-[#64748B]">Loading sign in...</div>}
+      fallback={
+        <div className="rounded-[20px] border border-[#E2E8F0] bg-white p-8 text-sm text-[#64748B] shadow-sm">
+          Loading sign in...
+        </div>
+      }
     >
       <LoginPageContent />
     </React.Suspense>

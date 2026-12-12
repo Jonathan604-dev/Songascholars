@@ -19,13 +19,13 @@ function VerifyEmailContent() {
 
   const handleSimulateVerify = async () => {
     if (!userId) {
-      toast.error("No pending demo user ID found. Please register again.");
+      toast.error("No pending user ID found. Please register again.");
       return;
     }
     setVerifying(true);
     try {
       await authService.verifyEmail(userId);
-      toast.success("Email verification simulated in this demo.");
+      toast.success("Email verification simulated here.");
       router.push(
         nextPath
           ? `/account-confirmed?next=${encodeURIComponent(nextPath)}`
@@ -33,7 +33,7 @@ function VerifyEmailContent() {
       );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not verify demo account."
+        err instanceof Error ? err.message : "Could not verify account."
       );
     } finally {
       setVerifying(false);
@@ -58,13 +58,13 @@ function VerifyEmailContent() {
               Account prepared for <strong className="text-[#14265B]">{email}</strong>.
             </>
           ) : (
-            "Your demo applicant account has been created."
+            "Your applicant account has been created."
           )}
         </p>
       </div>
 
       <div className="rounded-[12px] border border-[#EF863E] bg-[#FDEEE3] p-4 text-sm text-[#14265B]">
-        <strong>In this demo no email is sent.</strong> Click below to simulate
+        <strong>here no email is sent.</strong> Click below to simulate
         verifying your email.
       </div>
 

@@ -132,7 +132,7 @@ export default function ParticipantProgressPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Mentor Rubric Assessments (Demo)</CardTitle>
+              <CardTitle>Mentor Rubric Assessments</CardTitle>
             </CardHeader>
             <CardContent>
               {scope.assessments.length === 0 ? (

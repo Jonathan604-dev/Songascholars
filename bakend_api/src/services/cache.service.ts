@@ -1,2 +1,46 @@
-// Phase 5 & Phase 10: Server-side response cache + ETag version tracker coordinated with Socket.IO invalidation.
-export const cacheService = {};
+// Phase 5 & Phase 10: Server-side response cache + prefix invalidation coordinated with Socket.IO.
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+class MemoryCacheService {
+  private readonly store = new Map<string, CacheEntry<unknown>>();
+
+  get<T>(key: string): T | undefined {
+    const entry = this.store.get(key);
+    if (!entry) return undefined;
+    if (Date.now() >= entry.expiresAt) {
+      this.store.delete(key);
+      return undefined;
+    }
+    return entry.value as T;
+  }
+
+  set<T>(key: string, value: T, ttlSeconds?: number): void {
+    const ttl =
+      ttlSeconds ?? Number(process.env.CACHE_PUBLIC_TTL_SECONDS || 120);
+    this.store.set(key, {
+      value,
+      expiresAt: Date.now() + ttl * 1000,
+    });
+  }
+
+  invalidatePrefix(prefix: string): number {
+    let removed = 0;
+    for (const key of this.store.keys()) {
+      if (key.startsWith(prefix)) {
+        this.store.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  clear(): void {
+    this.store.clear();
+  }
+}
+
+export const cacheService = new MemoryCacheService();

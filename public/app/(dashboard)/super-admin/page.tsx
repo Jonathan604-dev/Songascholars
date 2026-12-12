@@ -30,7 +30,6 @@ import {
   QuickActions,
   StatCardRow,
 } from "@/components/dashboard/DashboardWidgets";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { computeFinanceTotals } from "@/features/finance/finance-selectors";
@@ -101,11 +100,10 @@ export default function SuperAdminOverviewPage() {
                 Governance Console —{" "}
                 {user ? `${user.firstName} ${user.lastName}` : "Super Admin"}
               </CardTitle>
-              <DemoBadge label="Frontend-only governance mode" />
             </CardHeader>
             <CardContent className="text-sm text-[#64748B]">
               Full system visibility across user roles, editable permissions,
-              organization branding, programs, finance (demo), audit logs, and
+              organization branding, programs, finance, audit logs, and
               client-side JSON backup/restore.
             </CardContent>
           </Card>
@@ -130,7 +128,7 @@ export default function SuperAdminOverviewPage() {
               icon={<FileCheck className="h-5 w-5" />}
             />
             <StatCard
-              label="Demo Net Balance"
+              label="Net Balance"
               value={formatRwf(financeTotals.availableBalance)}
               trend="Fictional demonstration data"
               icon={<Wallet className="h-5 w-5 text-[#15803D]" />}
@@ -234,13 +232,13 @@ export default function SuperAdminOverviewPage() {
                   </span>
                 </p>
                 <p className="flex justify-between">
-                  <span className="text-[#64748B]">Total Demo Income</span>
+                  <span className="text-[#64748B]">Total Income</span>
                   <span className="font-bold text-[#15803D]">
                     {formatRwf(financeTotals.totalIncome)}
                   </span>
                 </p>
                 <p className="flex justify-between">
-                  <span className="text-[#64748B]">Total Demo Expenses</span>
+                  <span className="text-[#64748B]">Total Expenses</span>
                   <span className="font-bold text-[#B91C1C]">
                     {formatRwf(financeTotals.totalExpenses)}
                   </span>

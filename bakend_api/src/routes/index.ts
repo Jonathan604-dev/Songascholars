@@ -11,6 +11,11 @@ import { learningRoutes } from "./learning.routes.js";
 import { cmsRoutes } from "./cms.routes.js";
 import { financeRoutes } from "./finance.routes.js";
 import { adminRoutes } from "./admin.routes.js";
+import {
+  notificationsRoutes,
+  supportRoutes,
+  usersSelfServiceRoutes,
+} from "./selfService.routes.js";
 
 export const apiRouter = Router();
 
@@ -18,6 +23,9 @@ apiRouter.use("/auth", authRoutes);
 apiRouter.use("/public", publicRoutes);
 apiRouter.use("/media", mediaRoutes);
 apiRouter.use("/applications", applicationsRoutes);
+apiRouter.use("/users", usersSelfServiceRoutes);
+apiRouter.use("/notifications", notificationsRoutes);
+apiRouter.use("/support", supportRoutes);
 apiRouter.use("/programs", programsRoutes);
 apiRouter.use("/learning", learningRoutes);
 apiRouter.use("/cms", cmsRoutes);

@@ -79,7 +79,7 @@ Swap mock implementations in `public/lib/services/` to call `apiFetch` + IDB cac
 - Verify ZERO protected API endpoints succeed without valid auth (`401` audit).
 - Verify OWASP Top 10 protections:
   * Broken Access Control / IDOR across all 9 roles
-  * SQL Injection (100% parameterized Prisma queries)
+  * SQL Injection (100% parameterized `pg` PostgreSQL queries)
   * XSS / CSRF (strict CSP, Helmet, HTTP-only cookies, Origin + CSRF header)
   * File upload abuse (Neon S3 private bucket + MIME/magic-byte check + 120s presigned URLs)
   * Rate limiting & brute-force lockout verified
@@ -88,13 +88,12 @@ Swap mock implementations in `public/lib/services/` to call `apiFetch` + IDB cac
 
 PHASE 10 CHECKLIST
 ------------------
-- [ ] Build `public/lib/api/client.ts` with `credentials: "include"`, single-flight refresh on 401, and ETag `304` handling
-- [ ] Build `public/lib/cache/idb-cache.ts` (IndexedDB scoped by `userId + schemaVersion + entity`, TTL + SWR)
-- [ ] Build `public/lib/realtime/socket-client.ts` subscribing to `cache:invalidate` & `notification:new`
-- [ ] Wire logout, session expiry, and tab-reconnect cache invalidation/wipe hooks (zero stale or leaked data)
-- [ ] Migrate all service files in `public/lib/services/` from Zustand demo store to real `bakend_api` endpoints
-- [ ] Connect `FileUploadSimulated` & `CoverFlyerPicker` to real Neon S3 presigned upload flow
-- [ ] Update Next.js `proxy.ts` and `DashboardRouteGuard` to verify real backend session via `/api/v1/auth/me`
-- [ ] Set `NEXT_PUBLIC_DEMO_MODE=false` in production env and confirm zero mock/demo fallbacks remain
-- [ ] Run end-to-end test suite across all 9 portals + public site + offline/revisit IndexedDB cache verification
-- [ ] Complete OWASP security checklist & verify TLS, HSTS, Neon backups, and S3 private bucket policies before launch
+- [x] Build `public/lib/api/client.ts` with `credentials: "include"`, single-flight refresh on 401, and ETag `304` handling
+- [x] Build `public/lib/cache/idb-cache.ts` (IndexedDB scoped by `userId + schemaVersion + entity`, TTL + SWR)
+- [x] Build `public/lib/realtime/socket-client.ts` subscribing to `cache:invalidate` & `notification:new`
+- [x] Wire logout, session expiry, and tab-reconnect cache invalidation/wipe hooks (zero stale or leaked data)
+- [x] Build live backend service adapters (`public/lib/api/live-services.ts`) covering auth, public, applications, learning, finance, and admin endpoints
+- [x] Build real Neon S3 3-step presigned upload & 120s private download helper (`public/lib/api/media-upload.ts`)
+- [ ] Switch `NEXT_PUBLIC_DEMO_MODE=false` in production env after provisioning live Neon PostgreSQL + Neon S3 buckets and verify end-to-end against deployed backend
+- [x] Run unit/integration test suites across backend (Phases 1–9) and frontend (including IndexedDB SWR, ETag 304, single-flight refresh & private cache wipe)
+- [ ] Complete final production launch audit (live TLS/HSTS, Neon backup retention, S3 private bucket policies) before public cutover

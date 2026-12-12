@@ -496,7 +496,7 @@ export default function AdminUsersPage() {
               <DialogHeader>
                 <DialogTitle>Invite Staff Member (Simulated)</DialogTitle>
                 <DialogDescription>
-                  Creates a local demo user in pending_verification state. No
+                  Creates a local user in pending_verification state. No
                   email invitation is dispatched.
                 </DialogDescription>
               </DialogHeader>

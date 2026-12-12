@@ -143,7 +143,7 @@ export default function CoordinatorApplicationDetailPage() {
         infoMessage.trim()
       );
       setInfoMessage("");
-      toast.success("Requested information and notified applicant (demo).");
+      toast.success("Requested information and notified applicant.");
     } finally {
       setBusy(false);
     }
@@ -430,7 +430,7 @@ export default function CoordinatorApplicationDetailPage() {
                               await applicationsService.changeStatus(
                                 application.id,
                                 st,
-                                "Approved by coordinator under demo setting"
+                                "Approved by coordinator under setting"
                               );
                               toast.success(`Application marked ${st}.`);
                             }}
@@ -464,7 +464,7 @@ export default function CoordinatorApplicationDetailPage() {
                       rows={3}
                       value={infoMessage}
                       onChange={(e) => setInfoMessage(e.target.value)}
-                      placeholder="Message sent to applicant in demo..."
+                      placeholder="Message sent to applicant locally..."
                     />
                     <SecondaryButton
                       type="submit"
@@ -522,7 +522,7 @@ export default function CoordinatorApplicationDetailPage() {
           open={enrollConfirmOpen}
           onOpenChange={setEnrollConfirmOpen}
           title="Enroll accepted applicant into cohort?"
-          description="This creates a cohort enrollment and upgrades the applicant account to Participant in the demo."
+          description="This creates a cohort enrollment and upgrades the applicant account to Participant in the platform."
           confirmLabel="Confirm Enrollment"
           onConfirm={async () => {
             if (!user || !enrollCohortId) return;

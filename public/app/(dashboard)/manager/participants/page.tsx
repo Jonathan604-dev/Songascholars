@@ -131,7 +131,7 @@ export default function ManagerParticipantsPage() {
   ];
 
   const certCols: ColumnDef<Certificate, unknown>[] = [
-    { accessorKey: "title", header: "Demo Certificate" },
+    { accessorKey: "title", header: "Certificate" },
     {
       id: "participant",
       header: "Participant",
@@ -199,10 +199,10 @@ export default function ManagerParticipantsPage() {
                         next,
                         user.id
                       );
-                      toast.success(`Demo certificate marked ${next}.`);
+                      toast.success(`certificate marked ${next}.`);
                     }}
                   >
-                    {cert.status === "pending" ? "Approve" : "Mark Issued (Demo)"}
+                    {cert.status === "pending" ? "Approve" : "Mark Issued"}
                   </Button>
                 ) : null
               }

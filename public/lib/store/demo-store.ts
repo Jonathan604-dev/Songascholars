@@ -8,11 +8,27 @@ import type {
   RoleKey,
   User,
 } from "@/types";
-import { createSeedDatabase, type DemoDatabase } from "@/lib/mock-data/seed";
+import {
+  createEmptyLiveDatabase,
+  createSeedDatabase,
+  type DemoDatabase,
+} from "@/lib/mock-data/seed";
+import { siteConfig } from "@/lib/config/site.config";
 
-export const DEMO_STORAGE_KEY = "songa-demo-v1";
+export const DEMO_STORAGE_KEY = siteConfig.demoMode
+  ? "songa-demo-v1"
+  : "songa-live-v1";
 export const SESSION_STORAGE_KEY = "songa-demo-session";
 export const SESSION_ROLE_COOKIE = "songa_demo_role";
+
+// In live mode, purge any legacy demo-data localStorage blob so zero demo data ever reappears
+if (typeof window !== "undefined" && !siteConfig.demoMode) {
+  try {
+    window.localStorage.removeItem("songa-demo-v1");
+  } catch {
+    // Ignore restricted storage errors
+  }
+}
 
 /**
  * Coalesces heavy full-DB localStorage writes so clicks, navigation, and form
@@ -166,7 +182,9 @@ export function readSessionFromBrowser(): AuthSession | null {
 export const useDemoStore = create<DemoStoreState>()(
   persist(
     (set, get) => ({
-      db: createSeedDatabase(),
+      db: siteConfig.demoMode
+        ? createSeedDatabase()
+        : createEmptyLiveDatabase(),
       hasSeeded: true,
       session: null,
       sidebarCollapsed: false,
@@ -188,7 +206,9 @@ export const useDemoStore = create<DemoStoreState>()(
       loginLockedUntil: null,
 
       resetDemoData: () => {
-        const freshDb = createSeedDatabase();
+        const freshDb = siteConfig.demoMode
+          ? createSeedDatabase()
+          : createEmptyLiveDatabase();
         writeSessionToBrowser(null);
         set({
           db: freshDb,

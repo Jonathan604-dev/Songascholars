@@ -72,7 +72,7 @@ export default function ManagerActivitiesPage() {
       setName("");
       setDescription("");
       setCreateOpen(false);
-      toast.success("Activity added to demo store.");
+      toast.success("Activity added to store.");
     } finally {
       setSaving(false);
     }
@@ -90,7 +90,7 @@ export default function ManagerActivitiesPage() {
             </p>
             <PrimaryButton size="sm" onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
-              <span>New Activity (Demo)</span>
+              <span>New Activity</span>
             </PrimaryButton>
           </div>
 
@@ -137,7 +137,7 @@ export default function ManagerActivitiesPage() {
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Create Demo Activity</DialogTitle>
+              <DialogTitle>Create Activity</DialogTitle>
               <DialogDescription>
                 Add an active or planned 2027 activity under a managed program.
               </DialogDescription>

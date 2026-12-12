@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,7 +24,7 @@ export default function SuperAdminBackupPage() {
   const handleExportJson = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
-      source: "Songa Scholars Foundation Browser Demo (Frontend-Only)",
+      source: "Songa Scholars Foundation application (Frontend-Only)",
       schemaVersion: "songa-demo-v1",
       db: state.db,
     };
@@ -47,7 +46,7 @@ export default function SuperAdminBackupPage() {
         action: "export",
         module: "backup",
         description:
-          "Exported full browser demo dataset as JSON (local client download only)",
+          "Exported full application dataset as JSON (local client download only)",
         status: "success",
       });
     }
@@ -74,17 +73,17 @@ export default function SuperAdminBackupPage() {
         userId: actor.id,
         action: "create",
         module: "backup",
-        description: `Imported Zod-validated JSON demo snapshot (${file.name})`,
+        description: `Imported Zod-validated JSON snapshot (${file.name})`,
         status: "success",
       });
     }
-    toast.success("Demo dataset imported into browser storage.");
+    toast.success("dataset imported into browser storage.");
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleResetDemo = () => {
     state.resetDemoData();
-    toast.success("All browser demo records restored to seed defaults.");
+    toast.success("All application records restored to seed defaults.");
     setResetOpen(false);
   };
 
@@ -98,12 +97,11 @@ export default function SuperAdminBackupPage() {
               in browser storage (<code>songa-demo-v1</code>). Downloading JSON
               here exports local state only — no server backup is created.
             </span>
-            <DemoBadge label="Client-side only" />
           </div>
 
           <Card>
             <CardHeader>
-              <CardTitle>Export Full Demo Dataset (JSON)</CardTitle>
+              <CardTitle>Export Full Dataset (JSON)</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm text-[#64748B]">
               <p>
@@ -132,7 +130,7 @@ export default function SuperAdminBackupPage() {
                   ref={fileInputRef}
                   type="file"
                   accept="application/json,.json"
-                  aria-label="Import demo dataset JSON"
+                  aria-label="Import dataset JSON"
                   onChange={handleImportFile}
                   className="max-w-sm"
                 />
@@ -155,7 +153,7 @@ export default function SuperAdminBackupPage() {
           <Card className="border-t-4 border-t-[#B91C1C]">
             <CardHeader>
               <CardTitle className="text-[#B91C1C]">
-                Reset Demo Database to Seed State
+                Reset Database to Seed State
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm text-[#64748B]">
@@ -170,7 +168,7 @@ export default function SuperAdminBackupPage() {
                 className="border-[#B91C1C]/40 text-[#B91C1C] hover:bg-[#FEE2E2]"
               >
                 <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Reset Demo Data
+                Reset Data
               </SecondaryButton>
             </CardContent>
           </Card>
@@ -178,9 +176,9 @@ export default function SuperAdminBackupPage() {
           <ConfirmationDialog
             open={resetOpen}
             onOpenChange={setResetOpen}
-            title="Reset All Browser Demo Data"
+            title="Reset All application Data"
             description="This will discard all local edits in songa-demo-v1 and restore seed records."
-            typedConfirmationText="RESET DEMO"
+            typedConfirmationText="RESET"
             confirmLabel="Reset Seed Data"
             variant="destructive"
             onConfirm={handleResetDemo}

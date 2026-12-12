@@ -17,7 +17,6 @@ import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ChartCard } from "@/components/dashboard/ChartCard";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatCardRow } from "@/components/dashboard/DashboardWidgets";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -102,7 +101,6 @@ export default function FinanceOverviewPage() {
                 </SelectContent>
               </Select>
             </div>
-            <DemoBadge label="Fictional demonstration data" />
           </div>
 
           <StatCardRow>
@@ -197,7 +195,6 @@ export default function FinanceOverviewPage() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Summary by Program</CardTitle>
-              <DemoBadge label="Fictional demonstration data" />
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
               {byProgram.map((row) => (

@@ -7,7 +7,6 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { DataTable } from "@/components/shared/DataTable";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -105,7 +104,7 @@ export default function FinanceTransactionsPage() {
       cell: ({ row }) => (
         <div>
           <p className="font-semibold text-[#14265B]">
-            {row.original.payeeOrSource ?? "Demo Entry"}
+            {row.original.payeeOrSource ?? "Entry"}
           </p>
           <p className="text-xs text-[#64748B]">
             {row.original.reference ?? "—"}
@@ -167,7 +166,6 @@ export default function FinanceTransactionsPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <DemoBadge label="Fictional demonstration data" />
               <span className="text-xs text-[#64748B]">
                 Showing {filtered.length} of {transactions.length} records
               </span>

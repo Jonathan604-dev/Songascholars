@@ -183,7 +183,7 @@ export default function ParticipantResourcesPage() {
               </p>
               {previewItem?.url && (
                 <p className="text-xs text-[#14265B] break-all">
-                  Reference URL (demo): {previewItem.url}
+                  Reference URL: {previewItem.url}
                 </p>
               )}
             </div>

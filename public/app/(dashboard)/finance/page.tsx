@@ -25,7 +25,6 @@ import {
   QuickActions,
   StatCardRow,
 } from "@/components/dashboard/DashboardWidgets";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -78,7 +77,6 @@ export default function FinanceDashboardPage() {
                 Welcome,{" "}
                 {user ? `${user.firstName} ${user.lastName}` : "Finance Officer"}
               </CardTitle>
-              <DemoBadge label="Fictional demonstration data" />
             </CardHeader>
             <CardContent className="text-sm text-[#64748B]">
               Monitor foundation income, expenses, program budget utilization,
@@ -89,13 +87,13 @@ export default function FinanceDashboardPage() {
 
           <StatCardRow>
             <StatCard
-              label="Total Income (Demo)"
+              label="Total Income"
               value={formatRwf(totals.totalIncome)}
               trend="All recorded sample inflows"
               icon={<ArrowDownCircle className="h-5 w-5 text-[#15803D]" />}
             />
             <StatCard
-              label="Total Expenses (Demo)"
+              label="Total Expenses"
               value={formatRwf(totals.totalExpenses)}
               trend="All recorded program & ops outflows"
               icon={<ArrowUpCircle className="h-5 w-5 text-[#D9702A]" />}
@@ -103,7 +101,7 @@ export default function FinanceDashboardPage() {
             <StatCard
               label="Available Balance"
               value={formatRwf(totals.availableBalance)}
-              trend="Net demo position"
+              trend="Net position"
               icon={<Wallet className="h-5 w-5 text-[#14265B]" />}
             />
             <StatCard
@@ -162,7 +160,6 @@ export default function FinanceDashboardPage() {
             <Card>
               <CardHeader className="flex flex-row items-center justify-between gap-2">
                 <CardTitle>Budget Utilization by Program</CardTitle>
-                <DemoBadge label="Fictional data" />
               </CardHeader>
               <CardContent className="space-y-5">
                 {budgetRows.map((row) => (
@@ -230,7 +227,7 @@ export default function FinanceDashboardPage() {
                 >
                   <div>
                     <p className="font-semibold text-[#14265B]">
-                      {txn.category} · {txn.payeeOrSource ?? "Demo Record"}
+                      {txn.category} · {txn.payeeOrSource ?? "Record"}
                     </p>
                     <p className="text-xs text-[#64748B]">
                       {formatDate(txn.date)} · {txn.description}

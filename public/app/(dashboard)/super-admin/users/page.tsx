@@ -153,7 +153,7 @@ export default function SuperAdminUsersPage() {
         actor.id,
         "super_admin"
       );
-      toast.success("Simulated staff account created in browser demo state.");
+      toast.success("Simulated staff account created in application state.");
       setInviteOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to invite user.");
@@ -276,7 +276,7 @@ export default function SuperAdminUsersPage() {
             </div>
             <PrimaryButton type="button" onClick={openInvite}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Create Staff Account (Demo)
+              Create Staff Account
             </PrimaryButton>
           </div>
 
@@ -398,7 +398,7 @@ export default function SuperAdminUsersPage() {
           <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
             <DialogContent className="max-w-lg">
               <DialogHeader>
-                <DialogTitle>Create Staff Account (Demo)</DialogTitle>
+                <DialogTitle>Create Staff Account</DialogTitle>
                 <DialogDescription>
                   Creates a local demonstration user across any role tier. No
                   backend account or email is generated.
@@ -467,7 +467,7 @@ export default function SuperAdminUsersPage() {
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Creating..." : "Create Demo Account"}
+                    {saving ? "Creating..." : "Create Account"}
                   </PrimaryButton>
                 </div>
               </form>

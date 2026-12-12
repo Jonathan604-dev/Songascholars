@@ -25,8 +25,8 @@ export default function AccessDeniedPage() {
         You do not have permission to view this portal
       </h1>
       <p className="mt-3 max-w-md text-sm text-[#64748B]">
-        Your current demo role does not permit access to this route. Return to
-        your assigned dashboard or switch roles using the demo switcher.
+        Your current role does not permit access to this route. Return to
+        your assigned dashboard or switch roles using the platform switcher.
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <PrimaryButton asChild>

@@ -24,7 +24,7 @@ export default function ArticleDetailPage() {
       <main id="main-content" className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
         <EmptyState
           title="Article not found"
-          description="This article could not be found in the demo CMS."
+          description="This article could not be found in the platform CMS."
           action={
             <SecondaryButton asChild>
               <Link href="/news">Back to News & Stories</Link>

@@ -135,7 +135,7 @@ export default function ContentMediaLibraryPage() {
         },
         user.id
       );
-      toast.success("Media asset added to demo Media Library.");
+      toast.success("Media asset added to Media Library.");
       setFileName("");
       setAlt("");
       setUploadOpen(false);
@@ -168,7 +168,7 @@ export default function ContentMediaLibraryPage() {
           </p>
           <PrimaryButton type="button" onClick={() => setUploadOpen(true)}>
             <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Upload Media (Demo)
+            Upload Media
           </PrimaryButton>
         </div>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -351,7 +351,7 @@ export default function ContentMediaLibraryPage() {
             <DialogHeader>
               <DialogTitle>Simulated Media Upload</DialogTitle>
               <DialogDescription>
-                Register an image asset in the local demo Media Library. Alt
+                Register an image asset in the local Media Library. Alt
                 text is required for accessibility.
               </DialogDescription>
             </DialogHeader>
@@ -465,7 +465,7 @@ export default function ContentMediaLibraryPage() {
           description={
             deleteRefs.length > 0
               ? `Warning: "${deleteTarget?.fileName}" is currently used in ${deleteRefs.length} item(s) (${deleteRefs.join(", ")}). Removing it may leave a broken preview in those items.`
-              : `Are you sure you want to remove "${deleteTarget?.fileName}" from the demo Media Library?`
+              : `Are you sure you want to remove "${deleteTarget?.fileName}" from the platform Media Library?`
           }
           confirmLabel="Delete Asset"
           variant="destructive"

@@ -4,7 +4,7 @@ import { buildPublicMetadata } from "@/lib/seo/metadata";
 export const metadata: Metadata = buildPublicMetadata({
   title: "Privacy Notice",
   description:
-    "Privacy Notice (Template) describing data practices and browser-only demo storage for Songa Scholars Foundation.",
+    "Privacy Notice (Template) describing data practices and browser-only local storage for Songa Scholars Foundation.",
   path: "/privacy",
 });
 

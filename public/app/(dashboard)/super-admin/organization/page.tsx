@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
-import { DemoBadge } from "@/components/shared/DemoMarkers";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -60,7 +59,7 @@ export default function SuperAdminOrganizationPage() {
         actor.id
       );
       toast.success(
-        "Organization identity fields updated across public pages in demo state."
+        "Organization identity fields updated across public pages locally state."
       );
     } finally {
       setSaving(false);
@@ -77,7 +76,6 @@ export default function SuperAdminOrganizationPage() {
               official Kigali contact details, social placeholders, and brand
               token previews.
             </span>
-            <DemoBadge label="Frontend Demo Store" />
           </div>
 
           <form onSubmit={handleSave} className="space-y-6">

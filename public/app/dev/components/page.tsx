@@ -20,7 +20,6 @@ import { Logo } from "@/components/shared/Logo";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SectionHeading } from "@/components/shared/SectionHeading";
-import { DemoBadge, DemoBanner } from "@/components/shared/DemoMarkers";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { ChartCard } from "@/components/dashboard/ChartCard";
@@ -146,7 +145,6 @@ export default function DevComponentsGalleryPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F6FA]">
-      <DemoBanner />
       <main id="main-content" className="mx-auto max-w-[1280px] space-y-10 px-4 py-8 sm:px-6">
         <PageHeader
           title="Phase 0 Component & Design System Gallery"
@@ -250,7 +248,6 @@ export default function DevComponentsGalleryPage() {
                   Delete Confirmation
                 </Button>
                 <UserAvatar firstName="Aline" lastName="Uwase" />
-                <DemoBadge />
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -299,7 +296,7 @@ export default function DevComponentsGalleryPage() {
             <StatCard
               label="Sample Allocation"
               value={formatRwf(6500000)}
-              trend="Kigali program budget (Demo)"
+              trend="Kigali program budget"
               icon={<Award className="h-5 w-5" />}
             />
             <StatCard
@@ -387,10 +384,10 @@ export default function DevComponentsGalleryPage() {
             currentStep={wizardStep}
             onStepChange={setWizardStep}
             onSaveDraft={() => {
-              toast.success("Draft saved in this demo.");
+              toast.success("Draft saved here.");
             }}
             onSubmit={() => {
-              toast.success("Submission simulated in demo.");
+              toast.success("Submission simulated locally.");
             }}
           >
             {wizardStep === 0 && (
@@ -398,7 +395,7 @@ export default function DevComponentsGalleryPage() {
                 <FormField id="demo-name" label="Full Name" required hint="Enter your legal name">
                   <Input id="demo-name" placeholder="e.g. Aline Uwase" />
                 </FormField>
-                <FormField id="demo-error" label="Email (Error Demo)" required error="Enter a valid email address.">
+                <FormField id="demo-error" label="Email (Error)" required error="Enter a valid email address.">
                   <Input id="demo-error" defaultValue="invalid-email" />
                 </FormField>
                 <FormField id="demo-notes" label="Motivation Notes" className="sm:col-span-2">
@@ -407,7 +404,7 @@ export default function DevComponentsGalleryPage() {
                 <div className="flex items-center gap-2">
                   <Checkbox id="demo-chk" />
                   <label htmlFor="demo-chk" className="text-sm font-medium">
-                    Confirm demo consent
+                    Confirm consent
                   </label>
                 </div>
                 <div className="flex items-center gap-2">
@@ -491,7 +488,7 @@ export default function DevComponentsGalleryPage() {
           open={confirmOpen}
           onOpenChange={setConfirmOpen}
           variant="destructive"
-          title="Delete demo record?"
+          title="Delete record?"
           description="This demonstrates a destructive confirmation dialog with typed confirmation."
           typedConfirmationText="DELETE"
           confirmLabel="Delete record"

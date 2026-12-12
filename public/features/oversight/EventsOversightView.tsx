@@ -340,7 +340,7 @@ export function EventsOversightView({
               <DialogHeader>
                 <DialogTitle>RSVPs — {regTarget?.title}</DialogTitle>
                 <DialogDescription>
-                  {regs.length} individual registrations stored in demo state.
+                  {regs.length} individual registrations stored locally state.
                 </DialogDescription>
               </DialogHeader>
               {regs.length === 0 ? (
