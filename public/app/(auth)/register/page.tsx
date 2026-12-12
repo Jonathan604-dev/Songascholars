@@ -2,12 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Check, ChevronsUpDown, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { AuthBackButton } from "@/components/auth/AuthBackButton";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { PasswordInput } from "@/components/auth/PasswordStrengthInput";
@@ -43,8 +44,11 @@ import { registerSchema } from "@/lib/validations";
 
 type RegisterFormValues = z.input<typeof registerSchema>;
 
-export default function RegisterPage() {
+function RegisterPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawNext = searchParams.get("next");
+  const nextPath = rawNext && rawNext.startsWith("/") ? rawNext : null;
   const [countryOpen, setCountryOpen] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
 
@@ -97,10 +101,13 @@ export default function RegisterPage() {
         newsletterOptIn: Boolean(parsed.newsletterOptIn),
       });
       toast.success("Demo account created. Please simulate email verification.");
+      const nextParam = nextPath
+        ? `&next=${encodeURIComponent(nextPath)}`
+        : "";
       router.push(
         `/verify-email?userId=${encodeURIComponent(
           created.id
-        )}&email=${encodeURIComponent(created.email)}`
+        )}&email=${encodeURIComponent(created.email)}${nextParam}`
       );
     } catch (err) {
       setServerError(
@@ -122,6 +129,22 @@ export default function RegisterPage() {
           For young Africans aged 15–35 ready to prepare before opportunity.
         </p>
       </div>
+
+      {nextPath && (
+        <div className="rounded-[12px] border border-[#EF863E] bg-[#FDEEE3] p-3.5 text-xs text-[#14265B]">
+          <p className="font-bold">Create an account to start your course</p>
+          <p className="mt-1 text-[#1E293B]">
+            Complete registration to continue to your course application, or{" "}
+            <Link
+              href={`/login?next=${encodeURIComponent(nextPath)}`}
+              className="font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
+            >
+              sign in here
+            </Link>{" "}
+            if you already have an account.
+          </p>
+        </div>
+      )}
 
       {serverError && (
         <div
@@ -538,12 +561,32 @@ export default function RegisterPage() {
       <p className="text-center text-sm text-[#64748B]">
         Already have an account?{" "}
         <Link
-          href="/login"
+          href={
+            nextPath
+              ? `/login?next=${encodeURIComponent(nextPath)}`
+              : "/login"
+          }
           className="font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
         >
           Sign in
         </Link>
       </p>
+
+      <div className="pt-2">
+        <AuthBackButton variant="full-button" />
+      </div>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="text-sm text-[#64748B]">Loading registration...</div>
+      }
+    >
+      <RegisterPageContent />
+    </React.Suspense>
   );
 }

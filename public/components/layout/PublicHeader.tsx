@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, Menu } from "lucide-react";
 import { Logo } from "@/components/shared/Logo";
-import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -110,20 +109,20 @@ export function PublicHeader() {
         </nav>
 
         <div className="hidden lg:flex items-center gap-2.5 shrink-0">
-          <SecondaryButton
+          <Button
             size="sm"
-            tone="light"
-            className="rounded-full border-white/75 text-white hover:bg-white/15"
+            variant="secondaryLight"
+            className="rounded-full border-white/75 text-white hover:bg-white/15 px-4"
             asChild
           >
             <Link href="/login">Login</Link>
-          </SecondaryButton>
+          </Button>
           <Button
             size="sm"
             className="rounded-full bg-white text-[#14265B] hover:bg-[#E6EAF4] font-bold px-5 shadow-sm"
             asChild
           >
-            <Link href="/opportunities">Apply Now</Link>
+            <Link href="/register">Register</Link>
           </Button>
         </div>
 
@@ -179,16 +178,16 @@ export function PublicHeader() {
             ))}
           </nav>
           <div className="mt-6 grid gap-2 border-t border-[#E5E7EB] pt-4">
-            <SecondaryButton asChild>
+            <Button variant="secondary" asChild>
               <Link href="/login" onClick={() => setMobileOpen(false)}>
                 Login
               </Link>
-            </SecondaryButton>
-            <PrimaryButton asChild>
-              <Link href="/opportunities" onClick={() => setMobileOpen(false)}>
-                Apply Now
+            </Button>
+            <Button asChild>
+              <Link href="/register" onClick={() => setMobileOpen(false)}>
+                Register
               </Link>
-            </PrimaryButton>
+            </Button>
           </div>
         </SheetContent>
       </Sheet>

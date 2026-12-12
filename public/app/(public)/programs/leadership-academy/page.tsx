@@ -2,33 +2,268 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { School, Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Layers,
+  MapPin,
+  School,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Logo } from "@/components/shared/Logo";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
 import { SectionHeading } from "@/components/shared/SectionHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { NotifyMeDialog } from "@/components/public/PublicCards";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  NotifyMeDialog,
-  OpportunityCard,
-} from "@/components/public/PublicCards";
-import { useDemoStore } from "@/lib/store/demo-store";
-import type { Opportunity } from "@/types";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { formatDate } from "@/lib/utils/formatters";
+import type { Cohort, Opportunity, ProgramActivity } from "@/types";
 
 export default function LeadershipAcademyPage() {
-  const { programs, activities, opportunities } = useDemoStore((s) => s.db);
+  const router = useRouter();
+  const state = useDemoStore();
+  const user = getActiveDemoUser(state);
+  const { programs, activities, cohorts, opportunities } = state.db;
+
+  const [fallbackNow] = React.useState(() => Date.now());
+  const [detailCourse, setDetailCourse] = React.useState<Opportunity | null>(
+    null
+  );
   const [notifyOpp, setNotifyOpp] = React.useState<Opportunity | null>(null);
+  const [applyPromptOpp, setApplyPromptOpp] =
+    React.useState<Opportunity | null>(null);
 
   const program = programs.find((p) => p.slug === "leadership-academy");
   const progActivities = activities.filter(
     (a) => a.programId === program?.id
   );
-  const activeActs = progActivities.filter((a) => a.status === "active");
-  const plannedActs = progActivities.filter((a) => a.status === "planned");
-  const relatedOpps = opportunities.filter(
+  const progOpportunities = opportunities.filter(
     (o) => o.programId === program?.id && o.status !== "draft"
   );
+
+  // Convert any active or planned activity that does not yet have a matching
+  // opportunity into a display course record so nothing posted is ever omitted.
+  const linkedActivityIds = new Set(
+    progOpportunities.map((o) => o.activityId)
+  );
+  const unlinkedActivities: Opportunity[] = progActivities
+    .filter((act) => !linkedActivityIds.has(act.id))
+    .map((act) => ({
+      id: `activity-${act.id}`,
+      slug: act.id,
+      title: act.name,
+      programId: act.programId,
+      activityId: act.id,
+      category:
+        act.type === "bootcamp"
+          ? "Bootcamp"
+          : act.type === "school_sessions"
+            ? "School Session"
+            : act.type === "training"
+              ? "Training"
+              : "Course",
+      summary: act.description,
+      description: act.description,
+      eligibility: ["Young men and women aged 15–35"],
+      benefits: [
+        "Practical leadership and personal development",
+        "Mentorship support and peer community",
+      ],
+      requirements: ["Completed Songa Leadership Academy application"],
+      ageMin: 15,
+      ageMax: 35,
+      genderFocus: "all",
+      location: "Kigali, Rwanda",
+      mode: "in_person",
+      opensAt: new Date(fallbackNow).toISOString(),
+      deadline: new Date(fallbackNow + 30 * 86400000).toISOString(),
+      status: act.status === "planned" ? "coming_soon" : "open",
+      isDemo: true,
+    }));
+
+  const allCourseOfferings = [...progOpportunities, ...unlinkedActivities];
+  const openCourses = allCourseOfferings.filter(
+    (o) => o.status === "open" || o.status === "closing_soon"
+  );
+  const plannedCourses = allCourseOfferings.filter(
+    (o) => o.status === "coming_soon"
+  );
+  const closedCourses = allCourseOfferings.filter((o) => o.status === "closed");
+
+  const getApplyPath = (opp: Opportunity) => {
+    const isSyntheticActivity = opp.id.startsWith("activity-");
+    return isSyntheticActivity
+      ? `/applicant/applications/new?programId=${opp.programId}`
+      : `/applicant/applications/new?opportunityId=${opp.id}&programId=${opp.programId}`;
+  };
+
+  const handleApplyClick = (opp: Opportunity) => {
+    const targetPath = getApplyPath(opp);
+    if (!user) {
+      router.push(`/login?next=${encodeURIComponent(targetPath)}`);
+      return;
+    }
+    if (user.role === "applicant") {
+      router.push(targetPath);
+      return;
+    }
+    setApplyPromptOpp(opp);
+  };
+
+  const handleSwitchToApplicantAndApply = () => {
+    if (!applyPromptOpp) return;
+    const targetPath = getApplyPath(applyPromptOpp);
+    state.switchDemoRole("applicant", "usr_demo_applicant");
+    setApplyPromptOpp(null);
+    toast.success("Switched to Applicant session. Opening course application.");
+    router.push(targetPath);
+  };
+
+  const handleSignOutAndAuth = (mode: "login" | "register") => {
+    if (!applyPromptOpp) return;
+    const targetPath = getApplyPath(applyPromptOpp);
+    state.setSession(null);
+    setApplyPromptOpp(null);
+    router.push(`/${mode}?next=${encodeURIComponent(targetPath)}`);
+  };
+
+  const renderCompactCourseCard = (opp: Opportunity) => {
+    const isPlanned = opp.status === "coming_soon";
+    const isClosed = opp.status === "closed";
+
+    return (
+      <Card
+        key={opp.id}
+        className={
+          isPlanned
+            ? "flex h-full flex-col justify-between border border-[#EF863E] bg-[#FDEEE3]/40 transition-shadow hover:shadow-md"
+            : "flex h-full flex-col justify-between border-t-4 border-t-[#14265B] transition-shadow hover:shadow-md"
+        }
+      >
+        <CardHeader className="space-y-2.5 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge status={isPlanned ? "planned" : opp.status} />
+              <Badge variant="orange">{opp.category}</Badge>
+            </div>
+            <span className="text-xs font-bold text-[#64748B]">
+              Ages {opp.ageMin}–{opp.ageMax}
+            </span>
+          </div>
+
+          <CardTitle className="flex items-start gap-2 text-lg leading-snug text-[#14265B]">
+            {isPlanned ? (
+              <Sparkles
+                className="mt-0.5 h-4 w-4 shrink-0 text-[#D9702A]"
+                aria-hidden="true"
+              />
+            ) : (
+              <BookOpen
+                className="mt-0.5 h-4 w-4 shrink-0 text-[#EF863E]"
+                aria-hidden="true"
+              />
+            )}
+            <span>{opp.title}</span>
+          </CardTitle>
+        </CardHeader>
+
+        <CardContent className="space-y-3 pb-3 text-sm text-[#1E293B]">
+          <p className="line-clamp-3 text-[#64748B]">{opp.summary}</p>
+          <div className="space-y-1 text-xs text-[#64748B]">
+            <p className="flex items-center gap-1.5">
+              <MapPin
+                className="h-3.5 w-3.5 shrink-0 text-[#EF863E]"
+                aria-hidden="true"
+              />
+              <span>
+                {opp.location} ·{" "}
+                <span className="capitalize">
+                  {opp.mode.replace(/_/g, " ")}
+                </span>
+              </span>
+            </p>
+            {!isPlanned && (
+              <p className="flex items-center gap-1.5">
+                <Clock
+                  className="h-3.5 w-3.5 shrink-0 text-[#EF863E]"
+                  aria-hidden="true"
+                />
+                <span>Deadline: {formatDate(opp.deadline)}</span>
+              </p>
+            )}
+          </div>
+        </CardContent>
+
+        <CardFooter className="flex flex-wrap gap-2 border-t border-[#E5E7EB] pt-3">
+          <SecondaryButton
+            type="button"
+            size="sm"
+            className="flex-1 whitespace-nowrap"
+            onClick={() => setDetailCourse(opp)}
+          >
+            View Details
+          </SecondaryButton>
+          {isPlanned ? (
+            <PrimaryButton
+              type="button"
+              size="sm"
+              className="flex-1 whitespace-nowrap"
+              onClick={() => setNotifyOpp(opp)}
+            >
+              Notify me
+            </PrimaryButton>
+          ) : isClosed ? (
+            <PrimaryButton
+              type="button"
+              size="sm"
+              className="flex-1 whitespace-nowrap"
+              disabled
+            >
+              Closed
+            </PrimaryButton>
+          ) : (
+            <PrimaryButton
+              type="button"
+              size="sm"
+              className="flex-1 whitespace-nowrap"
+              onClick={() => handleApplyClick(opp)}
+            >
+              <span>Apply to Start</span>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </PrimaryButton>
+          )}
+        </CardFooter>
+      </Card>
+    );
+  };
+
+  const detailActivity: ProgramActivity | undefined = detailCourse
+    ? progActivities.find((a) => a.id === detailCourse.activityId)
+    : undefined;
+  const detailCohorts: Cohort[] = detailCourse
+    ? cohorts.filter(
+        (c) => c.activityId === detailCourse.activityId && c.status !== "completed"
+      )
+    : [];
+  const detailIsPlanned = detailCourse?.status === "coming_soon";
+  const detailIsClosed = detailCourse?.status === "closed";
+  const detailIsSynthetic = detailCourse?.id.startsWith("activity-") ?? false;
 
   return (
     <main id="main-content">
@@ -53,48 +288,44 @@ export default function LeadershipAcademyPage() {
           <p className="text-sm font-bold text-[#EF863E]">
             Mission: {program?.mission}
           </p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <PrimaryButton asChild>
+              <a href="#courses">
+                <span>Browse &amp; Apply to Courses ({openCourses.length})</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </a>
+            </PrimaryButton>
+            {plannedCourses.length > 0 && (
+              <SecondaryButton tone="light" asChild>
+                <a href="#planned-courses">
+                  Upcoming 2027 Courses ({plannedCourses.length})
+                </a>
+              </SecondaryButton>
+            )}
+          </div>
         </div>
       </section>
 
       <div className="mx-auto max-w-[1280px] space-y-14 px-4 py-12 sm:px-6">
-        {/* Active Activities */}
-        <section className="space-y-6">
+        {/* Compact Course Cards */}
+        <section id="courses" className="space-y-6">
           <SectionHeading
-            eyebrow="Active Initiatives"
-            title="What We Run Today"
-            description="For young men and women aged 15–35 willing to learn, grow, and lead with integrity."
+            eyebrow="Courses & Cohorts"
+            title="Available Leadership Academy Courses"
+            description="Select View Details on any course posted by Songa administration to inspect full eligibility, curriculum, cohorts, and requirements, or click Apply to Start to begin your application."
           />
-          <div className="grid gap-6 md:grid-cols-2">
-            {activeActs.map((act) => (
-              <Card key={act.id} className="border-t-4 border-t-[#14265B]">
-                <CardHeader className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardTitle>{act.name}</CardTitle>
-                    <StatusBadge status="active" />
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3 text-sm text-[#1E293B]">
-                  <p>{act.description}</p>
-                  <div className="rounded-[8px] bg-[#F5F6FA] p-4 space-y-1.5 text-xs text-[#64748B]">
-                    <p>
-                      <strong className="text-[#14265B]">Who it is for:</strong>{" "}
-                      {act.type === "school_sessions"
-                        ? "Secondary school learners across Kigali."
-                        : "Young men and women aged 15–35."}
-                    </p>
-                    <p>
-                      <strong className="text-[#14265B]">What you gain:</strong>{" "}
-                      Practical skills, self-leadership clarity, mentorship, and peer networks.
-                    </p>
-                    <p>
-                      <strong className="text-[#14265B]">How to join:</strong>{" "}
-                      Apply through an open opportunity or request a school visit.
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          {openCourses.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-sm text-[#64748B]">
+                No courses are currently open for applications. Check upcoming
+                2027 courses below or register for updates.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {openCourses.map((opp) => renderCompactCourseCard(opp))}
+            </div>
+          )}
         </section>
 
         {/* For Schools Box */}
@@ -120,99 +351,344 @@ export default function LeadershipAcademyPage() {
           </div>
         </section>
 
-        {/* Planned for 2027 */}
-        <section className="space-y-6">
-          <SectionHeading
-            eyebrow="Planned for 2027"
-            title="Coming in 2027"
-            description="These courses are currently in planning for 2027 and are not yet open for applications. Register for updates below."
-          />
-          <div className="grid gap-6 md:grid-cols-2">
-            {plannedActs.map((act) => {
-              const matchingOpp =
-                opportunities.find((o) => o.activityId === act.id) ?? null;
-              return (
-                <Card
-                  key={act.id}
-                  className="border border-[#EF863E] bg-[#FDEEE3]/50"
-                >
-                  <CardHeader>
-                    <div className="flex items-center justify-between gap-2">
-                      <CardTitle className="flex items-center gap-2 text-lg">
-                        <Sparkles className="h-4 w-4 text-[#D9702A]" />
-                        <span>{act.name}</span>
-                      </CardTitle>
-                      <StatusBadge status="planned" />
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-4 text-sm text-[#1E293B]">
-                    <p>{act.description}</p>
-                    <PrimaryButton
-                      size="sm"
-                      onClick={() =>
-                        setNotifyOpp(
-                          matchingOpp ?? {
-                            id: act.id,
-                            slug: act.id,
-                            title: act.name,
-                            programId: act.programId,
-                            activityId: act.id,
-                            category: "Course",
-                            summary: act.description,
-                            description: act.description,
-                            eligibility: ["Ages 15–35"],
-                            benefits: [],
-                            requirements: [],
-                            ageMin: 15,
-                            ageMax: 35,
-                            location: "Kigali, Rwanda",
-                            mode: "in_person",
-                            opensAt: "",
-                            deadline: "",
-                            status: "coming_soon",
-                            isDemo: true,
-                          }
-                        )
-                      }
-                    >
-                      Notify me when it opens
-                    </PrimaryButton>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        </section>
+        {/* Planned for 2027 Courses */}
+        {plannedCourses.length > 0 && (
+          <section id="planned-courses" className="space-y-6">
+            <SectionHeading
+              eyebrow="Planned for 2027"
+              title="Upcoming 2027 Courses"
+              description="These courses are currently in planning for 2027. Click View Details for full information or register for launch updates."
+            />
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {plannedCourses.map((opp) => renderCompactCourseCard(opp))}
+            </div>
+          </section>
+        )}
 
-        {/* Related Opportunities */}
-        <section className="space-y-6">
-          <SectionHeading
-            eyebrow="Openings"
-            title="Related Opportunities"
-          />
-          <div className="grid gap-6 md:grid-cols-3">
-            {relatedOpps.slice(0, 3).map((opp) => (
-              <OpportunityCard
-                key={opp.id}
-                opportunity={opp}
-                program={program}
-                onNotifyClick={setNotifyOpp}
-              />
-            ))}
+        {/* Closed Courses if any */}
+        {closedCourses.length > 0 && (
+          <section className="space-y-6">
+            <SectionHeading
+              eyebrow="Archive"
+              title="Previously Offered Courses"
+            />
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {closedCourses.map((opp) => renderCompactCourseCard(opp))}
+            </div>
+          </section>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[16px] bg-[#F5F6FA] p-6">
+          <div>
+            <h2 className="font-serif text-lg font-bold text-[#14265B]">
+              Want to explore all Songa Scholars openings?
+            </h2>
+            <p className="text-sm text-[#64748B]">
+              Browse opportunities across both Songa Leadership Academy and
+              Songa Girls Initiative.
+            </p>
           </div>
-          <div className="pt-2">
-            <SecondaryButton asChild>
-              <Link href="/opportunities">Browse all opportunities</Link>
-            </SecondaryButton>
-          </div>
-        </section>
+          <SecondaryButton asChild>
+            <Link href="/opportunities">Browse All Opportunities</Link>
+          </SecondaryButton>
+        </div>
       </div>
+
+      {/* Full Course Details Modal */}
+      <Dialog
+        open={Boolean(detailCourse)}
+        onOpenChange={(open) => !open && setDetailCourse(null)}
+      >
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          {detailCourse && (
+            <div className="space-y-5">
+              <DialogHeader className="space-y-3 text-left">
+                <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge
+                      status={detailIsPlanned ? "planned" : detailCourse.status}
+                    />
+                    <Badge variant="orange">{detailCourse.category}</Badge>
+                    {detailActivity &&
+                      detailActivity.name !== detailCourse.title && (
+                        <Badge variant="info" className="gap-1">
+                          <Layers className="h-3 w-3" aria-hidden="true" />
+                          <span>{detailActivity.name}</span>
+                        </Badge>
+                      )}
+                  </div>
+                  <span className="text-xs font-bold text-[#64748B]">
+                    Ages {detailCourse.ageMin}–{detailCourse.ageMax}
+                  </span>
+                </div>
+                <DialogTitle className="flex items-start gap-2 font-serif text-2xl font-bold text-[#14265B]">
+                  {detailIsPlanned ? (
+                    <Sparkles
+                      className="mt-1 h-5 w-5 shrink-0 text-[#D9702A]"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <BookOpen
+                      className="mt-1 h-5 w-5 shrink-0 text-[#EF863E]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{detailCourse.title}</span>
+                </DialogTitle>
+                <DialogDescription className="text-sm font-medium text-[#1F3A7A]">
+                  {detailCourse.summary}
+                </DialogDescription>
+              </DialogHeader>
+
+              {detailCourse.description &&
+                detailCourse.description !== detailCourse.summary && (
+                  <p className="text-sm leading-relaxed text-[#334155]">
+                    {detailCourse.description}
+                  </p>
+                )}
+
+              {/* Key Course Metadata */}
+              <div className="grid gap-2.5 rounded-[12px] bg-[#F5F6FA] p-4 text-xs text-[#1E293B] sm:grid-cols-2">
+                <p className="flex items-center gap-2">
+                  <MapPin
+                    className="h-3.5 w-3.5 shrink-0 text-[#EF863E]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <strong>Location:</strong> {detailCourse.location} (
+                    <span className="capitalize">
+                      {detailCourse.mode.replace(/_/g, " ")}
+                    </span>
+                    )
+                  </span>
+                </p>
+                <p className="flex items-center gap-2">
+                  <Users
+                    className="h-3.5 w-3.5 shrink-0 text-[#EF863E]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <strong>Participants:</strong>{" "}
+                    {detailCourse.genderFocus === "female"
+                      ? "Girls & young women"
+                      : "Young men & women"}{" "}
+                    (Ages {detailCourse.ageMin}–{detailCourse.ageMax})
+                  </span>
+                </p>
+                {!detailIsPlanned && (
+                  <>
+                    <p className="flex items-center gap-2">
+                      <Calendar
+                        className="h-3.5 w-3.5 shrink-0 text-[#14265B]"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        <strong>Opens:</strong>{" "}
+                        {formatDate(detailCourse.opensAt)}
+                      </span>
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <Clock
+                        className="h-3.5 w-3.5 shrink-0 text-[#D9702A]"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        <strong>Deadline:</strong>{" "}
+                        {formatDate(detailCourse.deadline)}
+                      </span>
+                    </p>
+                  </>
+                )}
+                {detailCourse.startDate && (
+                  <p className="flex items-center gap-2 sm:col-span-2">
+                    <Calendar
+                      className="h-3.5 w-3.5 shrink-0 text-[#15803D]"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      <strong>Course Start Date:</strong>{" "}
+                      {formatDate(detailCourse.startDate)}
+                    </span>
+                  </p>
+                )}
+                {detailCohorts.length > 0 && (
+                  <p className="flex items-center gap-2 sm:col-span-2">
+                    <Layers
+                      className="h-3.5 w-3.5 shrink-0 text-[#14265B]"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      <strong>Cohorts:</strong>{" "}
+                      {detailCohorts
+                        .map(
+                          (c) =>
+                            `${c.name} (${formatDate(c.startDate)} – ${formatDate(c.endDate)})`
+                        )
+                        .join(" · ")}
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              {/* Eligibility, Benefits & Requirements */}
+              <div className="grid gap-4 border-t border-[#E5E7EB] pt-4 text-xs sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <p className="font-bold tracking-wide text-[#14265B] uppercase">
+                    Eligibility
+                  </p>
+                  {detailCourse.eligibility.length > 0 ? (
+                    <ul className="space-y-1 text-[#475569]">
+                      {detailCourse.eligibility.map((item) => (
+                        <li key={item} className="flex items-start gap-1.5">
+                          <CheckCircle2
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#15803D]"
+                            aria-hidden="true"
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[#64748B]">
+                      Young Africans aged {detailCourse.ageMin}–
+                      {detailCourse.ageMax}.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="font-bold tracking-wide text-[#14265B] uppercase">
+                    What You Gain
+                  </p>
+                  {detailCourse.benefits.length > 0 ? (
+                    <ul className="space-y-1 text-[#475569]">
+                      {detailCourse.benefits.map((item) => (
+                        <li key={item} className="flex items-start gap-1.5">
+                          <CheckCircle2
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#EF863E]"
+                            aria-hidden="true"
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[#64748B]">
+                      Practical leadership skills, mentorship, and peer community.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="font-bold tracking-wide text-[#14265B] uppercase">
+                    Requirements
+                  </p>
+                  {detailCourse.requirements.length > 0 ? (
+                    <ul className="space-y-1 text-[#475569]">
+                      {detailCourse.requirements.map((item) => (
+                        <li key={item} className="flex items-start gap-1.5">
+                          <CheckCircle2
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#14265B]"
+                            aria-hidden="true"
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[#64748B]">
+                      Completed online application.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E5E7EB] pt-4">
+                {!detailIsSynthetic && (
+                  <SecondaryButton size="sm" asChild>
+                    <Link href={`/opportunities/${detailCourse.slug}`}>
+                      Open Opportunity Page
+                    </Link>
+                  </SecondaryButton>
+                )}
+                {detailIsPlanned ? (
+                  <PrimaryButton
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      const target = detailCourse;
+                      setDetailCourse(null);
+                      setNotifyOpp(target);
+                    }}
+                  >
+                    Notify me when it opens
+                  </PrimaryButton>
+                ) : detailIsClosed ? (
+                  <PrimaryButton type="button" size="sm" disabled>
+                    Applications Closed
+                  </PrimaryButton>
+                ) : (
+                  <PrimaryButton
+                    type="button"
+                    size="sm"
+                    className="whitespace-nowrap"
+                    onClick={() => {
+                      const target = detailCourse;
+                      setDetailCourse(null);
+                      handleApplyClick(target);
+                    }}
+                  >
+                    <span>Apply to Start Course</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </PrimaryButton>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <NotifyMeDialog
         opportunity={notifyOpp}
         open={Boolean(notifyOpp)}
         onOpenChange={(open) => !open && setNotifyOpp(null)}
       />
+
+      <Dialog
+        open={Boolean(applyPromptOpp)}
+        onOpenChange={(open) => !open && setApplyPromptOpp(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Apply to {applyPromptOpp?.title}</DialogTitle>
+            <DialogDescription>
+              Course applications are submitted through an Applicant account. You
+              are currently signed in as {user?.firstName} (
+              {user?.role.replace(/_/g, " ")}).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2.5 pt-2">
+            <PrimaryButton
+              type="button"
+              onClick={() => handleSignOutAndAuth("register")}
+            >
+              Create New Account &amp; Apply
+            </PrimaryButton>
+            <SecondaryButton
+              type="button"
+              onClick={() => handleSignOutAndAuth("login")}
+            >
+              Sign In with Existing Applicant Account
+            </SecondaryButton>
+            <SecondaryButton
+              type="button"
+              onClick={handleSwitchToApplicantAndApply}
+            >
+              Use Demo Applicant Account &amp; Apply
+            </SecondaryButton>
+          </div>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

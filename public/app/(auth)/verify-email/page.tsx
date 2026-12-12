@@ -13,6 +13,8 @@ function VerifyEmailContent() {
   const searchParams = useSearchParams();
   const userId = searchParams.get("userId");
   const email = searchParams.get("email");
+  const rawNext = searchParams.get("next");
+  const nextPath = rawNext && rawNext.startsWith("/") ? rawNext : null;
   const [verifying, setVerifying] = React.useState(false);
 
   const handleSimulateVerify = async () => {
@@ -24,7 +26,11 @@ function VerifyEmailContent() {
     try {
       await authService.verifyEmail(userId);
       toast.success("Email verification simulated in this demo.");
-      router.push("/account-confirmed");
+      router.push(
+        nextPath
+          ? `/account-confirmed?next=${encodeURIComponent(nextPath)}`
+          : "/account-confirmed"
+      );
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not verify demo account."
@@ -71,7 +77,15 @@ function VerifyEmailContent() {
           Simulate verifying email
         </PrimaryButton>
         <SecondaryButton asChild>
-          <Link href="/login">Back to Login</Link>
+          <Link
+            href={
+              nextPath
+                ? `/login?next=${encodeURIComponent(nextPath)}`
+                : "/login"
+            }
+          >
+            Back to Login
+          </Link>
         </SecondaryButton>
       </div>
     </div>

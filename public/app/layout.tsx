@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Lato, Merriweather } from "next/font/google";
 import { Toaster } from "sonner";
+import { RouteHistoryTracker } from "@/components/auth/AuthBackButton";
 import { siteConfig } from "@/lib/config/site.config";
 import "./globals.css";
 
@@ -50,7 +51,12 @@ export const metadata: Metadata = {
     images: ["/opengraph-image"],
   },
   icons: {
-    icon: "/logo/Songa Scholars Foundation Logo.png",
+    icon: [
+      { url: "/icon.png", type: "image/png", sizes: "192x192" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/apple-icon.png",
   },
 };
 
@@ -68,6 +74,7 @@ export default function RootLayout({
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
+        <RouteHistoryTracker />
         {children}
         <Toaster
           position="top-right"

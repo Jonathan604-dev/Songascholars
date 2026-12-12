@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { adminService, operationsService } from "@/lib/services";
+import { adminService, cmsService, operationsService } from "@/lib/services";
 import { useDemoStore } from "@/lib/store/demo-store";
 
 describe("Phase 11 administrator portal & governance restrictions", () => {
@@ -108,6 +108,95 @@ describe("Phase 11 administrator portal & governance restrictions", () => {
 
     expect(
       useDemoStore.getState().db.programs.some((p) => p.id === created.id)
+    ).toBe(true);
+  });
+
+  it("posts full-detail opportunity visible on public /opportunities and /opportunities/[slug]", async () => {
+    const opp = await cmsService.saveOpportunity(
+      {
+        title: "Kigali Community Impact Fellowship",
+        programId: "prg_leadership_academy",
+        activityId: "act_bootcamp",
+        category: "Bootcamp",
+        status: "open",
+        mode: "hybrid",
+        location: "Kigali, Rwanda",
+        opensAt: new Date().toISOString(),
+        deadline: "2027-06-30T23:59:59Z",
+        startDate: "2027-07-15T09:00:00Z",
+        ageMin: 18,
+        ageMax: 30,
+        genderFocus: "all",
+        summary: "Six-week community impact incubator in Kigali.",
+        description:
+          "Detailed fellowship curriculum covering leadership, project design, and community impact.",
+        eligibility: ["Resident in Rwanda aged 18-30"],
+        benefits: ["Weekly mentoring", "Project clinic"],
+        requirements: ["Online form", "Motivation response"],
+      },
+      "usr_demo_admin"
+    );
+
+    const publicList = useDemoStore
+      .getState()
+      .db.opportunities.filter((o) => o.status !== "draft");
+    expect(publicList[0]?.slug).toBe(opp.slug);
+    expect(publicList[0]?.eligibility).toContain("Resident in Rwanda aged 18-30");
+    expect(publicList[0]?.benefits).toContain("Weekly mentoring");
+    expect(publicList[0]?.requirements).toContain("Online form");
+    expect(publicList[0]?.startDate).toBe("2027-07-15T09:00:00Z");
+  });
+
+  it("posts a Leadership Academy course visible with full details and apply eligibility", async () => {
+    const act = await operationsService.createActivity(
+      {
+        programId: "prg_leadership_academy",
+        name: "Ethical Leadership Foundations",
+        description: "Core leadership skills and ethical decision-making.",
+        status: "active",
+        type: "course",
+      },
+      "usr_demo_admin"
+    );
+
+    const opp = await cmsService.saveOpportunity(
+      {
+        title: "Ethical Leadership Foundations",
+        programId: "prg_leadership_academy",
+        activityId: act.id,
+        category: "Course",
+        status: "open",
+        mode: "hybrid",
+        location: "Kigali, Rwanda",
+        opensAt: "2027-01-10T00:00:00Z",
+        deadline: "2027-03-30T23:59:59Z",
+        startDate: "2027-04-15T09:00:00Z",
+        ageMin: 15,
+        ageMax: 35,
+        genderFocus: "all",
+        summary: "Core leadership skills and ethical decision-making.",
+        description:
+          "Six-module Leadership Academy course covering character, ownership, teamwork, and civic impact.",
+        eligibility: ["Ages 15-35", "Committed to weekly attendance"],
+        benefits: ["Course certificate", "Peer leadership labs"],
+        requirements: ["Online application", "Motivation paragraph"],
+      },
+      "usr_demo_admin"
+    );
+
+    const db = useDemoStore.getState().db;
+    const academyCourses = db.opportunities.filter(
+      (o) => o.programId === "prg_leadership_academy" && o.status !== "draft"
+    );
+    expect(academyCourses.some((c) => c.id === opp.id)).toBe(true);
+    expect(academyCourses[0]?.description).toContain("Six-module");
+    expect(academyCourses[0]?.eligibility).toContain("Ages 15-35");
+    expect(academyCourses[0]?.benefits).toContain("Course certificate");
+    expect(academyCourses[0]?.requirements).toContain("Online application");
+    expect(
+      db.activities.some(
+        (a) => a.id === act.id && a.programId === "prg_leadership_academy"
+      )
     ).toBe(true);
   });
 });

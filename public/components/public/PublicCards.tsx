@@ -101,21 +101,20 @@ export function OpportunityCard({
       </CardContent>
 
       <CardFooter className="gap-2 pt-2">
-        {is2027 ? (
+        <SecondaryButton size="sm" asChild className="flex-1">
+          <Link href={`/opportunities/${opportunity.slug}`}>
+            View details
+          </Link>
+        </SecondaryButton>
+        {is2027 && (
           <PrimaryButton
             type="button"
             size="sm"
             onClick={() => onNotifyClick?.(opportunity)}
-            className="w-full"
+            className="flex-1"
           >
             Notify me (2027)
           </PrimaryButton>
-        ) : (
-          <SecondaryButton size="sm" asChild className="w-full">
-            <Link href={`/opportunities/${opportunity.slug}`}>
-              View details
-            </Link>
-          </SecondaryButton>
         )}
       </CardFooter>
     </Card>

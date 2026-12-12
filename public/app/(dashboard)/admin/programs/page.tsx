@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Users } from "lucide-react";
+import { BookOpen, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
@@ -27,9 +27,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { operationsService } from "@/lib/services";
+import { cmsService, operationsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import type { Program } from "@/types";
+import type { Opportunity, Program } from "@/types";
 
 export default function AdminProgramsPage() {
   const state = useDemoStore();
@@ -55,6 +55,140 @@ export default function AdminProgramsPage() {
 
   const [participantsModalProg, setParticipantsModalProg] =
     React.useState<Program | null>(null);
+
+  const [courseOpen, setCourseOpen] = React.useState(false);
+  const [courseProgramId, setCourseProgramId] = React.useState(
+    programs[0]?.id ?? "prg_leadership_academy"
+  );
+  const [courseTitle, setCourseTitle] = React.useState("");
+  const [courseCategory, setCourseCategory] =
+    React.useState<Opportunity["category"]>("Course");
+  const [courseStatus, setCourseStatus] =
+    React.useState<Opportunity["status"]>("open");
+  const [courseMode, setCourseMode] =
+    React.useState<Opportunity["mode"]>("in_person");
+  const [courseLocation, setCourseLocation] = React.useState("Kigali, Rwanda");
+  const [courseDeadline, setCourseDeadline] = React.useState(() =>
+    new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10)
+  );
+  const [courseStartDate, setCourseStartDate] = React.useState("");
+  const [courseAgeMin, setCourseAgeMin] = React.useState("15");
+  const [courseAgeMax, setCourseAgeMax] = React.useState("35");
+  const [courseSummary, setCourseSummary] = React.useState("");
+  const [courseDescription, setCourseDescription] = React.useState("");
+  const [courseEligibility, setCourseEligibility] = React.useState(
+    "Young Africans aged 15–35 committed to active preparation."
+  );
+  const [courseBenefits, setCourseBenefits] = React.useState(
+    "Structured mentorship\nPractical skills workshops\nPeer community and networking"
+  );
+  const [courseRequirements, setCourseRequirements] = React.useState(
+    "Completed online application\nMotivation statement\nValid ID or student card"
+  );
+  const [savingCourse, setSavingCourse] = React.useState(false);
+
+  const openNewCourse = (targetProgramId?: string) => {
+    setCourseProgramId(targetProgramId ?? programs[0]?.id ?? "prg_leadership_academy");
+    setCourseTitle("");
+    setCourseCategory("Course");
+    setCourseStatus("open");
+    setCourseMode("in_person");
+    setCourseLocation("Kigali, Rwanda");
+    setCourseDeadline(new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10));
+    setCourseStartDate("");
+    setCourseAgeMin("15");
+    setCourseAgeMax("35");
+    setCourseSummary("");
+    setCourseDescription("");
+    setCourseEligibility("Young Africans aged 15–35 committed to active preparation.");
+    setCourseBenefits(
+      "Structured mentorship\nPractical skills workshops\nPeer community and networking"
+    );
+    setCourseRequirements(
+      "Completed online application\nMotivation statement\nValid ID or student card"
+    );
+    setCourseOpen(true);
+  };
+
+  const handleSaveCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actor || !courseProgramId || !courseTitle.trim() || !courseSummary.trim()) {
+      toast.error("Program, course title, and summary are required.");
+      return;
+    }
+    const splitLines = (text: string, fallback: string[]) => {
+      const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      return lines.length > 0 ? lines : fallback;
+    };
+
+    setSavingCourse(true);
+    try {
+      const activityType =
+        courseCategory === "Bootcamp"
+          ? "bootcamp"
+          : courseCategory === "Training"
+            ? "training"
+            : courseCategory === "School Session"
+              ? "school_sessions"
+              : "course";
+
+      const createdAct = await operationsService.createActivity(
+        {
+          programId: courseProgramId,
+          name: courseTitle.trim(),
+          description: courseSummary.trim(),
+          status: courseStatus === "coming_soon" ? "planned" : "active",
+          plannedYear: courseStatus === "coming_soon" ? 2027 : undefined,
+          type: activityType,
+        },
+        actor.id
+      );
+
+      await cmsService.saveOpportunity(
+        {
+          title: courseTitle.trim(),
+          programId: courseProgramId,
+          activityId: createdAct.id,
+          category: courseCategory,
+          status: courseStatus,
+          mode: courseMode,
+          location: courseLocation.trim() || "Kigali, Rwanda",
+          opensAt: new Date().toISOString(),
+          deadline: `${courseDeadline}T23:59:59Z`,
+          startDate: courseStartDate ? `${courseStartDate}T09:00:00Z` : undefined,
+          ageMin: Math.max(15, Number(courseAgeMin) || 15),
+          ageMax: Math.min(35, Math.max(15, Number(courseAgeMax) || 35)),
+          genderFocus:
+            courseProgramId === "prg_girls_initiative" ? "female" : "all",
+          summary: courseSummary.trim(),
+          description: courseDescription.trim() || courseSummary.trim(),
+          eligibility: splitLines(courseEligibility, [
+            "Young Africans aged 15–35 committed to active preparation.",
+          ]),
+          benefits: splitLines(courseBenefits, [
+            "Structured mentorship",
+            "Practical skills workshops",
+          ]),
+          requirements: splitLines(courseRequirements, [
+            "Completed online application",
+            "Motivation statement",
+          ]),
+        },
+        actor.id
+      );
+
+      const prog = programs.find((p) => p.id === courseProgramId);
+      toast.success(
+        `Course posted under ${prog?.shortName ?? "Program"} and published to /programs/${prog?.slug ?? "leadership-academy"}.`
+      );
+      setCourseOpen(false);
+    } finally {
+      setSavingCourse(false);
+    }
+  };
 
   const openNew = () => {
     setEditing(null);
@@ -125,13 +259,23 @@ export default function AdminProgramsPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[#64748B]">
-              Create and manage Songa Scholars Foundation programs, descriptions,
-              status, and enrolled participant rosters.
+              Create and manage Songa Scholars Foundation programs, courses,
+              descriptions, status, and enrolled participant rosters.
             </p>
-            <PrimaryButton type="button" onClick={openNew}>
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Create Program
-            </PrimaryButton>
+            <div className="flex flex-wrap gap-2">
+              <SecondaryButton
+                type="button"
+                tone="dark"
+                onClick={() => openNewCourse()}
+              >
+                <BookOpen className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Post Course
+              </SecondaryButton>
+              <PrimaryButton type="button" onClick={openNew}>
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Create Program
+              </PrimaryButton>
+            </div>
           </div>
 
           <div className="grid gap-6 md:grid-cols-2">
@@ -175,7 +319,16 @@ export default function AdminProgramsPage() {
                       <span className="text-xs font-semibold text-[#64748B]">
                         {enrolledCount} enrolled participant(s)
                       </span>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openNewCourse(prog.id)}
+                        >
+                          <BookOpen className="mr-1.5 h-3.5 w-3.5" />
+                          Post Course
+                        </Button>
                         <Button
                           type="button"
                           variant="outline"
@@ -325,6 +478,230 @@ export default function AdminProgramsPage() {
                   ))}
                 </ul>
               )}
+            </DialogContent>
+          </Dialog>
+
+          <Dialog open={courseOpen} onOpenChange={setCourseOpen}>
+            <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Post Course to Program</DialogTitle>
+                <DialogDescription>
+                  Publish a course with full curriculum, eligibility, schedule,
+                  and benefits. It immediately appears on the program page and
+                  public opportunities directory with Apply access.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleSaveCourse} className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FormField id="adm-crs-prog" label="Program" required>
+                    <Select
+                      value={courseProgramId}
+                      onValueChange={setCourseProgramId}
+                    >
+                      <SelectTrigger id="adm-crs-prog">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {programs.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                  <FormField id="adm-crs-title" label="Course Title" required>
+                    <Input
+                      id="adm-crs-title"
+                      value={courseTitle}
+                      onChange={(e) => setCourseTitle(e.target.value)}
+                      placeholder="e.g. Ethical Leadership Foundations"
+                      required
+                    />
+                  </FormField>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FormField id="adm-crs-cat" label="Category">
+                    <Select
+                      value={courseCategory}
+                      onValueChange={(v) =>
+                        setCourseCategory(v as Opportunity["category"])
+                      }
+                    >
+                      <SelectTrigger id="adm-crs-cat">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[
+                          "Course",
+                          "Bootcamp",
+                          "Training",
+                          "Mentorship",
+                          "School Session",
+                        ].map((c) => (
+                          <SelectItem key={c} value={c}>
+                            {c}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                  <FormField id="adm-crs-stat" label="Status">
+                    <Select
+                      value={courseStatus}
+                      onValueChange={(v) =>
+                        setCourseStatus(v as Opportunity["status"])
+                      }
+                    >
+                      <SelectTrigger id="adm-crs-stat">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="open">Open (Accepting Applications)</SelectItem>
+                        <SelectItem value="closing_soon">Closing Soon</SelectItem>
+                        <SelectItem value="coming_soon">Planned for 2027</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                  <FormField id="adm-crs-mode" label="Delivery Mode">
+                    <Select
+                      value={courseMode}
+                      onValueChange={(v) =>
+                        setCourseMode(v as Opportunity["mode"])
+                      }
+                    >
+                      <SelectTrigger id="adm-crs-mode">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="in_person">In person</SelectItem>
+                        <SelectItem value="online">Online</SelectItem>
+                        <SelectItem value="hybrid">Hybrid</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FormField id="adm-crs-loc" label="Location">
+                    <Input
+                      id="adm-crs-loc"
+                      value={courseLocation}
+                      onChange={(e) => setCourseLocation(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField id="adm-crs-dl" label="Application Deadline">
+                    <Input
+                      id="adm-crs-dl"
+                      type="date"
+                      value={courseDeadline}
+                      onChange={(e) => setCourseDeadline(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField id="adm-crs-sd" label="Course Start Date">
+                    <Input
+                      id="adm-crs-sd"
+                      type="date"
+                      value={courseStartDate}
+                      onChange={(e) => setCourseStartDate(e.target.value)}
+                    />
+                  </FormField>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FormField id="adm-crs-amin" label="Min Age">
+                    <Input
+                      id="adm-crs-amin"
+                      type="number"
+                      min={15}
+                      max={35}
+                      value={courseAgeMin}
+                      onChange={(e) => setCourseAgeMin(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField id="adm-crs-amax" label="Max Age">
+                    <Input
+                      id="adm-crs-amax"
+                      type="number"
+                      min={15}
+                      max={35}
+                      value={courseAgeMax}
+                      onChange={(e) => setCourseAgeMax(e.target.value)}
+                    />
+                  </FormField>
+                </div>
+
+                <FormField id="adm-crs-sum" label="Course Summary" required>
+                  <Input
+                    id="adm-crs-sum"
+                    value={courseSummary}
+                    onChange={(e) => setCourseSummary(e.target.value)}
+                    placeholder="Short overview shown on course cards"
+                    required
+                  />
+                </FormField>
+
+                <FormField
+                  id="adm-crs-desc"
+                  label="Full Course Description & Modules"
+                  required
+                >
+                  <Textarea
+                    id="adm-crs-desc"
+                    rows={3}
+                    value={courseDescription}
+                    onChange={(e) => setCourseDescription(e.target.value)}
+                    placeholder="Detailed syllabus, topics covered, and learning format"
+                    required
+                  />
+                </FormField>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FormField
+                    id="adm-crs-elig"
+                    label="Eligibility (one per line)"
+                  >
+                    <Textarea
+                      id="adm-crs-elig"
+                      rows={3}
+                      value={courseEligibility}
+                      onChange={(e) => setCourseEligibility(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField id="adm-crs-ben" label="Benefits (one per line)">
+                    <Textarea
+                      id="adm-crs-ben"
+                      rows={3}
+                      value={courseBenefits}
+                      onChange={(e) => setCourseBenefits(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField
+                    id="adm-crs-req"
+                    label="Requirements (one per line)"
+                  >
+                    <Textarea
+                      id="adm-crs-req"
+                      rows={3}
+                      value={courseRequirements}
+                      onChange={(e) => setCourseRequirements(e.target.value)}
+                    />
+                  </FormField>
+                </div>
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <SecondaryButton
+                    type="button"
+                    onClick={() => setCourseOpen(false)}
+                  >
+                    Cancel
+                  </SecondaryButton>
+                  <PrimaryButton type="submit" disabled={savingCourse}>
+                    {savingCourse ? "Publishing..." : "Publish Course"}
+                  </PrimaryButton>
+                </div>
+              </form>
             </DialogContent>
           </Dialog>
         </div>

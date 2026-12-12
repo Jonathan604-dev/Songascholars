@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, beforeEach } from "vitest";
 import { ROLES_CONFIG } from "@/lib/config/roles.config";
@@ -65,12 +65,24 @@ describe("Phase 15 QA audit — route links, security hygiene & end-to-end flows
 
     // All 9 authenticated dashboard navigation items
     for (const role of Object.keys(ROLES_CONFIG) as RoleKey[]) {
+      const seenHrefs = new Set<string>();
+      const seenLabels = new Set<string>();
       for (const nav of ROLES_CONFIG[role].navItems) {
+        expect(seenHrefs.has(nav.href)).toBe(false);
+        expect(seenLabels.has(nav.label)).toBe(false);
+        seenHrefs.add(nav.href);
+        seenLabels.add(nav.label);
         if (!resolveAppRoutePageExists(nav.href)) {
           missingRoutes.push(`${role}:${nav.href}`);
         }
       }
     }
+
+    // Public header nav links must also have unique labels and hrefs
+    const headerHrefs = siteConfig.headerNav.map((i) => i.href);
+    const headerLabels = siteConfig.headerNav.map((i) => i.label);
+    expect(new Set(headerHrefs).size).toBe(headerHrefs.length);
+    expect(new Set(headerLabels).size).toBe(headerLabels.length);
 
     expect(missingRoutes).toEqual([]);
   });
@@ -251,4 +263,37 @@ describe("Phase 15 QA audit — route links, security hygiene & end-to-end flows
     useDemoStore.getState().setSession(null);
     expect(useDemoStore.getState().session).toBeNull();
   }, 15000);
+
+  it("contains zero emojis and zero gradient colors across UI, styles, and SVG assets", () => {
+    const targetRoots = ["app", "components", "features", "lib", path.join("public", "images")];
+    const allowedExts = new Set([".ts", ".tsx", ".css", ".svg"]);
+    const files: string[] = [];
+
+    const collect = (dir: string) => {
+      if (!existsSync(dir)) return;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          collect(full);
+        } else if (allowedExts.has(path.extname(entry.name).toLowerCase())) {
+          files.push(full);
+        }
+      }
+    };
+
+    for (const root of targetRoots) {
+      collect(path.join(process.cwd(), root));
+    }
+
+    expect(files.length).toBeGreaterThan(0);
+
+    const emojiRegex = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF]/;
+    const gradientRegex = /\bbg-gradient-|\bbg-linear-|\bbg-radial-|linear-gradient\(|radial-gradient\(|<linearGradient\b|<radialGradient\b/i;
+
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      expect(emojiRegex.test(content), `Emoji found in ${file}`).toBe(false);
+      expect(gradientRegex.test(content), `Gradient found in ${file}`).toBe(false);
+    }
+  });
 });

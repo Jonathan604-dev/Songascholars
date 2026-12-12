@@ -35,7 +35,7 @@ export default function OpportunitiesPage() {
   const [selectedCategories, setSelectedCategories] = React.useState<string[]>([]);
   const [selectedStatuses, setSelectedStatuses] = React.useState<string[]>([]);
   const [selectedModes, setSelectedModes] = React.useState<string[]>([]);
-  const [sortBy, setSortBy] = React.useState<"deadline" | "newest">("deadline");
+  const [sortBy, setSortBy] = React.useState<"deadline" | "newest">("newest");
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(9);
   const [notifyOpp, setNotifyOpp] = React.useState<Opportunity | null>(null);
@@ -265,17 +265,16 @@ export default function OpportunitiesPage() {
                         : `Deadline: ${formatDate(opp.deadline)}`}
                     </p>
                   </div>
-                  <div className="shrink-0">
-                    {is2027 ? (
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <SecondaryButton size="sm" asChild>
+                      <Link href={`/opportunities/${opp.slug}`}>
+                        View details
+                      </Link>
+                    </SecondaryButton>
+                    {is2027 && (
                       <PrimaryButton size="sm" onClick={() => setNotifyOpp(opp)}>
                         Notify me
                       </PrimaryButton>
-                    ) : (
-                      <SecondaryButton size="sm" asChild>
-                        <Link href={`/opportunities/${opp.slug}`}>
-                          View details
-                        </Link>
-                      </SecondaryButton>
                     )}
                   </div>
                 </div>

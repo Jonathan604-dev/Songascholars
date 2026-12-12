@@ -4,8 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
+  ArrowLeft,
   Calendar,
   CheckCircle2,
+  Layers,
   MapPin,
   Share2,
   Users,
@@ -14,10 +16,11 @@ import { toast } from "sonner";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { EmptyState } from "@/components/shared/States";
+import { EmptyState, LoadingState } from "@/components/shared/States";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotifyMeDialog } from "@/components/public/PublicCards";
+import { brandConfig } from "@/lib/config/brand.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 
@@ -25,14 +28,49 @@ export default function OpportunityDetailPage() {
   const params = useParams<{ slug: string }>();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const { opportunities, programs } = state.db;
+  const { opportunities, programs, activities } = state.db;
 
-  const opportunity = opportunities.find((o) => o.slug === params.slug);
   const [notifyOpen, setNotifyOpen] = React.useState(false);
+
+  const hydrated = React.useSyncExternalStore(
+    (onStoreChange) => {
+      const unsub = useDemoStore.persist?.onFinishHydration?.(onStoreChange);
+      return typeof unsub === "function" ? unsub : () => {};
+    },
+    () => useDemoStore.persist?.hasHydrated?.() ?? true,
+    () => false
+  );
+
+  const decodedSlug = React.useMemo(() => {
+    const raw = params?.slug ?? "";
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }, [params?.slug]);
+
+  const opportunity = opportunities.find(
+    (o) => o.slug === decodedSlug || o.id === decodedSlug
+  );
+
+  if (!opportunity && !hydrated) {
+    return (
+      <main
+        id="main-content"
+        className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6"
+      >
+        <LoadingState variant="detail" />
+      </main>
+    );
+  }
 
   if (!opportunity) {
     return (
-      <main id="main-content" className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
+      <main
+        id="main-content"
+        className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6"
+      >
         <EmptyState
           title="Opportunity not found"
           description="This opportunity may have been removed or the link is incorrect."
@@ -47,6 +85,7 @@ export default function OpportunityDetailPage() {
   }
 
   const program = programs.find((p) => p.id === opportunity.programId);
+  const activity = activities.find((a) => a.id === opportunity.activityId);
   const is2027 = opportunity.status === "coming_soon";
   const isClosed = opportunity.status === "closed";
 
@@ -67,13 +106,21 @@ export default function OpportunityDetailPage() {
   return (
     <main id="main-content" className="py-12">
       <div className="mx-auto max-w-[1280px] space-y-8 px-4 sm:px-6">
-        <Breadcrumbs
-          items={[
-            { label: "Home", href: "/" },
-            { label: "Opportunities", href: "/opportunities" },
-            { label: opportunity.title },
-          ]}
-        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Breadcrumbs
+            items={[
+              { label: "Home", href: "/" },
+              { label: "Opportunities", href: "/opportunities" },
+              { label: opportunity.title },
+            ]}
+          />
+          <SecondaryButton size="sm" asChild>
+            <Link href="/opportunities">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>All Opportunities</span>
+            </Link>
+          </SecondaryButton>
+        </div>
 
         <div className="grid gap-8 lg:grid-cols-3">
           {/* Main content */}
@@ -83,13 +130,24 @@ export default function OpportunityDetailPage() {
                 {opportunity.isDemo && <Badge variant="outline">Sample</Badge>}
                 <StatusBadge status={opportunity.status} />
                 <Badge variant="orange">{opportunity.category}</Badge>
+                {activity && (
+                  <Badge variant="info" className="gap-1">
+                    <Layers className="h-3 w-3" aria-hidden="true" />
+                    <span>{activity.name}</span>
+                  </Badge>
+                )}
               </div>
               <h1 className="font-serif text-3xl font-bold text-[#14265B] sm:text-4xl">
                 {opportunity.title}
               </h1>
               {program && (
                 <p className="text-sm font-bold text-[#D9702A]">
-                  {program.name}
+                  <Link
+                    href={`/programs/${program.slug}`}
+                    className="hover:underline"
+                  >
+                    {program.name}
+                  </Link>
                 </p>
               )}
               <p className="text-base text-[#1E293B]">{opportunity.summary}</p>
@@ -100,7 +158,9 @@ export default function OpportunityDetailPage() {
                 <CardTitle>About this Opportunity</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4 text-sm text-[#1E293B]">
-                <p>{opportunity.description}</p>
+                <p className="whitespace-pre-line leading-relaxed">
+                  {opportunity.description}
+                </p>
               </CardContent>
             </Card>
 
@@ -110,14 +170,21 @@ export default function OpportunityDetailPage() {
                   <CardTitle className="text-lg">Eligibility</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <ul className="space-y-2 text-sm text-[#1E293B]">
-                    {opportunity.eligibility.map((item) => (
-                      <li key={item} className="flex items-start gap-2">
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  {opportunity.eligibility.length > 0 ? (
+                    <ul className="space-y-2 text-sm text-[#1E293B]">
+                      {opportunity.eligibility.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-[#64748B]">
+                      Open to young Africans aged {opportunity.ageMin}–
+                      {opportunity.ageMax}.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
 
@@ -126,28 +193,42 @@ export default function OpportunityDetailPage() {
                   <CardTitle className="text-lg">Benefits</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <ul className="space-y-2 text-sm text-[#1E293B]">
-                    {opportunity.benefits.map((item) => (
-                      <li key={item} className="flex items-start gap-2">
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#EF863E]" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  {opportunity.benefits.length > 0 ? (
+                    <ul className="space-y-2 text-sm text-[#1E293B]">
+                      {opportunity.benefits.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#EF863E]" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-[#64748B]">
+                      Mentorship, practical skills training, and peer support.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             </div>
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Application Requirements</CardTitle>
+                <CardTitle className="text-lg">
+                  Application Requirements
+                </CardTitle>
               </CardHeader>
               <CardContent>
-                <ul className="list-disc space-y-1.5 pl-5 text-sm text-[#1E293B]">
-                  {opportunity.requirements.map((req) => (
-                    <li key={req}>{req}</li>
-                  ))}
-                </ul>
+                {opportunity.requirements.length > 0 ? (
+                  <ul className="list-disc space-y-1.5 pl-5 text-sm text-[#1E293B]">
+                    {opportunity.requirements.map((req) => (
+                      <li key={req}>{req}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-[#64748B]">
+                    Completed online application form.
+                  </p>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -160,33 +241,48 @@ export default function OpportunityDetailPage() {
               </CardHeader>
               <CardContent className="space-y-4 text-sm text-[#1E293B]">
                 <p className="flex items-center gap-2.5">
-                  <MapPin className="h-4 w-4 text-[#14265B]" />
+                  <MapPin className="h-4 w-4 shrink-0 text-[#14265B]" />
                   <span>
-                    {opportunity.location} ({opportunity.mode.replace(/_/g, " ")})
+                    {opportunity.location} (
+                    <span className="capitalize">
+                      {opportunity.mode.replace(/_/g, " ")}
+                    </span>
+                    )
                   </span>
                 </p>
                 <p className="flex items-center gap-2.5">
-                  <Users className="h-4 w-4 text-[#14265B]" />
+                  <Users className="h-4 w-4 shrink-0 text-[#14265B]" />
                   <span>
                     Ages {opportunity.ageMin}–{opportunity.ageMax}
                     {opportunity.genderFocus === "female"
                       ? " · Girls & young women"
-                      : ""}
+                      : " · Young men & women"}
                   </span>
                 </p>
                 {!is2027 ? (
                   <>
                     <p className="flex items-center gap-2.5">
-                      <Calendar className="h-4 w-4 text-[#14265B]" />
-                      <span>Opens: {formatDate(opportunity.opensAt)}</span>
+                      <Calendar className="h-4 w-4 shrink-0 text-[#14265B]" />
+                      <span>
+                        <strong>Opens:</strong> {formatDate(opportunity.opensAt)}
+                      </span>
                     </p>
                     <p className="flex items-center gap-2.5">
-                      <Calendar className="h-4 w-4 text-[#D9702A]" />
+                      <Calendar className="h-4 w-4 shrink-0 text-[#D9702A]" />
                       <span>
                         <strong>Deadline:</strong>{" "}
                         {formatDate(opportunity.deadline)}
                       </span>
                     </p>
+                    {opportunity.startDate && (
+                      <p className="flex items-center gap-2.5">
+                        <Calendar className="h-4 w-4 shrink-0 text-[#15803D]" />
+                        <span>
+                          <strong>Starts:</strong>{" "}
+                          {formatDate(opportunity.startDate)}
+                        </span>
+                      </p>
+                    )}
                   </>
                 ) : (
                   <p className="rounded-[8px] bg-[#FDEEE3] p-3 text-xs font-bold text-[#14265B]">
@@ -221,6 +317,16 @@ export default function OpportunityDetailPage() {
                     <span>Share link</span>
                   </SecondaryButton>
                 </div>
+
+                <p className="border-t border-[#E5E7EB] pt-3 text-xs text-[#64748B]">
+                  Questions? Contact{" "}
+                  <a
+                    href={`mailto:${brandConfig.email}`}
+                    className="font-semibold text-[#14265B] underline"
+                  >
+                    {brandConfig.email}
+                  </a>
+                </p>
               </CardContent>
             </Card>
           </div>

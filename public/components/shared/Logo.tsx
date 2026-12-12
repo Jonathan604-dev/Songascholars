@@ -62,38 +62,18 @@ export function Logo({
       </span>
     </span>
   ) : (
-    <span className={cn("inline-flex items-center gap-2.5", className)}>
+    <span className={cn("inline-flex items-center", className)}>
       <span className={cn("inline-flex shrink-0 items-center", imgBoxClass)}>
         <Image
           src={brandConfig.logos.officialPng}
           alt={brandConfig.organizationName}
-          width={variant === "mark" ? 40 : 148}
+          width={variant === "mark" ? 40 : 128}
           height={44}
           className={cn(
             variant === "mark" ? "h-9 w-9 object-contain" : "h-10 w-auto object-contain"
           )}
         />
       </span>
-      {variant === "full" && (
-        <span className="hidden sm:flex flex-col leading-tight">
-          <span
-            className={cn(
-              "font-serif text-sm font-bold tracking-tight",
-              isLight ? "text-white" : "text-[#14265B]"
-            )}
-          >
-            Songa Scholars
-          </span>
-          <span
-            className={cn(
-              "text-[10px] font-bold tracking-[0.18em] uppercase",
-              isLight ? "text-[#EF863E]" : "text-[#D9702A]"
-            )}
-          >
-            Foundation
-          </span>
-        </span>
-      )}
     </span>
   );
 

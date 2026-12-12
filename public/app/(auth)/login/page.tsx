@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
+import { AuthBackButton } from "@/components/auth/AuthBackButton";
+import { PrimaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { PasswordInput } from "@/components/auth/PasswordStrengthInput";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -97,6 +98,22 @@ function LoginPageContent() {
           Access your applicant, participant, mentor, or staff dashboard.
         </p>
       </div>
+
+      {nextPath && nextPath.startsWith("/") && (
+        <div className="rounded-[12px] border border-[#EF863E] bg-[#FDEEE3] p-3.5 text-xs text-[#14265B]">
+          <p className="font-bold">Account required to start your course</p>
+          <p className="mt-1 text-[#1E293B]">
+            Please sign in or{" "}
+            <Link
+              href={`/register?next=${encodeURIComponent(nextPath)}`}
+              className="font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
+            >
+              create an applicant account
+            </Link>{" "}
+            so you can apply and take the course inside your account.
+          </p>
+        </div>
+      )}
 
       {remainingLockSeconds > 0 && (
         <div
@@ -199,7 +216,11 @@ function LoginPageContent() {
       <p className="text-center text-sm text-[#64748B]">
         New to Songa?{" "}
         <Link
-          href="/register"
+          href={
+            nextPath && nextPath.startsWith("/")
+              ? `/register?next=${encodeURIComponent(nextPath)}`
+              : "/register"
+          }
           className="font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
         >
           Create an applicant account
@@ -207,12 +228,7 @@ function LoginPageContent() {
       </p>
 
       <div className="pt-2">
-        <SecondaryButton asChild className="w-full">
-          <Link href="/">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Homepage</span>
-          </Link>
-        </SecondaryButton>
+        <AuthBackButton variant="full-button" />
       </div>
     </div>
   );

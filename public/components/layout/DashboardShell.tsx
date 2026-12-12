@@ -397,22 +397,18 @@ export function DashboardHeader({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuLabel>
-                {roleDef.label} (Fictional demo)
+              <DropdownMenuLabel className="text-xs font-medium text-[#64748B]">
+                {user?.email ?? "Fictional demo account"}
               </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href={`${roleDef.baseRoute}/profile`}>My Profile</Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href={`${roleDef.baseRoute}/settings`}>Settings</Link>
-              </DropdownMenuItem>
               {siteConfig.demoMode && (
-                <DropdownMenuItem
-                  onSelect={() => state.setRoleSwitcherOpen(true)}
-                >
-                  Switch role – demo only
-                </DropdownMenuItem>
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => state.setRoleSwitcherOpen(true)}
+                  >
+                    Switch role – demo only
+                  </DropdownMenuItem>
+                </>
               )}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={onLogout} className="text-[#B91C1C]">

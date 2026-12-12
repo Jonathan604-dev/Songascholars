@@ -95,7 +95,7 @@ export default function HomePage() {
         )}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#14265B]/95 via-[#14265B]/85 to-[#14265B]/70"
+          className="absolute inset-0 bg-[#14265B]/85"
         />
         <div className="relative mx-auto max-w-[1280px] px-4 py-20 sm:px-6 lg:py-28">
           <div className="max-w-2xl space-y-6">

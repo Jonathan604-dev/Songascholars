@@ -1,4 +1,3 @@
-import * as React from "react";
 import { cn } from "@/lib/utils/cn";
 
 export function LinkedInLogo({ className }: { className?: string }) {
@@ -18,22 +17,13 @@ export function LinkedInLogo({ className }: { className?: string }) {
 }
 
 export function InstagramLogo({ className }: { className?: string }) {
-  const gradId = React.useId();
   return (
     <svg
       viewBox="0 0 24 24"
       aria-hidden="true"
       className={cn("h-4 w-4 shrink-0", className)}
     >
-      <defs>
-        <linearGradient id={gradId} x1="0%" y1="100%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#F58529" />
-          <stop offset="35%" stopColor="#DD2A7B" />
-          <stop offset="70%" stopColor="#8134AF" />
-          <stop offset="100%" stopColor="#515BD4" />
-        </linearGradient>
-      </defs>
-      <rect width="24" height="24" rx="6" fill={`url(#${gradId})`} />
+      <rect width="24" height="24" rx="6" fill="#E1306C" />
       <rect
         x="5.5"
         y="5.5"
