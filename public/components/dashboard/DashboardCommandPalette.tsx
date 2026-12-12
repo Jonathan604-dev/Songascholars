@@ -151,8 +151,8 @@ export function DashboardCommandPalette({
   }, [open, onOpenChange]);
 
   const items = React.useMemo(
-    () => getPermittedCommandResults(role, user, state.db),
-    [role, user, state.db]
+    () => (open ? getPermittedCommandResults(role, user, state.db) : []),
+    [open, role, user, state.db]
   );
 
   const groups = ["Pages", "Applications", "Opportunities", "Users", "Articles"] as const;

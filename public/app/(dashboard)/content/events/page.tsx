@@ -11,6 +11,8 @@ import { DataTable } from "@/components/shared/DataTable";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FormField } from "@/components/forms/FormField";
+import { CoverFlyerPicker } from "@/components/forms/CoverFlyerPicker";
+import { DEFAULT_COVER_FLYER } from "@/components/shared/CoverFlyerBanner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -54,6 +56,7 @@ export default function ContentEventsPage() {
   const [location, setLocation] = React.useState("Kigali, Rwanda");
   const [mode, setMode] = React.useState<Event["mode"]>("in_person");
   const [capacity, setCapacity] = React.useState(60);
+  const [coverImage, setCoverImage] = React.useState(DEFAULT_COVER_FLYER);
   const [description, setDescription] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
@@ -64,6 +67,7 @@ export default function ContentEventsPage() {
     setLocation("Kigali, Rwanda");
     setMode("in_person");
     setCapacity(60);
+    setCoverImage(DEFAULT_COVER_FLYER);
     setDescription("");
     setEditOpen(true);
   };
@@ -78,6 +82,7 @@ export default function ContentEventsPage() {
     setLocation(evt.location);
     setMode(evt.mode);
     setCapacity(evt.capacity ?? 60);
+    setCoverImage(evt.coverImage ?? DEFAULT_COVER_FLYER);
     setDescription(evt.description);
     setEditOpen(true);
   };
@@ -104,6 +109,7 @@ export default function ContentEventsPage() {
           mode,
           capacity,
           status: editing?.status ?? "upcoming",
+          coverImage: coverImage || DEFAULT_COVER_FLYER,
         },
         user.id
       );
@@ -191,7 +197,7 @@ export default function ContentEventsPage() {
 
         {/* Create/Edit Event */}
         <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{editing ? "Edit Event" : "Create Event"}</DialogTitle>
               <DialogDescription>
@@ -206,6 +212,13 @@ export default function ContentEventsPage() {
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </FormField>
+              <CoverFlyerPicker
+                id="evc-cover"
+                label="Event Flyer / Cover Image"
+                value={coverImage}
+                onChange={setCoverImage}
+                previewTitle={title || "Event flyer preview"}
+              />
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField id="evc-cat" label="Category">
                   <Select

@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import type {
   AuthSession,
   PermissionMatrix,
@@ -13,6 +13,65 @@ import { createSeedDatabase, type DemoDatabase } from "@/lib/mock-data/seed";
 export const DEMO_STORAGE_KEY = "songa-demo-v1";
 export const SESSION_STORAGE_KEY = "songa-demo-session";
 export const SESSION_ROLE_COOKIE = "songa_demo_role";
+
+/**
+ * Coalesces heavy full-DB localStorage writes so clicks, navigation, and form
+ * typing run immediately in RAM without main-thread JSON serialization stutter.
+ */
+function createDebouncedBrowserStorage(): StateStorage {
+  const pendingWrites = new Map<string, string>();
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushNow = () => {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (typeof window === "undefined") return;
+    pendingWrites.forEach((value, key) => {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Ignore quota/private-mode storage errors
+      }
+    });
+    pendingWrites.clear();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", flushNow);
+    window.addEventListener("beforeunload", flushNow);
+  }
+
+  return {
+    getItem: (name) => {
+      if (pendingWrites.has(name)) return pendingWrites.get(name) ?? null;
+      if (typeof window === "undefined") return null;
+      try {
+        return window.localStorage.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (name, value) => {
+      pendingWrites.set(name, value);
+      if (typeof window === "undefined") return;
+      if (flushTimer) clearTimeout(flushTimer);
+      flushTimer = setTimeout(flushNow, 250);
+    },
+    removeItem: (name) => {
+      pendingWrites.delete(name);
+      if (typeof window === "undefined") return;
+      try {
+        window.localStorage.removeItem(name);
+      } catch {
+        // Ignore storage errors
+      }
+    },
+  };
+}
+
+const demoStateStorage = createDebouncedBrowserStorage();
 
 export interface DemoStoreState {
   db: DemoDatabase;
@@ -217,12 +276,13 @@ export const useDemoStore = create<DemoStoreState>()(
     }),
     {
       name: DEMO_STORAGE_KEY,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => demoStateStorage),
       // Never persist passwords or active session credentials inside songa-demo-v1
       partialize: (state) => ({
         db: {
           ...state.db,
           users: state.db.users.map((u) => {
+            if (u.passwordHash === undefined) return u;
             const rest = { ...u };
             delete rest.passwordHash;
             return rest;

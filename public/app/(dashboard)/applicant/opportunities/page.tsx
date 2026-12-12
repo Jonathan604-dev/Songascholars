@@ -6,6 +6,7 @@ import { AlertCircle, CheckCircle2, Clock, MapPin } from "lucide-react";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
+import { CoverFlyerBanner } from "@/components/shared/CoverFlyerBanner";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -119,7 +120,15 @@ export default function ApplicantOpportunitiesPage() {
                   (applicantAge < opp.ageMin || applicantAge > opp.ageMax);
 
                 return (
-                  <Card key={opp.id} className="flex flex-col justify-between">
+                  <Card
+                    key={opp.id}
+                    className="flex flex-col justify-between overflow-hidden"
+                  >
+                    <CoverFlyerBanner
+                      src={opp.coverImage}
+                      alt={opp.title}
+                      size="card"
+                    />
                     <CardHeader className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">

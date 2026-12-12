@@ -89,7 +89,9 @@ export default function HomePage() {
             src={heroImage.url}
             alt={heroImage.alt}
             fill
+            unoptimized
             priority
+            decoding="async"
             className="object-cover opacity-25"
           />
         )}

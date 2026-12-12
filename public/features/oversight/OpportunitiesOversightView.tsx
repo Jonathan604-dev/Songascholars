@@ -11,6 +11,8 @@ import { DataTable } from "@/components/shared/DataTable";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FormField } from "@/components/forms/FormField";
+import { CoverFlyerPicker } from "@/components/forms/CoverFlyerPicker";
+import { DEFAULT_COVER_FLYER } from "@/components/shared/CoverFlyerBanner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -78,6 +80,7 @@ export function OpportunitiesOversightView({
   const [ageMax, setAgeMax] = React.useState("35");
   const [genderFocus, setGenderFocus] = React.useState<"all" | "female">("all");
   const [summary, setSummary] = React.useState("");
+  const [coverImage, setCoverImage] = React.useState(DEFAULT_COVER_FLYER);
   const [description, setDescription] = React.useState("");
   const [eligibilityText, setEligibilityText] =
     React.useState(DEFAULT_ELIGIBILITY);
@@ -111,6 +114,7 @@ export function OpportunitiesOversightView({
     setAgeMax("35");
     setGenderFocus(defaultProg === "prg_girls_initiative" ? "female" : "all");
     setSummary("");
+    setCoverImage(DEFAULT_COVER_FLYER);
     setDescription("");
     setEligibilityText(DEFAULT_ELIGIBILITY);
     setBenefitsText(DEFAULT_BENEFITS);
@@ -133,6 +137,7 @@ export function OpportunitiesOversightView({
     setAgeMax(String(opp.ageMax));
     setGenderFocus(opp.genderFocus ?? "all");
     setSummary(opp.summary);
+    setCoverImage(opp.coverImage ?? DEFAULT_COVER_FLYER);
     setDescription(opp.description);
     setEligibilityText(opp.eligibility.join("\n"));
     setBenefitsText(opp.benefits.join("\n"));
@@ -175,6 +180,7 @@ export function OpportunitiesOversightView({
           deadline: `${deadline}T23:59:59Z`,
           startDate: startDate ? `${startDate}T09:00:00Z` : undefined,
           summary: summary.trim(),
+          coverImage: coverImage || DEFAULT_COVER_FLYER,
           description: description.trim() || summary.trim(),
           eligibility: parseLines(eligibilityText, [DEFAULT_ELIGIBILITY]),
           benefits: parseLines(benefitsText, DEFAULT_BENEFITS.split("\n")),
@@ -291,6 +297,14 @@ export function OpportunitiesOversightView({
                     required
                   />
                 </FormField>
+
+                <CoverFlyerPicker
+                  id="ov-opp-cover"
+                  label="Opportunity / Course Cover Image"
+                  value={coverImage}
+                  onChange={setCoverImage}
+                  previewTitle={title || "Course or opportunity flyer"}
+                />
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <FormField id="ov-opp-prog" label="Program">

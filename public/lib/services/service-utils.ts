@@ -17,11 +17,10 @@ export async function simulateLatency(): Promise<void> {
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("simulateError") === "1";
 
-  const minMs = simulateSlowNetwork ? 1200 : 300;
-  const maxMs = simulateSlowNetwork ? 1800 : 600;
-  const delay = Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
-
-  await new Promise((resolve) => setTimeout(resolve, delay));
+  if (simulateSlowNetwork) {
+    const delay = Math.floor(Math.random() * 601) + 1200;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
 
   if (simulateError || urlHasError) {
     throw new SimulatedServiceError();

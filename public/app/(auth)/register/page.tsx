@@ -130,22 +130,6 @@ function RegisterPageContent() {
         </p>
       </div>
 
-      {nextPath && (
-        <div className="rounded-[12px] border border-[#EF863E] bg-[#FDEEE3] p-3.5 text-xs text-[#14265B]">
-          <p className="font-bold">Create an account to start your course</p>
-          <p className="mt-1 text-[#1E293B]">
-            Complete registration to continue to your course application, or{" "}
-            <Link
-              href={`/login?next=${encodeURIComponent(nextPath)}`}
-              className="font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
-            >
-              sign in here
-            </Link>{" "}
-            if you already have an account.
-          </p>
-        </div>
-      )}
-
       {serverError && (
         <div
           role="alert"

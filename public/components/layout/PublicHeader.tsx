@@ -27,7 +27,10 @@ export function PublicHeader() {
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
   React.useEffect(() => {
-    const onScroll = () => setCompact(window.scrollY > 24);
+    const onScroll = () => {
+      const next = window.scrollY > 24;
+      setCompact((prev) => (prev === next ? prev : next));
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -39,8 +42,8 @@ export function PublicHeader() {
   return (
     <header
       className={cn(
-        "sticky top-0 z-40 border-b border-[#9E4A18] bg-[#C26227] text-white transition-all duration-150",
-        compact ? "py-2 shadow-md" : "py-3 shadow-sm"
+        "sticky top-0 z-40 border-b border-[#9E4A18] bg-[#C26227] py-2.5 text-white transition-shadow duration-150",
+        compact ? "shadow-md" : "shadow-sm"
       )}
     >
       <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 sm:px-6">

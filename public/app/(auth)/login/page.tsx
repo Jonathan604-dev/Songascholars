@@ -99,22 +99,6 @@ function LoginPageContent() {
         </p>
       </div>
 
-      {nextPath && nextPath.startsWith("/") && (
-        <div className="rounded-[12px] border border-[#EF863E] bg-[#FDEEE3] p-3.5 text-xs text-[#14265B]">
-          <p className="font-bold">Account required to start your course</p>
-          <p className="mt-1 text-[#1E293B]">
-            Please sign in or{" "}
-            <Link
-              href={`/register?next=${encodeURIComponent(nextPath)}`}
-              className="font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
-            >
-              create an applicant account
-            </Link>{" "}
-            so you can apply and take the course inside your account.
-          </p>
-        </div>
-      )}
-
       {remainingLockSeconds > 0 && (
         <div
           role="alert"

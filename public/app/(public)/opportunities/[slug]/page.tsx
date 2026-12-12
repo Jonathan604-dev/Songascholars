@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { CoverFlyerBanner } from "@/components/shared/CoverFlyerBanner";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { EmptyState, LoadingState } from "@/components/shared/States";
@@ -152,6 +153,12 @@ export default function OpportunityDetailPage() {
               )}
               <p className="text-base text-[#1E293B]">{opportunity.summary}</p>
             </div>
+
+            <CoverFlyerBanner
+              src={opportunity.coverImage}
+              alt={opportunity.title}
+              size="hero"
+            />
 
             <Card>
               <CardHeader>
