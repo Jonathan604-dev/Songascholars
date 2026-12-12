@@ -150,19 +150,6 @@ function ContactPageContent() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                <div className="rounded-[8px] bg-[#FDEEE3] p-3 text-xs text-[#14265B]">
-                  <strong>Demo notice:</strong> This form stores your message in
-                  the browser demo store and does not send emails. Reach Songa
-                  directly at{" "}
-                  <a
-                    href={`mailto:${brandConfig.email}`}
-                    className="font-bold underline"
-                  >
-                    {brandConfig.email}
-                  </a>
-                  .
-                </div>
-
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FormField id="c-name" label="Full name" required error={errors.name}>
                     <Input

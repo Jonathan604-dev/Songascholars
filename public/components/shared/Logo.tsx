@@ -39,6 +39,7 @@ export function Logo({
           alt={`${subBrandName} logo`}
           width={44}
           height={44}
+          priority
           className="h-10 w-auto object-contain"
         />
       </span>
@@ -69,6 +70,7 @@ export function Logo({
           alt={brandConfig.organizationName}
           width={variant === "mark" ? 40 : 128}
           height={44}
+          priority
           className={cn(
             variant === "mark" ? "h-9 w-9 object-contain" : "h-10 w-auto object-contain"
           )}

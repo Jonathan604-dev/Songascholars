@@ -154,6 +154,9 @@ export function MessagesOversightView({
         <div>
           <p className="font-semibold text-[#14265B]">{row.original.name}</p>
           <p className="text-xs text-[#64748B]">{row.original.email}</p>
+          {row.original.phone && (
+            <p className="text-xs text-[#64748B]">{row.original.phone}</p>
+          )}
         </div>
       ),
     },
@@ -170,7 +173,18 @@ export function MessagesOversightView({
         </Badge>
       ),
     },
-    { accessorKey: "subject", header: "Subject" },
+    {
+      accessorKey: "subject",
+      header: "Subject & Message",
+      cell: ({ row }) => (
+        <div className="max-w-xs">
+          <p className="font-semibold text-[#14265B]">{row.original.subject}</p>
+          <p className="line-clamp-1 text-xs text-[#64748B]">
+            {row.original.message}
+          </p>
+        </div>
+      ),
+    },
     {
       accessorKey: "assignedTo",
       header: "Assigned",
@@ -252,7 +266,8 @@ export function MessagesOversightView({
                   <DialogHeader>
                     <DialogTitle>{selected.subject}</DialogTitle>
                     <DialogDescription>
-                      From {selected.name} ({selected.email}) · Topic:{" "}
+                      From {selected.name} ({selected.email}
+                      {selected.phone ? ` · ${selected.phone}` : ""}) · Topic:{" "}
                       {selected.topic}
                     </DialogDescription>
                   </DialogHeader>

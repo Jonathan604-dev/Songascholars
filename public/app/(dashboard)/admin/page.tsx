@@ -36,7 +36,12 @@ import type { RoleKey } from "@/types";
 export default function AdminDashboardPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const { users, programs, applications, auditLogs } = state.db;
+  const { users, programs, applications, auditLogs, contactMessages } = state.db;
+
+  const newContactMessagesCount = React.useMemo(
+    () => contactMessages.filter((m) => m.status === "new").length,
+    [contactMessages]
+  );
 
   const stats = React.useMemo(() => {
     const applicants = users.filter((u) => u.role === "applicant").length;
@@ -137,6 +142,13 @@ export default function AdminDashboardPage() {
               { label: "Manage Users", href: "/admin/users" },
               { label: "Staff Assignments", href: "/admin/staff" },
               { label: "Review Applications", href: "/admin/applications" },
+              {
+                label:
+                  newContactMessagesCount > 0
+                    ? `Contact Messages (${newContactMessagesCount} new)`
+                    : "Contact Messages",
+                href: "/admin/messages",
+              },
               { label: "System Activity", href: "/admin/activity" },
             ]}
           />

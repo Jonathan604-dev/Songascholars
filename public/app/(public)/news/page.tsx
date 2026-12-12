@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { CoverFlyerBanner } from "@/components/shared/CoverFlyerBanner";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { PagePagination } from "@/components/shared/PagePagination";
 import { EmptyState } from "@/components/shared/States";
@@ -115,17 +115,17 @@ export default function NewsPage() {
           <>
             {featured && (
               <section className="grid overflow-hidden rounded-[16px] border border-[#E5E7EB] bg-[#F5F6FA] lg:grid-cols-2">
-                <div className="relative min-h-[240px] bg-[#14265B]">
-                  <Image
-                    src={featured.coverImage || "/images/placeholder-program.svg"}
+                <Link
+                  href={`/news/${featured.slug}`}
+                  className="block focus:outline-none"
+                >
+                  <CoverFlyerBanner
+                    src={featured.coverImage}
                     alt={featured.title}
-                    fill
-                    className="object-cover"
+                    size="card"
+                    className="h-full min-h-[240px]"
                   />
-                  <span className="absolute bottom-3 left-3 rounded bg-[#0E1B42]/85 px-2.5 py-1 text-xs font-bold text-[#FDEEE3]">
-                    Stock – replace with Songa photo
-                  </span>
-                </div>
+                </Link>
                 <div className="flex flex-col justify-center space-y-4 p-6 sm:p-8">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="orange">{featured.category}</Badge>

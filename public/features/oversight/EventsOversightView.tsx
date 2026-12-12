@@ -10,6 +10,8 @@ import { DataTable } from "@/components/shared/DataTable";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
+import { CoverFlyerPicker } from "@/components/forms/CoverFlyerPicker";
+import { DEFAULT_COVER_FLYER } from "@/components/shared/CoverFlyerBanner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -58,6 +60,7 @@ export function EventsOversightView({
   const [mode, setMode] = React.useState<Event["mode"]>("in_person");
   const [capacity, setCapacity] = React.useState(60);
   const [status, setStatus] = React.useState<Event["status"]>("upcoming");
+  const [coverImage, setCoverImage] = React.useState(DEFAULT_COVER_FLYER);
   const [description, setDescription] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
@@ -69,6 +72,7 @@ export function EventsOversightView({
     setMode("in_person");
     setCapacity(60);
     setStatus("upcoming");
+    setCoverImage(DEFAULT_COVER_FLYER);
     setDescription("");
     setEditOpen(true);
   };
@@ -84,6 +88,7 @@ export function EventsOversightView({
     setMode(evt.mode);
     setCapacity(evt.capacity ?? 60);
     setStatus(evt.status);
+    setCoverImage(evt.coverImage ?? DEFAULT_COVER_FLYER);
     setDescription(evt.description);
     setEditOpen(true);
   };
@@ -111,6 +116,7 @@ export function EventsOversightView({
           capacity: Number(capacity) || 50,
           status,
           programId: editing?.programId,
+          coverImage: coverImage || DEFAULT_COVER_FLYER,
         },
         actor.id
       );
@@ -205,7 +211,7 @@ export function EventsOversightView({
           />
 
           <Dialog open={editOpen} onOpenChange={setEditOpen}>
-            <DialogContent className="max-w-lg">
+            <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>
                   {editing ? "Edit Event" : "Create Event"}
@@ -223,6 +229,14 @@ export function EventsOversightView({
                     required
                   />
                 </FormField>
+
+                <CoverFlyerPicker
+                  id="ov-evt-cover"
+                  label="Event Flyer / Cover Image"
+                  value={coverImage}
+                  onChange={setCoverImage}
+                  previewTitle={title || "Event flyer preview"}
+                />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FormField id="ov-evt-cat" label="Category">
                     <Select

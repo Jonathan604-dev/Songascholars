@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { Calendar, CalendarPlus, Clock, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { CoverFlyerBanner } from "@/components/shared/CoverFlyerBanner";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { EmptyState } from "@/components/shared/States";
@@ -113,6 +114,12 @@ export default function EventDetailPage() {
                 {event.title}
               </h1>
             </div>
+
+            <CoverFlyerBanner
+              src={event.coverImage}
+              alt={event.title}
+              size="hero"
+            />
 
             <div className="grid gap-4 rounded-[12px] border border-[#E5E7EB] bg-[#F5F6FA] p-5 sm:grid-cols-3 text-sm">
               <div className="flex items-start gap-2.5">

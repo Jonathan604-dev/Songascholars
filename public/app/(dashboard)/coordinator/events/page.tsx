@@ -10,6 +10,8 @@ import { DataTable } from "@/components/shared/DataTable";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FormField } from "@/components/forms/FormField";
+import { CoverFlyerPicker } from "@/components/forms/CoverFlyerPicker";
+import { DEFAULT_COVER_FLYER } from "@/components/shared/CoverFlyerBanner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -54,6 +56,7 @@ export default function CoordinatorEventsPage() {
   const [location, setLocation] = React.useState("Kigali, Rwanda");
   const [mode, setMode] = React.useState<Event["mode"]>("in_person");
   const [programId, setProgramId] = React.useState(scope.programs[0]?.id ?? "");
+  const [coverImage, setCoverImage] = React.useState(DEFAULT_COVER_FLYER);
   const [saving, setSaving] = React.useState(false);
 
   const openNew = () => {
@@ -64,6 +67,7 @@ export default function CoordinatorEventsPage() {
     setLocation("Kigali, Rwanda");
     setMode("in_person");
     setProgramId(scope.programs[0]?.id ?? "");
+    setCoverImage(DEFAULT_COVER_FLYER);
     setOpen(true);
   };
 
@@ -78,6 +82,7 @@ export default function CoordinatorEventsPage() {
     setLocation(evt.location);
     setMode(evt.mode);
     setProgramId(evt.programId ?? scope.programs[0]?.id ?? "");
+    setCoverImage(evt.coverImage ?? DEFAULT_COVER_FLYER);
     setOpen(true);
   };
 
@@ -104,6 +109,7 @@ export default function CoordinatorEventsPage() {
           capacity: 60,
           status: editing?.status ?? "upcoming",
           programId: programId || undefined,
+          coverImage: coverImage || DEFAULT_COVER_FLYER,
         },
         user.id
       );
@@ -166,7 +172,7 @@ export default function CoordinatorEventsPage() {
         </div>
 
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {editing ? "Edit Program Event" : "Create Program Event"}
@@ -183,6 +189,13 @@ export default function CoordinatorEventsPage() {
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </FormField>
+              <CoverFlyerPicker
+                id="ce-cover"
+                label="Event Flyer / Cover Image"
+                value={coverImage}
+                onChange={setCoverImage}
+                previewTitle={title || "Event flyer preview"}
+              />
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField id="ce-cat" label="Category">
                   <Select

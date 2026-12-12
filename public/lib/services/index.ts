@@ -173,17 +173,60 @@ export const contentService = {
     input: Omit<ContactMessage, "id" | "status" | "createdAt">
   ): Promise<ContactMessage> {
     await simulateLatency();
-    const record: ContactMessage = {
-      ...input,
-      id: `ctm_${Date.now()}`,
-      status: "new",
-      createdAt: new Date().toISOString(),
-    };
-    useDemoStore.getState().updateDb((db) => ({
-      ...db,
-      contactMessages: [record, ...db.contactMessages],
-    }));
-    return record;
+    const nowIso = new Date().toISOString();
+    let createdRecord: ContactMessage | null = null;
+
+    useDemoStore.getState().updateDb((db) => {
+      const activeAdmins = db.users.filter(
+        (u) => u.role === "admin" && u.status === "active"
+      );
+      const primaryAdmin = activeAdmins[0];
+
+      const record: ContactMessage = {
+        ...input,
+        id: `ctm_${Date.now()}`,
+        status: "new",
+        assignedTo: primaryAdmin?.id,
+        createdAt: nowIso,
+      };
+      createdRecord = record;
+
+      const adminNotifications: Notification[] = activeAdmins.map(
+        (admin, idx) => ({
+          id: `ntf_msg_${Date.now()}_${idx}`,
+          userId: admin.id,
+          category: "Message",
+          title: `New Contact Message: ${record.subject}`,
+          body: `From ${record.name} (${record.topic}): ${record.message.slice(0, 120)}`,
+          createdAt: nowIso,
+          read: false,
+          link: "/admin/messages",
+        })
+      );
+
+      return {
+        ...db,
+        contactMessages: [record, ...db.contactMessages],
+        notifications: [...adminNotifications, ...db.notifications],
+        auditLogs: [
+          {
+            id: `aud_msg_${Date.now()}`,
+            userId: primaryAdmin?.id ?? "usr_visitor",
+            action: "create",
+            module: "messages",
+            timestamp: nowIso,
+            description: `Contact inquiry received from ${record.name} (${record.email}) — ${record.topic}`,
+            status: "success" as const,
+          },
+          ...db.auditLogs,
+        ],
+      };
+    });
+
+    if (!createdRecord) {
+      throw new Error("Could not submit contact message.");
+    }
+    return createdRecord;
   },
 };
 

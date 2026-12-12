@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { adminService, cmsService, operationsService } from "@/lib/services";
+import { adminService, cmsService, contentService, operationsService } from "@/lib/services";
 import { useDemoStore } from "@/lib/store/demo-store";
 
 describe("Phase 11 administrator portal & governance restrictions", () => {
@@ -175,6 +175,7 @@ describe("Phase 11 administrator portal & governance restrictions", () => {
         ageMax: 35,
         genderFocus: "all",
         summary: "Core leadership skills and ethical decision-making.",
+        coverImage: "/images/placeholder-program.svg",
         description:
           "Six-module Leadership Academy course covering character, ownership, teamwork, and civic impact.",
         eligibility: ["Ages 15-35", "Committed to weekly attendance"],
@@ -189,6 +190,7 @@ describe("Phase 11 administrator portal & governance restrictions", () => {
       (o) => o.programId === "prg_leadership_academy" && o.status !== "draft"
     );
     expect(academyCourses.some((c) => c.id === opp.id)).toBe(true);
+    expect(academyCourses[0]?.coverImage).toBe("/images/placeholder-program.svg");
     expect(academyCourses[0]?.description).toContain("Six-module");
     expect(academyCourses[0]?.eligibility).toContain("Ages 15-35");
     expect(academyCourses[0]?.benefits).toContain("Course certificate");
@@ -198,5 +200,32 @@ describe("Phase 11 administrator portal & governance restrictions", () => {
         (a) => a.id === act.id && a.programId === "prg_leadership_academy"
       )
     ).toBe(true);
+  });
+
+  it("delivers public Contact Us messages directly to Admin inbox and notifications", async () => {
+    const submitted = await contentService.submitContactMessage({
+      name: "Aline Uwase",
+      email: "aline@example.com",
+      phone: "+250788111222",
+      topic: "Programs",
+      subject: "Leadership Academy Question",
+      message: "Hello, when does the next cohort begin in Kigali?",
+    });
+
+    const db = useDemoStore.getState().db;
+    const inboxMatch = db.contactMessages.find((m) => m.id === submitted.id);
+    expect(inboxMatch).toBeDefined();
+    expect(inboxMatch?.status).toBe("new");
+    expect(inboxMatch?.assignedTo).toBe("usr_demo_admin");
+
+    const adminNotif = db.notifications.find(
+      (n) =>
+        n.userId === "usr_demo_admin" &&
+        n.category === "Message" &&
+        n.title.includes("Leadership Academy Question")
+    );
+    expect(adminNotif).toBeDefined();
+    expect(adminNotif?.read).toBe(false);
+    expect(adminNotif?.link).toBe("/admin/messages");
   });
 });

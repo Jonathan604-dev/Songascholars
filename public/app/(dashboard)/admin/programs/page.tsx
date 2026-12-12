@@ -8,6 +8,8 @@ import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FormField } from "@/components/forms/FormField";
+import { CoverFlyerPicker } from "@/components/forms/CoverFlyerPicker";
+import { DEFAULT_COVER_FLYER } from "@/components/shared/CoverFlyerBanner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -75,6 +77,7 @@ export default function AdminProgramsPage() {
   const [courseAgeMin, setCourseAgeMin] = React.useState("15");
   const [courseAgeMax, setCourseAgeMax] = React.useState("35");
   const [courseSummary, setCourseSummary] = React.useState("");
+  const [courseCoverImage, setCourseCoverImage] = React.useState(DEFAULT_COVER_FLYER);
   const [courseDescription, setCourseDescription] = React.useState("");
   const [courseEligibility, setCourseEligibility] = React.useState(
     "Young Africans aged 15–35 committed to active preparation."
@@ -99,6 +102,7 @@ export default function AdminProgramsPage() {
     setCourseAgeMin("15");
     setCourseAgeMax("35");
     setCourseSummary("");
+    setCourseCoverImage(DEFAULT_COVER_FLYER);
     setCourseDescription("");
     setCourseEligibility("Young Africans aged 15–35 committed to active preparation.");
     setCourseBenefits(
@@ -164,6 +168,7 @@ export default function AdminProgramsPage() {
           genderFocus:
             courseProgramId === "prg_girls_initiative" ? "female" : "all",
           summary: courseSummary.trim(),
+          coverImage: courseCoverImage || DEFAULT_COVER_FLYER,
           description: courseDescription.trim() || courseSummary.trim(),
           eligibility: splitLines(courseEligibility, [
             "Young Africans aged 15–35 committed to active preparation.",
@@ -520,6 +525,14 @@ export default function AdminProgramsPage() {
                     />
                   </FormField>
                 </div>
+
+                <CoverFlyerPicker
+                  id="adm-crs-cover"
+                  label="Course Cover / Flyer Image"
+                  value={courseCoverImage}
+                  onChange={setCourseCoverImage}
+                  previewTitle={courseTitle || "Course flyer preview"}
+                />
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <FormField id="adm-crs-cat" label="Category">

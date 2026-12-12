@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import {
   AlertTriangle,
@@ -29,10 +28,27 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
+import { CoverFlyerBanner } from "@/components/shared/CoverFlyerBanner";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { formatDate } from "@/lib/utils/formatters";
 import { opportunitiesService } from "@/lib/services";
 import type { Article, Event, Opportunity, Program } from "@/types";
+
+export function ProgramOriginBadge({ program }: { program?: Program }) {
+  if (!program) return null;
+  const isGirls = program.slug === "girls-initiative";
+  return (
+    <Badge
+      className={
+        isGirls
+          ? "border border-[#EF863E] bg-[#FDEEE3] text-[#14265B]"
+          : "bg-[#14265B] text-white"
+      }
+    >
+      {program.name}
+    </Badge>
+  );
+}
 
 export function OpportunityCard({
   opportunity,
@@ -50,7 +66,17 @@ export function OpportunityCard({
   );
 
   return (
-    <Card className="flex h-full flex-col justify-between transition-shadow hover:shadow-md">
+    <Card className="flex h-full flex-col justify-between overflow-hidden transition-shadow hover:shadow-md">
+      <Link
+        href={`/opportunities/${opportunity.slug}`}
+        className="block focus:outline-none"
+      >
+        <CoverFlyerBanner
+          src={opportunity.coverImage}
+          alt={opportunity.title}
+          size="card"
+        />
+      </Link>
       <CardHeader className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -69,11 +95,7 @@ export function OpportunityCard({
             {opportunity.title}
           </Link>
         </CardTitle>
-        {program && (
-          <p className="text-xs font-bold text-[#D9702A] uppercase tracking-wider">
-            {program.name}
-          </p>
-        )}
+        <ProgramOriginBadge program={program} />
       </CardHeader>
 
       <CardContent className="space-y-3 text-sm text-[#1E293B]">
@@ -127,21 +149,32 @@ export function EventCard({ event }: { event: Event }) {
   const dayLabel = parsedDate.getDate();
 
   return (
-    <Card className="flex h-full flex-col justify-between transition-shadow hover:shadow-md">
-      <CardHeader className="space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-[10px] bg-[#14265B] text-white">
-            <span className="text-[10px] font-bold tracking-wider text-[#EF863E] uppercase">
-              {monthLabel}
-            </span>
-            <span className="font-serif text-lg font-bold leading-none">
-              {dayLabel}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {event.isDemo && <Badge variant="outline">Sample</Badge>}
-            <StatusBadge status={event.status} />
-          </div>
+    <Card className="flex h-full flex-col justify-between overflow-hidden transition-shadow hover:shadow-md">
+      <Link
+        href={`/events/${event.slug}`}
+        className="block focus:outline-none"
+      >
+        <CoverFlyerBanner
+          src={event.coverImage}
+          alt={event.title}
+          size="card"
+          topRightSlot={
+            <div className="flex h-12 w-12 flex-col items-center justify-center rounded-[10px] bg-[#14265B]/95 text-white shadow-xs">
+              <span className="text-[10px] font-bold tracking-wider text-[#EF863E] uppercase">
+                {monthLabel}
+              </span>
+              <span className="font-serif text-base font-bold leading-none">
+                {dayLabel}
+              </span>
+            </div>
+          }
+        />
+      </Link>
+      <CardHeader className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant="orange">{event.category}</Badge>
+          {event.isDemo && <Badge variant="outline">Sample</Badge>}
+          <StatusBadge status={event.status} />
         </div>
         <CardTitle className="text-lg">
           <Link
@@ -183,17 +216,13 @@ export function EventCard({ event }: { event: Event }) {
 export function ArticleCard({ article }: { article: Article }) {
   return (
     <Card className="flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md">
-      <div className="relative h-44 w-full bg-[#14265B]">
-        <Image
-          src={article.coverImage || "/images/placeholder-program.svg"}
+      <Link href={`/news/${article.slug}`} className="block focus:outline-none">
+        <CoverFlyerBanner
+          src={article.coverImage}
           alt={article.title}
-          fill
-          className="object-cover"
+          size="card"
         />
-        <span className="absolute bottom-2 left-2 rounded bg-[#0E1B42]/85 px-2 py-0.5 text-[10px] font-bold text-[#FDEEE3]">
-          Stock – replace with Songa photo
-        </span>
-      </div>
+      </Link>
       <CardHeader className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="orange">{article.category}</Badge>

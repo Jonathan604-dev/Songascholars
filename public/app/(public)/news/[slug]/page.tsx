@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { useParams } from "next/navigation";
 import { Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { CoverFlyerBanner } from "@/components/shared/CoverFlyerBanner";
 import { SecondaryButton } from "@/components/shared/ActionButtons";
 import { EmptyState } from "@/components/shared/States";
 import { ArticleCard } from "@/components/public/PublicCards";
@@ -87,17 +87,11 @@ export default function ArticleDetailPage() {
             </div>
           </div>
 
-          <div className="relative h-64 sm:h-80 w-full overflow-hidden rounded-[16px] bg-[#14265B]">
-            <Image
-              src={article.coverImage || "/images/placeholder-program.svg"}
-              alt={article.title}
-              fill
-              className="object-cover"
-            />
-            <span className="absolute bottom-3 left-3 rounded bg-[#0E1B42]/85 px-2.5 py-1 text-xs font-bold text-[#FDEEE3]">
-              Stock – replace with Songa photo
-            </span>
-          </div>
+          <CoverFlyerBanner
+            src={article.coverImage}
+            alt={article.title}
+            size="hero"
+          />
 
           <div className="space-y-4 text-base leading-relaxed text-[#1E293B]">
             {article.body.split("\n\n").map((paragraph, idx) => (
