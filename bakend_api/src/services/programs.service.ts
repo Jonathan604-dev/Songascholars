@@ -9,7 +9,8 @@ import type {
   AuthenticatedRequestUser,
   PermissionScope,
 } from "../types/index.js";
-import { ForbiddenError, NotFoundError } from "../utils/errors.js";
+import { ForbiddenError, NotFoundError, ConflictError } from "../utils/errors.js";
+import { hashPassword } from "../utils/password.js";
 import { cacheService } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
@@ -550,6 +551,7 @@ export async function getCoordinatorDashboard(
       pendingQueue: [],
       statusBreakdown: [],
       upcomingSessions: [],
+      allSessions: [],
       mentors: [],
       events: [],
       announcements: [],
@@ -679,6 +681,8 @@ export async function getCoordinatorDashboard(
             `SELECT ts.id, ts.cohort_id AS "cohortId", c.name AS "cohortName",
                     ts.title, ts.date, ts.start_time AS "startTime", ts.end_time AS "endTime",
                     ts.location, ts.meeting_link AS "meetingLink", ts.status,
+                    ts.reschedule_reason AS "rescheduleReason",
+                    ts.trainer_id AS "trainerId",
                     u.first_name || ' ' || u.last_name AS "trainerName"
              FROM training_sessions ts
              JOIN cohorts c ON c.id = ts.cohort_id
@@ -807,6 +811,7 @@ export async function getCoordinatorDashboard(
     pendingQueue,
     statusBreakdown,
     upcomingSessions: upcomingSessions.slice(0, 10),
+    allSessions: sessions,
     mentors: mentorsRes.rows,
     events,
     announcements: announcementsRes.rows,
@@ -836,4 +841,629 @@ export async function getCoordinatorDashboard(
       announcementsCount: announcementsRes.rows.length,
     },
   };
+}
+
+export async function getCoordinatorParticipants(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined
+) {
+  const { query } = getDeps();
+
+  const isAllScope =
+    scope === "all" || user.role === "admin" || user.role === "super_admin";
+
+  const programIds: string[] = isAllScope
+    ? (
+        await query<{ id: string }>("SELECT id FROM programs ORDER BY name ASC")
+      ).rows.map((r) => r.id)
+    : user.assignedProgramIds;
+
+  // Fetch all applicants & participants across the coordinator's program(s) (plus all newly registered applicants so coordinators can see & guide learners)
+  const usersRes = await query<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string | null;
+    country: string | null;
+    dateOfBirth: string | null;
+    role: string;
+    status: string;
+    createdAt: string;
+    lastLoginAt: string | null;
+    guardianName: string | null;
+    guardianRelationship: string | null;
+    guardianPhone: string | null;
+    guardianEmail: string | null;
+    guardianConsentGiven: boolean | null;
+  }>(
+    `
+      SELECT DISTINCT u.id, u.first_name AS "firstName", u.last_name AS "lastName",
+             u.email, u.phone, u.country, u.date_of_birth AS "dateOfBirth",
+             u.role, u.status, u.created_at AS "createdAt", u.last_login_at AS "lastLoginAt",
+             gc.guardian_name AS "guardianName", gc.relationship AS "guardianRelationship",
+             gc.guardian_phone AS "guardianPhone", gc.guardian_email AS "guardianEmail",
+             gc.consent_given AS "guardianConsentGiven"
+      FROM users u
+      LEFT JOIN guardian_consents gc ON gc.user_id = u.id
+      LEFT JOIN applications a ON a.applicant_id = u.id
+      LEFT JOIN enrollments e ON e.participant_id = u.id
+      LEFT JOIN cohorts c ON c.id = e.cohort_id
+      LEFT JOIN program_activities pa ON pa.id = c.activity_id
+      WHERE u.role IN ('applicant', 'participant')
+        AND (
+          $1::boolean = TRUE
+          OR a.program_id = ANY($2::uuid[])
+          OR pa.program_id = ANY($2::uuid[])
+          OR u.role = 'applicant'
+        )
+      ORDER BY u.created_at DESC
+      LIMIT 300
+    `,
+    [isAllScope, programIds]
+  );
+
+  const userIds = usersRes.rows.map((u) => u.id);
+  if (userIds.length === 0) {
+    return {
+      items: [],
+      stats: {
+        totalUsers: 0,
+        enrolledParticipants: 0,
+        activeApplicants: 0,
+        avgProgressPct: 0,
+        avgAttendancePct: 0,
+        completedEnrollments: 0,
+      },
+    };
+  }
+
+  // Batch 1 (4 parallel queries — safe for Neon pool)
+  const [enrollmentsRes, applicationsRes, attendanceRes, subCertRes] =
+    await Promise.all([
+      query<{
+        enrollmentId: string;
+        participantId: string;
+        cohortId: string;
+        cohortName: string;
+        programId: string;
+        programName: string;
+        status: string;
+        progressPercent: number;
+        createdAt: string;
+      }>(
+        `
+          SELECT e.id AS "enrollmentId", e.participant_id AS "participantId",
+                 e.cohort_id AS "cohortId", c.name AS "cohortName",
+                 pa.program_id AS "programId", p.short_name AS "programName",
+                 e.status, e.progress_percent AS "progressPercent", e.created_at AS "createdAt"
+          FROM enrollments e
+          JOIN cohorts c ON c.id = e.cohort_id
+          JOIN program_activities pa ON pa.id = c.activity_id
+          JOIN programs p ON p.id = pa.program_id
+          WHERE e.participant_id = ANY($1::uuid[])
+            AND ($2::boolean = TRUE OR pa.program_id = ANY($3::uuid[]))
+          ORDER BY e.created_at DESC
+        `,
+        [userIds, isAllScope, programIds]
+      ),
+      query<{
+        id: string;
+        reference: string;
+        applicantId: string;
+        opportunityTitle: string;
+        opportunitySlug: string;
+        programName: string;
+        status: string;
+        educationInfo: Record<string, unknown>;
+        motivation: Record<string, unknown>;
+        experienceInfo: Record<string, unknown>;
+        submittedAt: string | null;
+        createdAt: string;
+      }>(
+        `
+          SELECT a.id, a.reference, a.applicant_id AS "applicantId",
+                 o.title AS "opportunityTitle", o.slug AS "opportunitySlug",
+                 p.short_name AS "programName", a.status,
+                 a.education_info AS "educationInfo", a.motivation,
+                 a.experience_info AS "experienceInfo",
+                 a.submitted_at AS "submittedAt", a.created_at AS "createdAt"
+          FROM applications a
+          JOIN opportunities o ON o.id = a.opportunity_id
+          JOIN programs p ON p.id = a.program_id
+          WHERE a.applicant_id = ANY($1::uuid[])
+            AND ($2::boolean = TRUE OR a.program_id = ANY($3::uuid[]))
+          ORDER BY COALESCE(a.submitted_at, a.created_at) DESC
+        `,
+        [userIds, isAllScope, programIds]
+      ),
+      query<{
+        participantId: string;
+        total: number;
+        present: number;
+      }>(
+        `
+          SELECT ar.participant_id AS "participantId",
+                 COUNT(ar.id)::int AS total,
+                 COUNT(ar.id) FILTER (WHERE ar.status IN ('present', 'late'))::int AS present
+          FROM attendance_records ar
+          WHERE ar.participant_id = ANY($1::uuid[])
+          GROUP BY ar.participant_id
+        `,
+        [userIds]
+      ),
+      Promise.all([
+        query<{ participantId: string; count: number }>(
+          `SELECT participant_id AS "participantId", COUNT(*)::int AS count
+           FROM submissions
+           WHERE participant_id = ANY($1::uuid[]) AND status <> 'not_started'
+           GROUP BY participant_id`,
+          [userIds]
+        ),
+        query<{ participantId: string; count: number }>(
+          `SELECT participant_id AS "participantId", COUNT(*)::int AS count
+           FROM certificates
+           WHERE participant_id = ANY($1::uuid[]) AND status = 'issued'
+           GROUP BY participant_id`,
+          [userIds]
+        ),
+      ]),
+    ]);
+
+  const [subsRes, certsRes] = subCertRes;
+
+  const enrollmentsByUser = new Map<string, typeof enrollmentsRes.rows>();
+  for (const row of enrollmentsRes.rows) {
+    const list = enrollmentsByUser.get(row.participantId) ?? [];
+    list.push(row);
+    enrollmentsByUser.set(row.participantId, list);
+  }
+
+  const appsByUser = new Map<string, typeof applicationsRes.rows>();
+  for (const row of applicationsRes.rows) {
+    const list = appsByUser.get(row.applicantId) ?? [];
+    list.push(row);
+    appsByUser.set(row.applicantId, list);
+  }
+
+  const attByUser = new Map(
+    attendanceRes.rows.map((r) => [r.participantId, r])
+  );
+  const subsByUser = new Map(
+    subsRes.rows.map((r) => [r.participantId, r.count])
+  );
+  const certsByUser = new Map(
+    certsRes.rows.map((r) => [r.participantId, r.count])
+  );
+
+  const items = usersRes.rows.map((u) => {
+    const userEnrollments = enrollmentsByUser.get(u.id) ?? [];
+    const userApps = appsByUser.get(u.id) ?? [];
+    const att = attByUser.get(u.id) ?? { total: 0, present: 0 };
+    const attendanceRatePct =
+      att.total > 0 ? Math.round((att.present / att.total) * 100) : 0;
+
+    const primaryEnrollment = userEnrollments[0] ?? null;
+    const avgUserProgress =
+      userEnrollments.length > 0
+        ? Math.round(
+            userEnrollments.reduce((s, e) => s + Number(e.progressPercent), 0) /
+              userEnrollments.length
+          )
+        : 0;
+
+    return {
+      id: u.id,
+      firstName: u.firstName,
+      lastName: u.lastName,
+      email: u.email,
+      phone: u.phone,
+      country: u.country,
+      dateOfBirth: u.dateOfBirth,
+      role: u.role,
+      status: u.status,
+      createdAt: u.createdAt,
+      lastLoginAt: u.lastLoginAt,
+      guardian: u.guardianName
+        ? {
+            guardianName: u.guardianName,
+            relationship: u.guardianRelationship ?? "",
+            guardianPhone: u.guardianPhone ?? "",
+            guardianEmail: u.guardianEmail,
+            consentGiven: Boolean(u.guardianConsentGiven),
+          }
+        : null,
+      enrollments: userEnrollments,
+      primaryEnrollment,
+      applications: userApps,
+      latestApplication: userApps[0] ?? null,
+      progressPercent: avgUserProgress,
+      attendanceTotal: att.total,
+      attendancePresent: att.present,
+      attendanceRatePct,
+      assignmentsSubmitted: subsByUser.get(u.id) ?? 0,
+      certificatesCount: certsByUser.get(u.id) ?? 0,
+    };
+  });
+
+  const enrolledItems = items.filter((i) => i.enrollments.length > 0);
+  const avgProgressPct =
+    enrolledItems.length > 0
+      ? Math.round(
+          enrolledItems.reduce((s, i) => s + i.progressPercent, 0) /
+            enrolledItems.length
+        )
+      : 0;
+  const withAttendance = items.filter((i) => i.attendanceTotal > 0);
+  const avgAttendancePct =
+    withAttendance.length > 0
+      ? Math.round(
+          withAttendance.reduce((s, i) => s + i.attendanceRatePct, 0) /
+            withAttendance.length
+        )
+      : 0;
+
+  return {
+    items,
+    stats: {
+      totalUsers: items.length,
+      enrolledParticipants: enrolledItems.length,
+      activeApplicants: items.filter((i) => i.enrollments.length === 0).length,
+      avgProgressPct,
+      avgAttendancePct,
+      completedEnrollments: enrollmentsRes.rows.filter(
+        (e) => e.status === "completed"
+      ).length,
+    },
+  };
+}
+
+export async function updateCoordinatorEnrollment(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  enrollmentId: string,
+  patch: { progressPercent?: number; status?: string }
+) {
+  const { query } = getDeps();
+  const existing = await query<{
+    id: string;
+    participant_id: string;
+    program_id: string;
+  }>(
+    `
+      SELECT e.id, e.participant_id, pa.program_id
+      FROM enrollments e
+      JOIN cohorts c ON c.id = e.cohort_id
+      JOIN program_activities pa ON pa.id = c.activity_id
+      WHERE e.id = $1
+    `,
+    [enrollmentId]
+  );
+  const row = existing.rows[0];
+  if (!row) throw new NotFoundError("Enrollment not found");
+  assertProgramAccess(user, scope, row.program_id);
+
+  const updated = await query(
+    `
+      UPDATE enrollments
+      SET progress_percent = COALESCE($1, progress_percent),
+          status = COALESCE($2, status),
+          updated_at = NOW()
+      WHERE id = $3
+      RETURNING id, participant_id AS "participantId", cohort_id AS "cohortId",
+                status, progress_percent AS "progressPercent", updated_at AS "updatedAt"
+    `,
+    [patch.progressPercent ?? null, patch.status ?? null, row.id]
+  );
+
+  await query(
+    `
+      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+      VALUES ($1, 'enrollment_updated', 'learning', $2, $3, 'success')
+    `,
+    [
+      user.id,
+      row.id,
+      `Updated participant enrollment progress=${patch.progressPercent ?? "unchanged"} status=${patch.status ?? "unchanged"}`,
+    ]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${row.participant_id}`, `program:${row.program_id}`],
+    entity: "learning",
+    scope: "program",
+    ids: [row.id],
+  });
+
+  return updated.rows[0];
+}
+
+export async function getCoordinatorMentors(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined
+) {
+  const { query } = getDeps();
+  const isAllScope =
+    scope === "all" || user.role === "admin" || user.role === "super_admin";
+
+  const programIds: string[] = isAllScope
+    ? (
+        await query<{ id: string }>("SELECT id FROM programs ORDER BY name ASC")
+      ).rows.map((r) => r.id)
+    : user.assignedProgramIds;
+
+  const [mentorsRes, cohortsRes, assignmentsRes, sessionsCountRes] =
+    await Promise.all([
+      query<{
+        id: string;
+        firstName: string;
+        lastName: string;
+        email: string;
+        phone: string | null;
+        country: string | null;
+        status: string;
+        createdAt: string;
+        lastLoginAt: string | null;
+      }>(
+        `
+          SELECT id, first_name AS "firstName", last_name AS "lastName",
+                 email, phone, country, status,
+                 created_at AS "createdAt", last_login_at AS "lastLoginAt"
+          FROM users
+          WHERE role = 'mentor'
+          ORDER BY first_name ASC, last_name ASC
+          LIMIT 200
+        `
+      ),
+      programIds.length > 0
+        ? query<{
+            id: string;
+            name: string;
+            programId: string;
+            programName: string;
+            activityName: string;
+            status: string;
+          }>(
+            `
+              SELECT c.id, c.name, pa.program_id AS "programId",
+                     p.short_name AS "programName", pa.name AS "activityName", c.status
+              FROM cohorts c
+              JOIN program_activities pa ON pa.id = c.activity_id
+              JOIN programs p ON p.id = pa.program_id
+              WHERE pa.program_id = ANY($1::uuid[])
+              ORDER BY c.start_date DESC
+            `,
+            [programIds]
+          )
+        : Promise.resolve({ rows: [] }),
+      query<{
+        mentorId: string;
+        cohortId: string;
+        cohortName: string;
+        programId: string;
+        programName: string;
+      }>(
+        `
+          SELECT cm.mentor_id AS "mentorId", cm.cohort_id AS "cohortId",
+                 c.name AS "cohortName", pa.program_id AS "programId",
+                 p.short_name AS "programName"
+          FROM cohort_mentors cm
+          JOIN cohorts c ON c.id = cm.cohort_id
+          JOIN program_activities pa ON pa.id = c.activity_id
+          JOIN programs p ON p.id = pa.program_id
+          ORDER BY cm.assigned_at DESC
+        `
+      ),
+      query<{
+        trainerId: string;
+        totalSessions: number;
+        upcomingSessions: number;
+      }>(
+        `
+          SELECT trainer_id AS "trainerId",
+                 COUNT(*)::int AS "totalSessions",
+                 COUNT(*) FILTER (WHERE status = 'scheduled')::int AS "upcomingSessions"
+          FROM training_sessions
+          GROUP BY trainer_id
+        `
+      ),
+    ]);
+
+  const cohortsByMentor = new Map<string, typeof assignmentsRes.rows>();
+  for (const row of assignmentsRes.rows) {
+    const list = cohortsByMentor.get(row.mentorId) ?? [];
+    list.push(row);
+    cohortsByMentor.set(row.mentorId, list);
+  }
+
+  const sessionsByMentor = new Map(
+    sessionsCountRes.rows.map((r) => [r.trainerId, r])
+  );
+  const programIdSet = new Set(programIds);
+
+  const items = mentorsRes.rows.map((m) => {
+    const assignedCohorts = cohortsByMentor.get(m.id) ?? [];
+    const sess = sessionsByMentor.get(m.id) ?? {
+      totalSessions: 0,
+      upcomingSessions: 0,
+    };
+    const isAssignedToMyProgram = assignedCohorts.some(
+      (c) => isAllScope || programIdSet.has(c.programId)
+    );
+    return {
+      ...m,
+      assignedCohorts,
+      isAssignedToMyProgram,
+      totalSessions: sess.totalSessions,
+      upcomingSessions: sess.upcomingSessions,
+    };
+  });
+
+  return {
+    items,
+    cohorts: cohortsRes.rows,
+    stats: {
+      totalMentors: items.length,
+      activeMentors: items.filter((m) => m.status === "active").length,
+      assignedToProgramCohorts: items.filter((m) => m.isAssignedToMyProgram)
+        .length,
+      totalMentorSessions: items.reduce((s, m) => s + m.totalSessions, 0),
+    },
+  };
+}
+
+export async function createCoordinatorMentor(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  input: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone?: string;
+    country?: string;
+    password: string;
+    cohortId?: string;
+  }
+) {
+  const { query, transaction } = getDeps();
+  const normalizedEmail = input.email.trim().toLowerCase();
+
+  const existing = await query<{ id: string }>(
+    "SELECT id FROM users WHERE email = $1",
+    [normalizedEmail]
+  );
+  if (existing.rows.length > 0) {
+    throw new ConflictError("A user account with this email already exists");
+  }
+
+  if (input.cohortId) {
+    const cohortRes = await query<{ program_id: string }>(
+      `SELECT pa.program_id FROM cohorts c JOIN program_activities pa ON pa.id = c.activity_id WHERE c.id = $1`,
+      [input.cohortId]
+    );
+    const cohort = cohortRes.rows[0];
+    if (!cohort) throw new NotFoundError("Cohort not found");
+    assertProgramAccess(user, scope, cohort.program_id);
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  const created = await transaction(async (tx) => {
+    const userRes = await tx.query<{
+      id: string;
+      firstName: string;
+      lastName: string;
+      email: string;
+      role: string;
+      status: string;
+    }>(
+      `
+        INSERT INTO users (first_name, last_name, email, password_hash, phone, country, role, status)
+        VALUES ($1, $2, $3, $4, $5, $6, 'mentor', 'active')
+        RETURNING id, first_name AS "firstName", last_name AS "lastName", email, role, status
+      `,
+      [
+        input.firstName.trim(),
+        input.lastName.trim(),
+        normalizedEmail,
+        passwordHash,
+        input.phone?.trim() || null,
+        input.country?.trim() || "Rwanda",
+      ]
+    );
+    const mentor = userRes.rows[0];
+    if (!mentor) throw new Error("Failed to create mentor account");
+
+    if (input.cohortId) {
+      await tx.query(
+        `INSERT INTO cohort_mentors (cohort_id, mentor_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [input.cohortId, mentor.id]
+      );
+    }
+
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, 'mentor_created', 'staff', $2, $3, 'success')
+      `,
+      [user.id, mentor.id, `Created mentor account: ${mentor.email}`]
+    );
+
+    return mentor;
+  });
+
+  realtimeService.broadcastInvalidation({
+    rooms: ["role:coordinator", "role:admin"],
+    entity: "learning",
+    scope: "role",
+    ids: [created.id],
+  });
+
+  return created;
+}
+
+export async function assignMentorToCohort(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  cohortId: string,
+  mentorId: string
+) {
+  const { query } = getDeps();
+  const cohortRes = await query<{ id: string; program_id: string }>(
+    `SELECT c.id, pa.program_id FROM cohorts c JOIN program_activities pa ON pa.id = c.activity_id WHERE c.id = $1`,
+    [cohortId]
+  );
+  const cohort = cohortRes.rows[0];
+  if (!cohort) throw new NotFoundError("Cohort not found");
+  assertProgramAccess(user, scope, cohort.program_id);
+
+  await query(
+    `INSERT INTO cohort_mentors (cohort_id, mentor_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    [cohortId, mentorId]
+  );
+
+  await query(
+    `INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+     VALUES ($1, 'mentor_assigned', 'programs', $2, $3, 'success')`,
+    [user.id, cohortId, `Assigned mentor ${mentorId} to cohort ${cohortId}`]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`program:${cohort.program_id}`, `user:${mentorId}`],
+    entity: "learning",
+    scope: "program",
+    ids: [cohortId],
+  });
+
+  return { assigned: true, cohortId, mentorId };
+}
+
+export async function unassignMentorFromCohort(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  cohortId: string,
+  mentorId: string
+) {
+  const { query } = getDeps();
+  const cohortRes = await query<{ id: string; program_id: string }>(
+    `SELECT c.id, pa.program_id FROM cohorts c JOIN program_activities pa ON pa.id = c.activity_id WHERE c.id = $1`,
+    [cohortId]
+  );
+  const cohort = cohortRes.rows[0];
+  if (!cohort) throw new NotFoundError("Cohort not found");
+  assertProgramAccess(user, scope, cohort.program_id);
+
+  await query(
+    `DELETE FROM cohort_mentors WHERE cohort_id = $1 AND mentor_id = $2`,
+    [cohortId, mentorId]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`program:${cohort.program_id}`, `user:${mentorId}`],
+    entity: "learning",
+    scope: "program",
+    ids: [cohortId],
+  });
+
+  return { removed: true, cohortId, mentorId };
 }

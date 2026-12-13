@@ -214,36 +214,49 @@ export const mockAuthService: AuthService = {
     // Register directly in Neon PostgreSQL when running in live mode
     if (!normalized.endsWith("@demo.songa.test")) {
       try {
+        const cleanPhone = input.phone?.trim();
         const liveCreated = (await liveAuthApi.register({
           firstName: input.firstName.trim(),
           lastName: input.lastName.trim(),
           email: normalized,
-          phone: input.phone,
-          country: input.country,
-          dateOfBirth: input.dateOfBirth,
           password: input.password,
-          acceptPrivacyAndTerms: true,
-          newsletterOptIn: Boolean(input.newsletterOptIn),
+          ...(cleanPhone && cleanPhone.length >= 7 ? { phone: cleanPhone } : {}),
+          country: input.country?.trim() || "Rwanda",
+          dateOfBirth: input.dateOfBirth,
           ...(input.guardian ? { guardian: input.guardian } : {}),
         })) as {
           user?: { id?: string; email?: string; status?: string };
+          verificationToken?: string;
           id?: string;
         };
 
-        const liveUserId = liveCreated?.user?.id ?? liveCreated?.id ?? `usr_${Date.now()}`;
+        let finalStatus: User["status"] =
+          (liveCreated?.user?.status as User["status"]) ??
+          "pending_verification";
+
+        // Auto-verify and sign in when backend returns a dev verificationToken
+        if (liveCreated?.verificationToken) {
+          try {
+            await liveAuthApi.verifyEmail(liveCreated.verificationToken);
+            finalStatus = "active";
+          } catch {
+            // Fall back to manual /verify-email page if verification fails
+          }
+        }
+
+        const liveUserId =
+          liveCreated?.user?.id ?? liveCreated?.id ?? `usr_${Date.now()}`;
         const nowIso = new Date().toISOString();
         const syncedUser: User = {
           id: liveUserId,
           firstName: input.firstName.trim(),
           lastName: input.lastName.trim(),
           email: normalized,
-          phone: input.phone,
-          country: input.country,
+          phone: cleanPhone || undefined,
+          country: input.country?.trim() || "Rwanda",
           dateOfBirth: input.dateOfBirth,
           role: "applicant",
-          status:
-            (liveCreated?.user?.status as User["status"]) ??
-            "pending_verification",
+          status: finalStatus,
           isDemo: true,
           createdAt: nowIso,
           guardian: input.guardian,
@@ -254,10 +267,19 @@ export const mockAuthService: AuthService = {
           users: [
             syncedUser,
             ...db.users.filter(
-              (u) => u.id !== syncedUser.id && u.email.toLowerCase() !== normalized
+              (u) =>
+                u.id !== syncedUser.id && u.email.toLowerCase() !== normalized
             ),
           ],
         }));
+
+        if (finalStatus === "active") {
+          try {
+            await this.login(normalized, input.password, true);
+          } catch {
+            // User can still sign in manually
+          }
+        }
 
         return syncedUser;
       } catch (err) {

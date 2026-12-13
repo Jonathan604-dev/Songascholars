@@ -1,18 +1,24 @@
 // Phase 8: Authenticated program, activity, cohort, opportunity & evaluation management routes.
 import { Router } from "express";
 import {
+  assignMentorToCohortController,
   createCohortController,
+  createCoordinatorMentorController,
   createEvaluationController,
   createOpportunityController,
   createProgramController,
   deleteOpportunityController,
   getCoordinatorDashboardController,
+  getCoordinatorMentorsController,
+  getCoordinatorParticipantsController,
   getProgramReportsController,
   listCohortsController,
   listEvaluationsController,
   listOpportunitiesController,
   listProgramsController,
+  unassignMentorFromCohortController,
   updateActivityStatusController,
+  updateCoordinatorEnrollmentController,
   updateOpportunityController,
   updateProgramController,
 } from "../controllers/programs.controller.js";
@@ -21,11 +27,15 @@ import { authorize } from "../middlewares/rbac.middleware.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import { uuidParamSchema } from "../validators/common.validator.js";
 import {
+  assignMentorBodySchema,
+  cohortMentorParamsSchema,
   createCohortBodySchema,
   createEvaluationBodySchema,
+  createMentorBodySchema,
   createOpportunityBodySchema,
   createProgramBodySchema,
   updateActivityStatusBodySchema,
+  updateEnrollmentBodySchema,
   updateOpportunityBodySchema,
   updateProgramBodySchema,
 } from "../validators/operations.validator.js";
@@ -38,6 +48,40 @@ programsRoutes.get(
   "/coordinator/dashboard",
   authorize("programs", "view"),
   getCoordinatorDashboardController
+);
+programsRoutes.get(
+  "/coordinator/participants",
+  authorize("participants", "view"),
+  getCoordinatorParticipantsController
+);
+programsRoutes.patch(
+  "/coordinator/enrollments/:id",
+  authorize("participants", "edit"),
+  validateRequest({ params: uuidParamSchema, body: updateEnrollmentBodySchema }),
+  updateCoordinatorEnrollmentController
+);
+programsRoutes.get(
+  "/coordinator/mentors",
+  authorize("staff", "view"),
+  getCoordinatorMentorsController
+);
+programsRoutes.post(
+  "/coordinator/mentors",
+  authorize("training", "create"),
+  validateRequest({ body: createMentorBodySchema }),
+  createCoordinatorMentorController
+);
+programsRoutes.post(
+  "/coordinator/cohorts/:id/mentors",
+  authorize("training", "edit"),
+  validateRequest({ params: uuidParamSchema, body: assignMentorBodySchema }),
+  assignMentorToCohortController
+);
+programsRoutes.delete(
+  "/coordinator/cohorts/:id/mentors/:mentorId",
+  authorize("training", "edit"),
+  validateRequest({ params: cohortMentorParamsSchema }),
+  unassignMentorFromCohortController
 );
 programsRoutes.get("/cohorts", authorize("programs", "view"), listCohortsController);
 programsRoutes.post(

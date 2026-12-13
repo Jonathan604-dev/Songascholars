@@ -18,6 +18,10 @@ import {
   ValidationError,
 } from "../utils/errors.js";
 import { calculateAgeYears } from "../validators/auth.validator.js";
+import {
+  sendApplicationAcceptedEmail,
+  type EmailDispatchResult,
+} from "./email.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export type ApplicationStatus =
@@ -639,10 +643,17 @@ export async function listApplicationsForReview(
   const res = await query(
     `
       SELECT a.id, a.reference, a.applicant_id, u.first_name, u.last_name, u.email,
-             a.opportunity_id, a.program_id, a.status, a.recommendation,
-             a.submitted_at, a.updated_at
+             u.phone, u.country,
+             a.opportunity_id, o.title AS opportunity_title, o.slug AS opportunity_slug,
+             o.category AS opportunity_category,
+             a.program_id, p.name AS program_name, p.short_name AS program_short_name,
+             a.status, a.recommendation,
+             a.personal_info, a.education_info, a.motivation, a.experience_info,
+             a.submitted_at, a.created_at, a.updated_at
       FROM applications a
       INNER JOIN users u ON u.id = a.applicant_id
+      INNER JOIN opportunities o ON o.id = a.opportunity_id
+      INNER JOIN programs p ON p.id = a.program_id
       ${whereClause}
       ORDER BY a.updated_at DESC
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
@@ -791,16 +802,70 @@ export async function applyApplicationDecision(
 
   const appRes = await query<{
     id: string;
+    reference: string;
     applicant_id: string;
     program_id: string;
+    opportunity_id: string;
     status: ApplicationStatus;
-  }>("SELECT id, applicant_id, program_id, status FROM applications WHERE id = $1", [
-    applicationId,
-  ]);
+  }>(
+    "SELECT id, reference, applicant_id, program_id, opportunity_id, status FROM applications WHERE id = $1",
+    [applicationId]
+  );
   const app = appRes.rows[0];
   if (!app) throw new NotFoundError("Application not found");
   assertReviewerProgramScope(user, scope, app.program_id);
   assertTransitionAllowed(app.status, input.status);
+
+  // Fetch applicant + course details for acceptance email & notification deep-link
+  let applicantEmail = "";
+  let applicantFirstName = "Scholar";
+  let courseTitle = "your Songa course";
+  let courseSlug = "";
+  let programName = "Songa Scholars Foundation";
+  if (input.status === "accepted") {
+    const metaRes = await query<{
+      email: string;
+      first_name: string;
+      course_title: string;
+      course_slug: string;
+      program_name: string;
+    }>(
+      `
+        SELECT u.email, u.first_name, o.title AS course_title, o.slug AS course_slug,
+               p.name AS program_name
+        FROM users u
+        JOIN opportunities o ON o.id = $2
+        JOIN programs p ON p.id = $3
+        WHERE u.id = $1
+      `,
+      [app.applicant_id, app.opportunity_id, app.program_id]
+    );
+    const meta = metaRes.rows[0];
+    if (meta) {
+      applicantEmail = meta.email;
+      applicantFirstName = meta.first_name || "Scholar";
+      courseTitle = meta.course_title;
+      courseSlug = meta.course_slug;
+      programName = meta.program_name;
+    }
+  }
+
+  const notificationLink =
+    input.status === "accepted" && courseSlug
+      ? `/applicant/courses/${courseSlug}`
+      : `/applicant/applications/${app.id}`;
+
+  const notificationTitle =
+    input.status === "accepted"
+      ? `Accepted! You can now start "${courseTitle}"`
+      : `Application status updated: ${input.status.replace(/_/g, " ")}`;
+
+  const notificationBody =
+    input.status === "accepted"
+      ? input.note?.trim() ||
+        `Congratulations! Your application for "${courseTitle}" has been accepted. You are now allowed to start studying online.`
+      : input.note ??
+        `Your application status is now ${input.status.replace(/_/g, " ")}.`;
 
   await transaction(async (tx) => {
     await tx.query(
@@ -821,12 +886,7 @@ export async function applyApplicationDecision(
         INSERT INTO notifications (user_id, title, body, category, link)
         VALUES ($1, $2, $3, 'Application', $4)
       `,
-      [
-        app.applicant_id,
-        `Application status updated: ${input.status.replace(/_/g, " ")}`,
-        input.note ?? `Your application status is now ${input.status.replace(/_/g, " ")}.`,
-        `/applicant/applications/${app.id}`,
-      ]
+      [app.applicant_id, notificationTitle, notificationBody, notificationLink]
     );
 
     await tx.query(
@@ -838,6 +898,19 @@ export async function applyApplicationDecision(
     );
   });
 
+  let emailNotification: EmailDispatchResult | undefined;
+  if (input.status === "accepted" && applicantEmail) {
+    emailNotification = await sendApplicationAcceptedEmail({
+      to: applicantEmail,
+      applicantFirstName,
+      courseTitle,
+      courseSlug,
+      programName,
+      reference: app.reference,
+      reviewerNote: input.note,
+    });
+  }
+
   realtimeService.broadcastInvalidation({
     rooms: [`user:${app.applicant_id}`, `program:${app.program_id}`],
     entity: "applications",
@@ -848,10 +921,16 @@ export async function applyApplicationDecision(
   realtimeService.emitToRooms(
     [`user:${app.applicant_id}`],
     SOCKET_EVENTS.NOTIFICATION_NEW,
-    { category: "Application", applicationId: app.id, status: input.status }
+    {
+      category: "Application",
+      title: notificationTitle,
+      applicationId: app.id,
+      status: input.status,
+      courseSlug: courseSlug || undefined,
+    }
   );
 
-  return { id: app.id, status: input.status };
+  return { id: app.id, status: input.status, emailNotification };
 }
 
 export async function enrollAcceptedApplicant(

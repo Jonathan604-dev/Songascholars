@@ -198,10 +198,16 @@ export async function listCmsEvents() {
   const query = getQuery();
   const res = await query(
     `
-      SELECT e.*, COUNT(r.id)::int AS registrations_count
+      SELECT e.*,
+             COALESCE(e.cover_image_url, m.url) AS resolved_cover_image_url,
+             p.name AS program_name,
+             p.short_name AS program_short_name,
+             COUNT(r.id)::int AS registrations_count
       FROM events e
+      LEFT JOIN media_items m ON m.id = e.cover_media_id
+      LEFT JOIN programs p ON p.id = e.program_id
       LEFT JOIN event_registrations r ON r.event_id = e.id
-      GROUP BY e.id
+      GROUP BY e.id, m.url, p.name, p.short_name
       ORDER BY e.date DESC
       LIMIT 200
     `
@@ -215,9 +221,9 @@ export async function createCmsEvent(input: Record<string, unknown>) {
     `
       INSERT INTO events (
         slug, title, category, description, date, start_time, end_time,
-        location, mode, capacity, status, program_id, cover_media_id
+        location, mode, capacity, status, program_id, cover_media_id, cover_image_url
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING *
     `,
     [
@@ -234,6 +240,7 @@ export async function createCmsEvent(input: Record<string, unknown>) {
       input.status ?? "upcoming",
       input.programId ?? null,
       input.coverMediaId ?? null,
+      input.coverImageUrl ?? null,
     ]
   );
 
@@ -255,24 +262,36 @@ export async function updateCmsEvent(eventId: string, patch: Record<string, unkn
     `
       UPDATE events
       SET title = COALESCE($1, title),
-          description = COALESCE($2, description),
-          date = COALESCE($3, date),
-          location = COALESCE($4, location),
-          capacity = COALESCE($5, capacity),
-          status = COALESCE($6, status),
-          cover_media_id = COALESCE($7, cover_media_id),
+          category = COALESCE($2, category),
+          description = COALESCE($3, description),
+          date = COALESCE($4, date),
+          start_time = COALESCE($5, start_time),
+          end_time = COALESCE($6, end_time),
+          location = COALESCE($7, location),
+          mode = COALESCE($8, mode),
+          capacity = COALESCE($9, capacity),
+          status = COALESCE($10, status),
+          program_id = COALESCE($11, program_id),
+          cover_media_id = COALESCE($12, cover_media_id),
+          cover_image_url = COALESCE($13, cover_image_url),
           updated_at = NOW()
-      WHERE id = $8
+      WHERE id = $14
       RETURNING *
     `,
     [
       patch.title ?? null,
+      patch.category ?? null,
       patch.description ?? null,
       patch.date ?? null,
+      patch.startTime ?? null,
+      patch.endTime ?? null,
       patch.location ?? null,
+      patch.mode ?? null,
       patch.capacity ?? null,
       patch.status ?? null,
+      patch.programId ?? null,
       patch.coverMediaId ?? null,
+      patch.coverImageUrl ?? null,
       eventId,
     ]
   );
@@ -295,7 +314,14 @@ export async function deleteCmsEvent(eventId: string) {
   const res = await query("DELETE FROM events WHERE id = $1 RETURNING id", [eventId]);
   if (res.rows.length === 0) throw new NotFoundError("Event not found");
   cacheService.invalidatePrefix("public:");
-  return { deleted: true };
+  realtimeService.broadcastInvalidation({
+    rooms: ["public", "role:content_editor", "role:coordinator", "role:admin"],
+    entity: "events",
+    scope: "public",
+    ids: [eventId],
+    domainEvent: SOCKET_EVENTS.EVENT_UPDATED,
+  });
+  return { deleted: true, id: eventId };
 }
 
 export async function listEventRegistrations(eventId: string) {

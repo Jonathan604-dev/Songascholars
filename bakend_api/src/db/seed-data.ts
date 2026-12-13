@@ -168,7 +168,7 @@ export const DEFAULT_PERMISSION_MATRIX: RoleMatrixConfig = {
     assignments: { actions: ["view"], scope: "assigned" },
     assessments: { actions: ["view"], scope: "assigned" },
     certificates: { actions: ["view"], scope: "assigned" },
-    events: { actions: ["view", "create", "edit"], scope: "assigned" },
+    events: { actions: ["view", "create", "edit", "delete"], scope: "assigned" },
     reports: { actions: ["view", "export"], scope: "assigned" },
     staff: { actions: ["view"], scope: "assigned" },
     settings: { actions: ["view", "edit"], scope: "own" },

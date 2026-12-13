@@ -45,6 +45,38 @@ export const createCohortBodySchema = z
 
 export const updateCohortBodySchema = createCohortBodySchema.partial().strict();
 
+export const updateEnrollmentBodySchema = z
+  .object({
+    progressPercent: z.number().int().min(0).max(100).optional(),
+    status: z.enum(["active", "completed", "withdrawn", "paused"]).optional(),
+  })
+  .strict();
+
+export const createMentorBodySchema = z
+  .object({
+    firstName: z.string().trim().min(2).max(120),
+    lastName: z.string().trim().min(2).max(120),
+    email: z.string().trim().email().max(255),
+    phone: z.string().trim().min(7).max(40).optional(),
+    country: z.string().trim().min(2).max(100).default("Rwanda"),
+    password: z.string().min(8).max(128),
+    cohortId: uuidSchema.optional(),
+  })
+  .strict();
+
+export const assignMentorBodySchema = z
+  .object({
+    mentorId: uuidSchema,
+  })
+  .strict();
+
+export const cohortMentorParamsSchema = z
+  .object({
+    id: uuidSchema,
+    mentorId: uuidSchema,
+  })
+  .strict();
+
 export const createOpportunityBodySchema = z
   .object({
     slug: z
@@ -161,6 +193,7 @@ export const createEventBodySchema = z
     status: z.enum(["upcoming", "past", "cancelled"]).default("upcoming"),
     programId: uuidSchema.optional(),
     coverMediaId: uuidSchema.optional(),
+    coverImageUrl: z.string().trim().max(2000).optional(),
   })
   .strict();
 
