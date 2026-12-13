@@ -27,6 +27,7 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
     programScopeLabel: "Prospective Scholar",
     navItems: [
       { label: "Dashboard", href: "/applicant", icon: "LayoutDashboard", section: "Overview" },
+      { label: "Study Courses", href: "/applicant/courses", icon: "BookOpen", section: "Discover" },
       { label: "Explore Programs", href: "/applicant/programs", icon: "Compass", section: "Discover" },
       { label: "Opportunities", href: "/applicant/opportunities", icon: "Briefcase", section: "Discover" },
       { label: "My Applications", href: "/applicant/applications", icon: "FileText", section: "Applications" },
@@ -93,6 +94,7 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
     navItems: [
       { label: "Dashboard", href: "/coordinator", icon: "LayoutDashboard", section: "Overview" },
       { label: "Assigned Programs", href: "/coordinator/programs", icon: "Layers", section: "Operations" },
+      { label: "Courses", href: "/coordinator/courses", icon: "BookOpen", section: "Operations" },
       { label: "Applications", href: "/coordinator/applications", icon: "FileCheck", section: "Operations" },
       { label: "Participants", href: "/coordinator/participants", icon: "Users", section: "Operations" },
       { label: "Training Sessions", href: "/coordinator/sessions", icon: "Calendar", section: "Operations" },
@@ -190,7 +192,7 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
       { label: "Applications", href: "/admin/applications", icon: "FileCheck", section: "Programs" },
       { label: "Participants", href: "/admin/participants", icon: "GraduationCap", section: "Programs" },
       { label: "Events", href: "/admin/events", icon: "CalendarDays", section: "Public" },
-      { label: "Opportunities", href: "/admin/opportunities", icon: "Briefcase", section: "Public" },
+      { label: "Courses & Opportunities", href: "/admin/opportunities", icon: "BookOpen", section: "Public" },
       { label: "Website Content", href: "/admin/content", icon: "Globe", section: "Public" },
       { label: "Contact Messages", href: "/admin/messages", icon: "Inbox", section: "Public" },
       { label: "Reports", href: "/admin/reports", icon: "BarChart3", section: "Oversight" },
@@ -213,6 +215,7 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
       { label: "Roles & Permissions", href: "/super-admin/roles", icon: "ShieldAlert", section: "Governance" },
       { label: "Organization Management", href: "/super-admin/organization", icon: "Building2", section: "Governance" },
       { label: "Programs", href: "/super-admin/programs", icon: "Layers", section: "Operations" },
+      { label: "Courses & Opportunities", href: "/super-admin/courses", icon: "BookOpen", section: "Operations" },
       { label: "Applications", href: "/super-admin/applications", icon: "FileCheck", section: "Operations" },
       { label: "Staff & Teams", href: "/super-admin/staff", icon: "UserCog", section: "Operations" },
       { label: "Financial Overview", href: "/super-admin/finance", icon: "Wallet", section: "Oversight" },

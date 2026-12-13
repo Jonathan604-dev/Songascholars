@@ -24,6 +24,7 @@ export interface NotificationEvent {
 
 let socketInstance: Socket | null = null;
 const notificationListeners = new Set<(event: NotificationEvent) => void>();
+const cacheInvalidateListeners = new Set<(event: CacheInvalidateEvent) => void>();
 
 export function connectRealtimeSocket(): Socket {
   if (socketInstance) {
@@ -47,6 +48,13 @@ export function connectRealtimeSocket(): Socket {
   socketInstance.on("cache:invalidate", (payload: CacheInvalidateEvent) => {
     if (payload?.entity) {
       void invalidateEntityCache(payload.entity, payload.version);
+      for (const listener of cacheInvalidateListeners) {
+        try {
+          listener(payload);
+        } catch {
+          // Ignore subscriber error
+        }
+      }
     }
   });
 
@@ -85,5 +93,14 @@ export function subscribeLiveNotifications(
   notificationListeners.add(listener);
   return () => {
     notificationListeners.delete(listener);
+  };
+}
+
+export function subscribeCacheInvalidation(
+  listener: (event: CacheInvalidateEvent) => void
+): () => void {
+  cacheInvalidateListeners.add(listener);
+  return () => {
+    cacheInvalidateListeners.delete(listener);
   };
 }

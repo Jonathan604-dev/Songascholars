@@ -6,6 +6,8 @@ import {
   createEvaluation,
   createOpportunity,
   createProgram,
+  deleteOpportunity,
+  getCoordinatorDashboard,
   getProgramKpiReports,
   listCohorts,
   listEvaluations,
@@ -16,6 +18,7 @@ import {
   updateProgram,
 } from "../services/programs.service.js";
 import { UnauthorizedError } from "../utils/errors.js";
+import { sendCachedJson } from "../utils/etag.js";
 
 function requireAuth(req: Request): AuthorizedRequest {
   const authReq = req as AuthorizedRequest;
@@ -127,6 +130,24 @@ export async function updateOpportunityController(req: Request, res: Response, n
   }
 }
 
+export async function deleteOpportunityController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const auth = requireAuth(req);
+    const result = await deleteOpportunity(
+      auth.user!,
+      auth.permissionScope,
+      String(req.params.id)
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function listEvaluationsController(_req: Request, res: Response, next: NextFunction) {
   try {
     const items = await listEvaluations();
@@ -141,6 +162,20 @@ export async function createEvaluationController(req: Request, res: Response, ne
     const auth = requireAuth(req);
     const created = await createEvaluation(auth.user!, auth.permissionScope, req.body);
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getCoordinatorDashboardController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const auth = requireAuth(req);
+    const payload = await getCoordinatorDashboard(auth.user!, auth.permissionScope);
+    sendCachedJson(req, res, payload, "private, max-age=0, must-revalidate");
   } catch (err) {
     next(err);
   }
@@ -165,7 +200,9 @@ export const programsController = {
   listOpportunitiesController,
   createOpportunityController,
   updateOpportunityController,
+  deleteOpportunityController,
   listEvaluationsController,
   createEvaluationController,
+  getCoordinatorDashboardController,
   getProgramReportsController,
 };

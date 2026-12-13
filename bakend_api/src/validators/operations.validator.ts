@@ -74,6 +74,19 @@ export const createOpportunityBodySchema = z
       .enum(["draft", "open", "closing_soon", "closed", "coming_soon"])
       .default("draft"),
     coverMediaId: uuidSchema.optional(),
+    coverImageUrl: z.string().trim().max(2000).optional(),
+    lessons: z
+      .array(
+        z.object({
+          id: z.string().trim().min(1).max(80),
+          title: z.string().trim().min(2).max(200),
+          duration: z.string().trim().max(60).optional(),
+          content: z.string().trim().min(2).max(20000),
+          resourceUrl: z.string().trim().max(2000).optional(),
+        })
+      )
+      .max(60)
+      .default([]),
   })
   .strict();
 

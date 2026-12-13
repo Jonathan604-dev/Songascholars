@@ -1,5 +1,5 @@
-import { OpportunitiesOversightView } from "@/features/oversight/OpportunitiesOversightView";
+import { LiveCoursesManager } from "@/components/courses/LiveCoursesManager";
 
 export default function AdminOpportunitiesPage() {
-  return <OpportunitiesOversightView role="admin" />;
+  return <LiveCoursesManager role="admin" />;
 }

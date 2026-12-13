@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Lato, Merriweather } from "next/font/google";
 import { Toaster } from "sonner";
 import { RouteHistoryTracker } from "@/components/auth/AuthBackButton";
+import { RealtimeSyncProvider } from "@/components/providers/RealtimeSyncProvider";
 import { siteConfig } from "@/lib/config/site.config";
 import "./globals.css";
 
@@ -75,6 +76,7 @@ export default function RootLayout({
           Skip to main content
         </a>
         <RouteHistoryTracker />
+        <RealtimeSyncProvider />
         {children}
         <Toaster
           position="top-right"

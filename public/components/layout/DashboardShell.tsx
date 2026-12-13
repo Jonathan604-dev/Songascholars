@@ -316,7 +316,7 @@ export function DashboardHeader({
   );
 
   return (
-    <header className="no-print sticky top-0 z-30 border-b border-[#E5E7EB] bg-white px-4 py-3 sm:px-6">
+    <header className="no-print sticky top-0 z-30 border-b border-[#9E4A18] bg-[#C26227] px-4 py-3 text-white shadow-sm sm:px-6">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Button
@@ -325,16 +325,16 @@ export function DashboardHeader({
             size="icon"
             onClick={onOpenMobileMenu}
             aria-label="Open navigation menu"
-            className="lg:hidden"
+            className="lg:hidden border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white"
           >
             <Menu className="h-5 w-5" />
           </Button>
           <div className="min-w-0">
-            <h1 className="truncate font-serif text-lg font-bold text-[#14265B] sm:text-xl">
+            <h1 className="truncate font-serif text-lg font-bold text-white sm:text-xl">
               {title}
             </h1>
             {!isDashboardHome && (
-              <Breadcrumbs className="mb-0 hidden sm:block" />
+              <Breadcrumbs className="mb-0 hidden sm:block [&_a]:text-white/85 [&_a:hover]:text-white [&_span]:text-white [&_svg]:text-white/70" />
             )}
           </div>
         </div>
@@ -346,42 +346,44 @@ export function DashboardHeader({
               variant="outline"
               size="sm"
               onClick={onOpenSearch}
-              className="hidden sm:inline-flex gap-2 text-[#64748B]"
+              className="hidden sm:inline-flex gap-2 border-white/30 bg-white/15 text-white hover:bg-white/25 hover:text-white"
             >
               <Search className="h-4 w-4" />
               <span>Search</span>
-              <kbd className="rounded bg-[#F5F6FA] px-1.5 py-0.5 text-[10px] font-bold text-[#14265B]">
+              <kbd className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 ⌘K
               </kbd>
             </Button>
           )}
 
-          <NotificationDropdown
-            notifications={notifications}
-            onMarkRead={(id) =>
-              state.updateDb((db) => ({
-                ...db,
-                notifications: db.notifications.map((n) =>
-                  n.id === id ? { ...n, read: true } : n
-                ),
-              }))
-            }
-            onMarkAllRead={() =>
-              state.updateDb((db) => ({
-                ...db,
-                notifications: db.notifications.map((n) =>
-                  n.userId === user?.id ? { ...n, read: true } : n
-                ),
-              }))
-            }
-            viewAllHref={`${roleDef.baseRoute}/notifications`}
-          />
+          <div className="[&_button]:border-white/30 [&_button]:bg-white/15 [&_button]:text-white [&_button:hover]:bg-white/25">
+            <NotificationDropdown
+              notifications={notifications}
+              onMarkRead={(id) =>
+                state.updateDb((db) => ({
+                  ...db,
+                  notifications: db.notifications.map((n) =>
+                    n.id === id ? { ...n, read: true } : n
+                  ),
+                }))
+              }
+              onMarkAllRead={() =>
+                state.updateDb((db) => ({
+                  ...db,
+                  notifications: db.notifications.map((n) =>
+                    n.userId === user?.id ? { ...n, read: true } : n
+                  ),
+                }))
+              }
+              viewAllHref={`${roleDef.baseRoute}/notifications`}
+            />
+          </div>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-2 rounded-full p-1 hover:bg-[#F5F6FA] cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-full px-2 py-1 hover:bg-white/15 cursor-pointer"
                 aria-label="User menu"
               >
                 <UserAvatar
@@ -390,7 +392,7 @@ export function DashboardHeader({
                   avatarUrl={user?.avatarUrl}
                   size="sm"
                 />
-                <span className="hidden md:inline text-sm font-bold text-[#14265B]">
+                <span className="hidden md:inline text-sm font-bold text-white">
                   {user ? `${user.firstName} ${user.lastName}` : roleDef.label}
                 </span>
               </button>

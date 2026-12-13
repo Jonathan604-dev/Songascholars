@@ -5,6 +5,8 @@ import {
   createEvaluationController,
   createOpportunityController,
   createProgramController,
+  deleteOpportunityController,
+  getCoordinatorDashboardController,
   getProgramReportsController,
   listCohortsController,
   listEvaluationsController,
@@ -32,6 +34,11 @@ export const programsRoutes = Router();
 programsRoutes.use(authenticate);
 
 // Sub-resources mounted BEFORE /:id so static paths never collide
+programsRoutes.get(
+  "/coordinator/dashboard",
+  authorize("programs", "view"),
+  getCoordinatorDashboardController
+);
 programsRoutes.get("/cohorts", authorize("programs", "view"), listCohortsController);
 programsRoutes.post(
   "/cohorts",
@@ -52,6 +59,12 @@ programsRoutes.patch(
   authorize("opportunities", "edit"),
   validateRequest({ params: uuidParamSchema, body: updateOpportunityBodySchema }),
   updateOpportunityController
+);
+programsRoutes.delete(
+  "/opportunities/:id",
+  authorize("opportunities", "delete"),
+  validateRequest({ params: uuidParamSchema }),
+  deleteOpportunityController
 );
 
 programsRoutes.get("/evaluations", authorize("reports", "view"), listEvaluationsController);

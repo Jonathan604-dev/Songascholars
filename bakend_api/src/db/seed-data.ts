@@ -159,7 +159,7 @@ export const DEFAULT_PERMISSION_MATRIX: RoleMatrixConfig = {
   },
   coordinator: {
     programs: { actions: ["view"], scope: "assigned" },
-    opportunities: { actions: ["view", "create", "edit"], scope: "assigned" },
+    opportunities: { actions: ["view", "create", "edit", "delete"], scope: "assigned" },
     applications: { actions: ["view", "edit"], scope: "assigned" },
     participants: { actions: ["view", "edit"], scope: "assigned" },
     training: { actions: ["view", "create", "edit"], scope: "assigned" },

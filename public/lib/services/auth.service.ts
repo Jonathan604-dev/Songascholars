@@ -79,9 +79,18 @@ export const mockAuthService: AuthService = {
         let assignedProgramIds: string[] = [];
         try {
           const meRes = await liveAuthApi.me();
-          assignedProgramIds = meRes.assignedProgramIds ?? [];
+          assignedProgramIds = [...(meRes.assignedProgramIds ?? [])];
         } catch {
           // Optional enrichment
+        }
+
+        // Ensure live coordinator accounts map cleanly to local program records
+        const identityHint = `${liveUser.email} ${liveUser.firstName} ${liveUser.lastName}`.toLowerCase();
+        if (identityHint.includes("girl") && !assignedProgramIds.includes("prg_girls_initiative")) {
+          assignedProgramIds.push("prg_girls_initiative");
+        }
+        if (identityHint.includes("leadership") && !assignedProgramIds.includes("prg_leadership_academy")) {
+          assignedProgramIds.push("prg_leadership_academy");
         }
 
         const syncedUser: User = {
@@ -201,10 +210,69 @@ export const mockAuthService: AuthService = {
     await simulateLatency();
     const store = useDemoStore.getState();
     const normalized = input.email.trim().toLowerCase();
+
+    // Register directly in Neon PostgreSQL when running in live mode
+    if (!normalized.endsWith("@demo.songa.test")) {
+      try {
+        const liveCreated = (await liveAuthApi.register({
+          firstName: input.firstName.trim(),
+          lastName: input.lastName.trim(),
+          email: normalized,
+          phone: input.phone,
+          country: input.country,
+          dateOfBirth: input.dateOfBirth,
+          password: input.password,
+          acceptPrivacyAndTerms: true,
+          newsletterOptIn: Boolean(input.newsletterOptIn),
+          ...(input.guardian ? { guardian: input.guardian } : {}),
+        })) as {
+          user?: { id?: string; email?: string; status?: string };
+          id?: string;
+        };
+
+        const liveUserId = liveCreated?.user?.id ?? liveCreated?.id ?? `usr_${Date.now()}`;
+        const nowIso = new Date().toISOString();
+        const syncedUser: User = {
+          id: liveUserId,
+          firstName: input.firstName.trim(),
+          lastName: input.lastName.trim(),
+          email: normalized,
+          phone: input.phone,
+          country: input.country,
+          dateOfBirth: input.dateOfBirth,
+          role: "applicant",
+          status:
+            (liveCreated?.user?.status as User["status"]) ??
+            "pending_verification",
+          isDemo: true,
+          createdAt: nowIso,
+          guardian: input.guardian,
+        };
+
+        store.updateDb((db) => ({
+          ...db,
+          users: [
+            syncedUser,
+            ...db.users.filter(
+              (u) => u.id !== syncedUser.id && u.email.toLowerCase() !== normalized
+            ),
+          ],
+        }));
+
+        return syncedUser;
+      } catch (err) {
+        throw new Error(
+          err instanceof Error
+            ? err.message
+            : "Could not create account. Please check your details and try again."
+        );
+      }
+    }
+
     if (
       store.db.users.some((u) => u.email.toLowerCase() === normalized)
     ) {
-      throw new Error("An account with this email already exists in the demo.");
+      throw new Error("An account with this email already exists.");
     }
 
     const userId = `usr_reg_${Date.now()}`;
