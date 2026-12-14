@@ -2,23 +2,9 @@ import type { DemoDatabase } from "@/lib/mock-data/seed";
 
 export function getCoordinatorScope(db: DemoDatabase, userId?: string) {
   const user = db.users.find((u) => u.id === userId);
-  const rawAssigned = new Set(user?.assignedProgramIds ?? []);
+  const assignedProgramIds = new Set(user?.assignedProgramIds ?? []);
 
-  let programs = db.programs.filter(
-    (p) => rawAssigned.has(p.id) || rawAssigned.has(p.slug)
-  );
-
-  // Fallback for live Neon accounts whose backend program UUIDs differ from local program IDs
-  if (programs.length === 0 && user) {
-    const hint = `${user.email} ${user.firstName} ${user.lastName}`.toLowerCase();
-    if (hint.includes("girl")) {
-      programs = db.programs.filter((p) => p.slug === "girls-initiative");
-    } else if (hint.includes("leadership")) {
-      programs = db.programs.filter((p) => p.slug === "leadership-academy");
-    }
-  }
-
-  const assignedProgramIds = new Set(programs.map((p) => p.id));
+  const programs = db.programs.filter((p) => assignedProgramIds.has(p.id));
   const activities = db.activities.filter((a) =>
     assignedProgramIds.has(a.programId)
   );

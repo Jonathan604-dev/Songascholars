@@ -31,7 +31,6 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cmsService } from "@/lib/services";
-import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 import type { Opportunity, RoleKey } from "@/types";
@@ -54,53 +53,22 @@ function parseLines(text: string, fallback: string[]): string[] {
 export function OpportunitiesOversightView({
   role,
 }: {
-  role: Extract<RoleKey, "coordinator" | "admin" | "super_admin">;
+  role: Extract<RoleKey, "admin" | "super_admin">;
 }) {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
   const { opportunities, programs, activities } = state.db;
 
-  const coordinatorScope = React.useMemo(
-    () =>
-      role === "coordinator"
-        ? getCoordinatorScope(state.db, actor?.id)
-        : null,
-    [role, state.db, actor?.id]
-  );
-
-  const availablePrograms =
-    role === "coordinator" &&
-    coordinatorScope &&
-    coordinatorScope.programs.length > 0
-      ? coordinatorScope.programs
-      : programs;
-
-  const visibleOpportunities =
-    role === "coordinator" &&
-    coordinatorScope &&
-    coordinatorScope.programs.length > 0
-      ? coordinatorScope.opportunities
-      : opportunities;
-
-  const pageTitle =
-    role === "coordinator"
-      ? availablePrograms.length === 1
-        ? `${availablePrograms[0].shortName} Courses`
-        : "Program Courses"
-      : "Courses & Opportunities";
-
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Opportunity | null>(null);
 
   const [title, setTitle] = React.useState("");
-  const [programId, setProgramId] = React.useState(
-    availablePrograms[0]?.id ?? programs[0]?.id ?? ""
-  );
+  const [programId, setProgramId] = React.useState(programs[0]?.id ?? "");
   const [activityId, setActivityId] = React.useState(
     activities[0]?.id ?? "act_bootcamp"
   );
   const [category, setCategory] =
-    React.useState<Opportunity["category"]>("Course");
+    React.useState<Opportunity["category"]>("Training");
   const [status, setStatus] = React.useState<Opportunity["status"]>("open");
   const [mode, setMode] = React.useState<Opportunity["mode"]>("in_person");
   const [location, setLocation] = React.useState("Kigali, Rwanda");
@@ -127,7 +95,7 @@ export function OpportunitiesOversightView({
   );
 
   const openNew = () => {
-    const defaultProg = availablePrograms[0]?.id ?? programs[0]?.id ?? "";
+    const defaultProg = programs[0]?.id ?? "";
     const firstAct =
       activities.find((a) => a.programId === defaultProg)?.id ??
       activities[0]?.id ??
@@ -136,7 +104,7 @@ export function OpportunitiesOversightView({
     setTitle("");
     setProgramId(defaultProg);
     setActivityId(firstAct);
-    setCategory("Course");
+    setCategory("Training");
     setStatus("open");
     setMode("in_person");
     setLocation("Kigali, Rwanda");
@@ -229,8 +197,8 @@ export function OpportunitiesOversightView({
       );
       toast.success(
         editing
-          ? "Course updated and synced to public program & opportunities pages."
-          : "Course posted! Now live on public program & opportunities pages."
+          ? "Opportunity updated on public /opportunities page."
+          : "Opportunity posted to public /opportunities page."
       );
       setOpen(false);
     } finally {
@@ -288,40 +256,39 @@ export function OpportunitiesOversightView({
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle={pageTitle}>
+      <DashboardShell role={role} pageTitle="Opportunities Management">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[#64748B]">
-              Courses and opportunities published here (non-Draft) immediately
-              appear on the public program catalog and /opportunities pages with
-              their cover image and full details.
+              Opportunities published with a status other than Draft immediately
+              appear on the public /opportunities directory and detail pages.
             </p>
             <PrimaryButton type="button" size="sm" onClick={openNew}>
               <Plus className="mr-1.5 h-4 w-4" />
-              Post New Course
+              Create Opportunity
             </PrimaryButton>
           </div>
 
           <DataTable
-            data={visibleOpportunities}
+            data={opportunities}
             columns={columns}
             compact={state.compactTables}
-            searchPlaceholder="Search courses & opportunities..."
+            searchPlaceholder="Search opportunities..."
           />
 
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>
-                  {editing ? "Edit Course / Opportunity" : "Post New Course"}
+                  {editing ? "Edit Opportunity" : "Create Opportunity"}
                 </DialogTitle>
                 <DialogDescription>
-                  Fill in all course details — cover image, dates, location,
-                  eligibility, benefits, and requirements — shown to applicants.
+                  Complete all opportunity details shown on /opportunities and
+                  its dedicated View Details page.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleSave} className="space-y-4">
-                <FormField id="ov-opp-title" label="Course / Opportunity Title" required>
+                <FormField id="ov-opp-title" label="Opportunity Title" required>
                   <Input
                     id="ov-opp-title"
                     value={title}
@@ -349,7 +316,7 @@ export function OpportunitiesOversightView({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {availablePrograms.map((p) => (
+                        {programs.map((p) => (
                           <SelectItem key={p.id} value={p.id}>
                             {p.name}
                           </SelectItem>
@@ -386,7 +353,6 @@ export function OpportunitiesOversightView({
                       </SelectTrigger>
                       <SelectContent>
                         {[
-                          "Course",
                           "Bootcamp",
                           "Training",
                           "School Session",

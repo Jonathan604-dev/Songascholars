@@ -9,7 +9,7 @@ import type {
   AuthenticatedRequestUser,
   PermissionScope,
 } from "../types/index.js";
-import { ForbiddenError, NotFoundError, ConflictError } from "../utils/errors.js";
+import { ConflictError, ForbiddenError, NotFoundError } from "../utils/errors.js";
 import { hashPassword } from "../utils/password.js";
 import { cacheService } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
@@ -300,11 +300,10 @@ export async function createOpportunity(
       INSERT INTO opportunities (
         slug, title, program_id, activity_id, category, summary, description,
         eligibility, benefits, requirements, age_min, age_max, gender_focus,
-        location, mode, opens_at, deadline, start_date, status, cover_media_id,
-        cover_image_url, lessons
+        location, mode, opens_at, deadline, start_date, status, cover_media_id
       )
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb,
-              $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb)
+              $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
       RETURNING *
     `,
     [
@@ -328,8 +327,6 @@ export async function createOpportunity(
       input.startDate ?? null,
       input.status ?? "draft",
       input.coverMediaId ?? null,
-      input.coverImageUrl ?? null,
-      JSON.stringify(input.lessons ?? []),
     ]
   );
 
@@ -369,16 +366,8 @@ export async function updateOpportunity(
           status = COALESCE($4, status),
           deadline = COALESCE($5, deadline),
           cover_media_id = COALESCE($6, cover_media_id),
-          cover_image_url = COALESCE($7, cover_image_url),
-          lessons = COALESCE($8::jsonb, lessons),
-          category = COALESCE($9, category),
-          location = COALESCE($10, location),
-          mode = COALESCE($11, mode),
-          eligibility = COALESCE($12::jsonb, eligibility),
-          benefits = COALESCE($13::jsonb, benefits),
-          requirements = COALESCE($14::jsonb, requirements),
           updated_at = NOW()
-      WHERE id = $15
+      WHERE id = $7
       RETURNING *
     `,
     [
@@ -388,14 +377,6 @@ export async function updateOpportunity(
       patch.status ?? null,
       patch.deadline ?? null,
       patch.coverMediaId ?? null,
-      patch.coverImageUrl ?? null,
-      patch.lessons !== undefined ? JSON.stringify(patch.lessons) : null,
-      patch.category ?? null,
-      patch.location ?? null,
-      patch.mode ?? null,
-      patch.eligibility !== undefined ? JSON.stringify(patch.eligibility) : null,
-      patch.benefits !== undefined ? JSON.stringify(patch.benefits) : null,
-      patch.requirements !== undefined ? JSON.stringify(patch.requirements) : null,
       opp.id,
     ]
   );
@@ -410,42 +391,6 @@ export async function updateOpportunity(
   });
 
   return updated.rows[0];
-}
-
-export async function deleteOpportunity(
-  user: AuthenticatedRequestUser,
-  scope: PermissionScope | undefined,
-  opportunityId: string
-) {
-  const { query } = getDeps();
-  const existing = await query<{ id: string; program_id: string; title: string }>(
-    "SELECT id, program_id, title FROM opportunities WHERE id = $1",
-    [opportunityId]
-  );
-  const opp = existing.rows[0];
-  if (!opp) throw new NotFoundError("Opportunity not found");
-  assertProgramAccess(user, scope, opp.program_id);
-
-  await query("DELETE FROM opportunities WHERE id = $1", [opp.id]);
-
-  await query(
-    `
-      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-      VALUES ($1, 'opportunity_deleted', 'opportunities', $2, $3, 'success')
-    `,
-    [user.id, opp.id, `Deleted course/opportunity: ${opp.title}`]
-  );
-
-  cacheService.invalidatePrefix("public:");
-  realtimeService.broadcastInvalidation({
-    rooms: ["public", `program:${opp.program_id}`, "role:admin"],
-    entity: "opportunities",
-    scope: "public",
-    ids: [opp.id],
-    domainEvent: SOCKET_EVENTS.OPPORTUNITY_UPDATED,
-  });
-
-  return { deleted: true, id: opp.id };
 }
 
 export async function listEvaluations() {
@@ -504,812 +449,703 @@ export async function getProgramKpiReports() {
   };
 }
 
-export async function getCoordinatorDashboard(
+export async function getCoordinatorOverview(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined
 ) {
-  const { query } = getDeps();
+  const cacheKey = `coordinator:overview:${user.id}:${scope ?? "assigned"}`;
+  const cached = cacheService.get<Record<string, unknown>>(cacheKey);
+  if (cached) return cached;
 
-  // 1. Resolve assigned programs (or all programs for admin/super_admin/all scope)
+  const { query } = getDeps();
   const isAllScope =
     scope === "all" || user.role === "admin" || user.role === "super_admin";
 
+  // 1. Resolve scoped programs
   const programsRes = isAllScope
-    ? await query(
-        `SELECT id, slug, name, short_name AS "shortName", audience, description, mission, status, created_at AS "createdAt"
-         FROM programs ORDER BY name ASC`
+    ? await query<{
+        id: string;
+        slug: string;
+        name: string;
+        short_name: string;
+        audience: string;
+        status: string;
+      }>(
+        "SELECT id, slug, name, short_name, audience, status FROM programs ORDER BY name ASC"
       )
     : user.assignedProgramIds.length > 0
-      ? await query(
-          `SELECT id, slug, name, short_name AS "shortName", audience, description, mission, status, created_at AS "createdAt"
-           FROM programs WHERE id = ANY($1::uuid[]) ORDER BY name ASC`,
+      ? await query<{
+          id: string;
+          slug: string;
+          name: string;
+          short_name: string;
+          audience: string;
+          status: string;
+        }>(
+          "SELECT id, slug, name, short_name, audience, status FROM programs WHERE id = ANY($1::uuid[]) ORDER BY name ASC",
           [user.assignedProgramIds]
         )
       : { rows: [] };
 
-  const programs = programsRes.rows as Array<{
-    id: string;
-    slug: string;
-    name: string;
-    shortName: string;
-    audience: string;
-    description: string;
-    mission: string;
-    status: string;
-    createdAt: string;
-  }>;
+  const programIds = programsRes.rows.map((p) => p.id);
 
-  const programIds = programs.map((p) => p.id);
-
+  // If a coordinator has no assigned programs yet, return clean zeroed real structure
   if (programIds.length === 0) {
     return {
+      coordinator: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      },
       programs: [],
       activities: [],
-      cohorts: [],
-      opportunities: [],
-      applications: [],
-      pendingQueue: [],
-      statusBreakdown: [],
-      upcomingSessions: [],
-      allSessions: [],
-      mentors: [],
-      events: [],
-      announcements: [],
-      recentActivity: [],
       stats: {
-        totalPrograms: 0,
-        totalActivities: 0,
+        assignedProgramsCount: 0,
+        activitiesCount: 0,
+        activeActivitiesCount: 0,
         totalCohorts: 0,
         activeCohorts: 0,
-        totalCourses: 0,
-        openCourses: 0,
+        upcomingCohorts: 0,
+        completedCohorts: 0,
+        totalOpportunities: 0,
+        openOpportunities: 0,
         totalApplications: 0,
         pendingReviews: 0,
-        shortlistedCount: 0,
+        infoRequiredCount: 0,
         acceptedCount: 0,
-        enrolledCount: 0,
+        enrolledApplicationsCount: 0,
+        waitlistedCount: 0,
+        rejectedCount: 0,
         totalParticipants: 0,
-        avgProgressPct: 0,
-        upcomingSessionsCount: 0,
-        totalSessionsCount: 0,
-        attendanceRatePct: 0,
+        activeParticipants: 0,
+        completedParticipants: 0,
+        averageProgressPercent: 0,
         assignedMentorsCount: 0,
+        totalSessions: 0,
+        upcomingSessionsCount: 0,
+        completedSessionsCount: 0,
+        attendanceTotalRecords: 0,
+        attendancePresentCount: 0,
+        attendanceRatePercent: 0,
+        totalEvents: 0,
         upcomingEventsCount: 0,
         totalEventRsvps: 0,
         announcementsCount: 0,
+        unreadNotificationsCount: 0,
       },
+      applicationsByStatus: [],
+      pendingApplications: [],
+      cohorts: [],
+      opportunities: [],
+      upcomingSessions: [],
+      upcomingEvents: [],
+      recentActivity: [],
+      generatedAt: new Date().toISOString(),
     };
   }
 
-  // Batch 1 (5 parallel queries — safe for Neon pool)
-  const [activitiesRes, cohortsRes, opportunitiesRes, applicationsRes, eventsRes] =
-    await Promise.all([
-      query(
-        `SELECT id, program_id AS "programId", name, description, status, planned_year AS "plannedYear", type
-         FROM program_activities
-         WHERE program_id = ANY($1::uuid[])
-         ORDER BY name ASC`,
-        [programIds]
-      ),
-      query(
-        `SELECT c.id, c.activity_id AS "activityId", pa.program_id AS "programId",
-                pa.name AS "activityName", c.name, c.start_date AS "startDate",
-                c.end_date AS "endDate", c.location, c.capacity, c.status,
-                COUNT(DISTINCT e.id)::int AS "enrolledCount",
-                COUNT(DISTINCT cm.mentor_id)::int AS "mentorCount"
-         FROM cohorts c
-         JOIN program_activities pa ON pa.id = c.activity_id
-         LEFT JOIN enrollments e ON e.cohort_id = c.id
-         LEFT JOIN cohort_mentors cm ON cm.cohort_id = c.id
-         WHERE pa.program_id = ANY($1::uuid[])
-         GROUP BY c.id, pa.program_id, pa.name
-         ORDER BY c.start_date DESC`,
-        [programIds]
-      ),
-      query(
-        `SELECT o.id, o.slug, o.title, o.program_id AS "programId", o.activity_id AS "activityId",
-                p.name AS "programName", p.short_name AS "programShortName", p.slug AS "programSlug",
-                pa.name AS "activityName", o.category, o.summary, o.description,
-                o.eligibility, o.benefits, o.requirements,
-                o.age_min AS "ageMin", o.age_max AS "ageMax", o.gender_focus AS "genderFocus",
-                o.location, o.mode, o.opens_at AS "opensAt", o.deadline, o.start_date AS "startDate",
-                o.status, o.cover_media_id AS "coverMediaId",
-                o.cover_image_url AS "coverImageUrl", o.lessons, o.created_at AS "createdAt",
-                COUNT(a.id)::int AS "applicationCount"
-         FROM opportunities o
-         JOIN programs p ON p.id = o.program_id
-         LEFT JOIN program_activities pa ON pa.id = o.activity_id
-         LEFT JOIN applications a ON a.opportunity_id = o.id
-         WHERE o.program_id = ANY($1::uuid[])
-         GROUP BY o.id, p.name, p.short_name, p.slug, pa.name
-         ORDER BY o.created_at DESC`,
-        [programIds]
-      ),
-      query(
-        `SELECT a.id, a.reference, a.applicant_id AS "applicantId",
-                u.first_name || ' ' || u.last_name AS "applicantName",
-                u.email AS "applicantEmail",
-                a.opportunity_id AS "opportunityId", o.title AS "opportunityTitle",
-                a.program_id AS "programId", p.short_name AS "programShortName",
-                a.status, a.submitted_at AS "submittedAt", a.created_at AS "createdAt"
-         FROM applications a
-         JOIN users u ON u.id = a.applicant_id
-         JOIN opportunities o ON o.id = a.opportunity_id
-         JOIN programs p ON p.id = a.program_id
-         WHERE a.program_id = ANY($1::uuid[])
-         ORDER BY COALESCE(a.submitted_at, a.created_at) DESC
-         LIMIT 200`,
-        [programIds]
-      ),
-      query(
-        `SELECT e.id, e.slug, e.title, e.category, e.date, e.start_time AS "startTime",
-                e.end_time AS "endTime", e.location, e.mode, e.capacity, e.status,
-                e.program_id AS "programId",
-                COUNT(er.id)::int AS "rsvpCount"
-         FROM events e
-         LEFT JOIN event_registrations er ON er.event_id = e.id
-         WHERE e.program_id IS NULL OR e.program_id = ANY($1::uuid[])
-         GROUP BY e.id
-         ORDER BY e.date ASC
-         LIMIT 50`,
-        [programIds]
-      ),
-    ]);
+  // Batch 1 (6 parallel queries — safely below Neon WAN pool limit of 8)
+  const [
+    activitiesRes,
+    cohortsRes,
+    opportunitiesRes,
+    appStatusRes,
+    pendingAppsRes,
+    enrollmentsRes,
+  ] = await Promise.all([
+    query<{
+      id: string;
+      program_id: string;
+      name: string;
+      status: string;
+      planned_year: number | null;
+      type: string;
+    }>(
+      `
+        SELECT id, program_id, name, status, planned_year, type
+        FROM program_activities
+        WHERE program_id = ANY($1::uuid[])
+        ORDER BY name ASC
+      `,
+      [programIds]
+    ),
+    query<{
+      id: string;
+      name: string;
+      status: string;
+      start_date: string;
+      end_date: string;
+      location: string;
+      capacity: number;
+      activity_id: string;
+      activity_name: string;
+      program_id: string;
+      program_name: string;
+      enrolled_count: number;
+      mentor_count: number;
+    }>(
+      `
+        SELECT
+          c.id, c.name, c.status, c.start_date, c.end_date, c.location, c.capacity,
+          pa.id AS activity_id, pa.name AS activity_name,
+          p.id AS program_id, p.name AS program_name,
+          COALESCE((SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id), 0) AS enrolled_count,
+          COALESCE((SELECT COUNT(*)::int FROM cohort_mentors cm WHERE cm.cohort_id = c.id), 0) AS mentor_count
+        FROM cohorts c
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        INNER JOIN programs p ON p.id = pa.program_id
+        WHERE pa.program_id = ANY($1::uuid[])
+        ORDER BY c.start_date DESC
+      `,
+      [programIds]
+    ),
+    query<{
+      id: string;
+      slug: string;
+      title: string;
+      category: string;
+      status: string;
+      deadline: string | null;
+      program_id: string;
+      program_name: string;
+      application_count: number;
+    }>(
+      `
+        SELECT
+          o.id, o.slug, o.title, o.category, o.status, o.deadline,
+          o.program_id, p.name AS program_name,
+          COALESCE((SELECT COUNT(*)::int FROM applications a WHERE a.opportunity_id = o.id), 0) AS application_count
+        FROM opportunities o
+        INNER JOIN programs p ON p.id = o.program_id
+        WHERE o.program_id = ANY($1::uuid[])
+        ORDER BY o.updated_at DESC
+        LIMIT 20
+      `,
+      [programIds]
+    ),
+    query<{ status: string; count: number }>(
+      `
+        SELECT status::text AS status, COUNT(*)::int AS count
+        FROM applications
+        WHERE program_id = ANY($1::uuid[])
+        GROUP BY status
+      `,
+      [programIds]
+    ),
+    query<{
+      id: string;
+      reference: string;
+      status: string;
+      recommendation: string | null;
+      submitted_at: string | null;
+      updated_at: string;
+      applicant_name: string;
+      applicant_email: string;
+      opportunity_title: string;
+      program_name: string;
+    }>(
+      `
+        SELECT
+          a.id, a.reference, a.status::text AS status, a.recommendation::text AS recommendation,
+          a.submitted_at, a.updated_at,
+          CONCAT(u.first_name, ' ', u.last_name) AS applicant_name,
+          u.email AS applicant_email,
+          o.title AS opportunity_title,
+          p.name AS program_name
+        FROM applications a
+        INNER JOIN users u ON u.id = a.applicant_id
+        INNER JOIN opportunities o ON o.id = a.opportunity_id
+        INNER JOIN programs p ON p.id = a.program_id
+        WHERE a.program_id = ANY($1::uuid[])
+          AND a.status IN ('submitted', 'under_review', 'information_required')
+        ORDER BY a.updated_at DESC
+        LIMIT 8
+      `,
+      [programIds]
+    ),
+    query<{
+      total: number;
+      active: number;
+      completed: number;
+      avg_progress: number | null;
+    }>(
+      `
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE e.status = 'active')::int AS active,
+          COUNT(*) FILTER (WHERE e.status = 'completed')::int AS completed,
+          COALESCE(ROUND(AVG(e.progress_percent))::int, 0) AS avg_progress
+        FROM enrollments e
+        INNER JOIN cohorts c ON c.id = e.cohort_id
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        WHERE pa.program_id = ANY($1::uuid[])
+      `,
+      [programIds]
+    ),
+  ]);
 
-  const cohorts = cohortsRes.rows as Array<{
-    id: string;
-    status: string;
-    enrolledCount: number;
-    capacity: number;
-  }>;
-  const cohortIds = cohorts.map((c) => c.id);
+  // Batch 2 (6 parallel queries)
+  const [
+    mentorsRes,
+    sessionsRes,
+    attendanceRes,
+    eventsRes,
+    announcementsAndNotifsRes,
+    auditRes,
+  ] = await Promise.all([
+    query<{ count: number }>(
+      `
+        SELECT COUNT(DISTINCT cm.mentor_id)::int AS count
+        FROM cohort_mentors cm
+        INNER JOIN cohorts c ON c.id = cm.cohort_id
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        WHERE pa.program_id = ANY($1::uuid[])
+      `,
+      [programIds]
+    ),
+    query<{
+      id: string;
+      title: string;
+      date: string;
+      start_time: string;
+      end_time: string;
+      location: string | null;
+      status: string;
+      cohort_name: string;
+      trainer_name: string;
+    }>(
+      `
+        SELECT
+          ts.id, ts.title, ts.date::text AS date, ts.start_time, ts.end_time,
+          ts.location, ts.status::text AS status,
+          c.name AS cohort_name,
+          CONCAT(u.first_name, ' ', u.last_name) AS trainer_name
+        FROM training_sessions ts
+        INNER JOIN cohorts c ON c.id = ts.cohort_id
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        INNER JOIN users u ON u.id = ts.trainer_id
+        WHERE pa.program_id = ANY($1::uuid[])
+        ORDER BY ts.date ASC, ts.start_time ASC
+      `,
+      [programIds]
+    ),
+    query<{ total: number; present: number }>(
+      `
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE ar.status IN ('present', 'late'))::int AS present
+        FROM attendance_records ar
+        INNER JOIN training_sessions ts ON ts.id = ar.session_id
+        INNER JOIN cohorts c ON c.id = ts.cohort_id
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        WHERE pa.program_id = ANY($1::uuid[])
+      `,
+      [programIds]
+    ),
+    query<{
+      id: string;
+      slug: string;
+      title: string;
+      category: string;
+      date: string;
+      start_time: string;
+      end_time: string;
+      location: string;
+      mode: string;
+      capacity: number | null;
+      status: string;
+      rsvp_count: number;
+    }>(
+      `
+        SELECT
+          e.id, e.slug, e.title, e.category, e.date::text AS date,
+          e.start_time, e.end_time, e.location, e.mode::text AS mode,
+          e.capacity, e.status::text AS status,
+          COALESCE((SELECT COUNT(*)::int FROM event_registrations er WHERE er.event_id = e.id), 0) AS rsvp_count
+        FROM events e
+        ORDER BY e.date ASC
+        LIMIT 20
+      `
+    ),
+    query<{ announcements_count: number; unread_notifications: number }>(
+      `
+        SELECT
+          (SELECT COUNT(*)::int FROM announcements WHERE program_id = ANY($1::uuid[]) OR program_id IS NULL) AS announcements_count,
+          (SELECT COUNT(*)::int FROM notifications WHERE user_id = $2 AND read_at IS NULL) AS unread_notifications
+      `,
+      [programIds, user.id]
+    ),
+    query<{
+      id: string;
+      module: string;
+      action: string;
+      description: string;
+      status: string;
+      created_at: string;
+    }>(
+      `
+        SELECT id, module, action, description, status::text AS status, created_at
+        FROM audit_logs
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        LIMIT 8
+      `,
+      [user.id]
+    ),
+  ]);
 
-  // Batch 2 (5 parallel queries — enrollments/attendance/sessions/mentors/announcements & audit)
-  const [enrollmentStatsRes, sessionsRes, attendanceRes, mentorsRes, announcementsAuditRes] =
-    await Promise.all([
-      cohortIds.length > 0
-        ? query<{ total: number; avgProgress: number | null }>(
-            `SELECT COUNT(DISTINCT participant_id)::int AS total,
-                    COALESCE(ROUND(AVG(progress_percent))::int, 0) AS "avgProgress"
-             FROM enrollments
-             WHERE cohort_id = ANY($1::uuid[])`,
-            [cohortIds]
-          )
-        : Promise.resolve({ rows: [{ total: 0, avgProgress: 0 }] }),
-      cohortIds.length > 0
-        ? query(
-            `SELECT ts.id, ts.cohort_id AS "cohortId", c.name AS "cohortName",
-                    ts.title, ts.date, ts.start_time AS "startTime", ts.end_time AS "endTime",
-                    ts.location, ts.meeting_link AS "meetingLink", ts.status,
-                    ts.reschedule_reason AS "rescheduleReason",
-                    ts.trainer_id AS "trainerId",
-                    u.first_name || ' ' || u.last_name AS "trainerName"
-             FROM training_sessions ts
-             JOIN cohorts c ON c.id = ts.cohort_id
-             LEFT JOIN users u ON u.id = ts.trainer_id
-             WHERE ts.cohort_id = ANY($1::uuid[])
-             ORDER BY ts.date ASC, ts.start_time ASC
-             LIMIT 100`,
-            [cohortIds]
-          )
-        : Promise.resolve({ rows: [] }),
-      cohortIds.length > 0
-        ? query<{ total: number; present: number }>(
-            `SELECT COUNT(ar.id)::int AS total,
-                    COUNT(ar.id) FILTER (WHERE ar.status IN ('present', 'late'))::int AS present
-             FROM attendance_records ar
-             JOIN training_sessions ts ON ts.id = ar.session_id
-             WHERE ts.cohort_id = ANY($1::uuid[])`,
-            [cohortIds]
-          )
-        : Promise.resolve({ rows: [{ total: 0, present: 0 }] }),
-      cohortIds.length > 0
-        ? query(
-            `SELECT DISTINCT u.id, u.first_name AS "firstName", u.last_name AS "lastName",
-                    u.email, u.status
-             FROM cohort_mentors cm
-             JOIN users u ON u.id = cm.mentor_id
-             WHERE cm.cohort_id = ANY($1::uuid[])
-             ORDER BY u.first_name ASC`,
-            [cohortIds]
-          )
-        : Promise.resolve({ rows: [] }),
-      Promise.all([
-        query(
-          `SELECT a.id, a.title, a.body, a.audience, a.published_at AS "publishedAt",
-                  u.first_name || ' ' || u.last_name AS "authorName"
-           FROM announcements a
-           LEFT JOIN users u ON u.id = a.author_id
-           WHERE a.program_id = ANY($1::uuid[])
-              OR a.audience = 'all_participants'
-           ORDER BY a.published_at DESC
-           LIMIT 20`,
-          [programIds]
-        ),
-        query(
-          `SELECT id, action, module, description, status, created_at AS "timestamp"
-           FROM audit_logs
-           WHERE user_id = $1 OR module IN ('programs', 'opportunities', 'applications', 'learning', 'events')
-           ORDER BY created_at DESC
-           LIMIT 15`,
-          [user.id]
-        ),
-      ]),
-    ]);
+  const statusCountMap = new Map<string, number>();
+  for (const row of appStatusRes.rows) {
+    statusCountMap.set(row.status, Number(row.count));
+  }
 
-  const applications = applicationsRes.rows as Array<{
-    id: string;
-    reference: string;
-    applicantId: string;
-    applicantName: string;
-    applicantEmail: string;
-    opportunityId: string;
-    opportunityTitle: string;
-    programId: string;
-    programShortName: string;
-    status: string;
-    submittedAt: string | null;
-    createdAt: string;
-  }>;
-
-  const opportunities = opportunitiesRes.rows as Array<{
-    id: string;
-    status: string;
-    [key: string]: unknown;
-  }>;
-
-  const sessions = sessionsRes.rows as Array<{
-    id: string;
-    status: string;
-    date: string;
-    [key: string]: unknown;
-  }>;
-
-  const events = eventsRes.rows as Array<{
-    id: string;
-    status: string;
-    rsvpCount: number;
-    [key: string]: unknown;
-  }>;
-
-  const [announcementsRes, auditRes] = announcementsAuditRes;
-
-  const statusOrder = [
-    { key: "submitted", label: "Submitted" },
-    { key: "under_review", label: "Under Review" },
-    { key: "shortlisted", label: "Shortlisted" },
-    { key: "interview_scheduled", label: "Interview" },
-    { key: "accepted", label: "Accepted" },
-    { key: "enrolled", label: "Enrolled" },
-    { key: "waitlisted", label: "Waitlisted" },
-    { key: "rejected", label: "Rejected" },
+  const orderedStatuses = [
+    "submitted",
+    "under_review",
+    "information_required",
+    "accepted",
+    "waitlisted",
+    "enrolled",
+    "rejected",
   ];
-
-  const statusBreakdown = statusOrder.map(({ key, label }) => ({
-    key,
-    status: label,
-    count: applications.filter((a) => a.status === key).length,
+  const applicationsByStatus = orderedStatuses.map((status) => ({
+    status: status.replace(/_/g, " "),
+    rawStatus: status,
+    count: statusCountMap.get(status) ?? 0,
   }));
 
-  const pendingQueue = applications.filter(
-    (a) => a.status === "submitted" || a.status === "under_review"
+  const totalApplications = Array.from(statusCountMap.values()).reduce(
+    (sum, n) => sum + n,
+    0
+  );
+  const pendingReviews =
+    (statusCountMap.get("submitted") ?? 0) +
+    (statusCountMap.get("under_review") ?? 0);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const upcomingSessions = sessionsRes.rows.filter(
+    (s) => s.date >= todayIso && s.status !== "cancelled"
+  );
+  const completedSessionsCount = sessionsRes.rows.filter(
+    (s) => s.status === "completed"
+  ).length;
+
+  const attendanceTotal = attendanceRes.rows[0]?.total ?? 0;
+  const attendancePresent = attendanceRes.rows[0]?.present ?? 0;
+  const attendanceRatePercent =
+    attendanceTotal > 0
+      ? Math.round((attendancePresent / attendanceTotal) * 100)
+      : 0;
+
+  const upcomingEvents = eventsRes.rows.filter(
+    (e) => e.date >= todayIso && e.status !== "cancelled"
+  );
+  const totalEventRsvps = eventsRes.rows.reduce(
+    (sum, e) => sum + Number(e.rsvp_count ?? 0),
+    0
   );
 
-  const upcomingSessions = sessions.filter((s) => s.status === "scheduled");
-  const attRow = attendanceRes.rows[0] ?? { total: 0, present: 0 };
-  const attendanceRatePct =
-    attRow.total > 0 ? Math.round((attRow.present / attRow.total) * 100) : 0;
+  const enr = enrollmentsRes.rows[0] ?? {
+    total: 0,
+    active: 0,
+    completed: 0,
+    avg_progress: 0,
+  };
 
-  const enrRow = enrollmentStatsRes.rows[0] ?? { total: 0, avgProgress: 0 };
-
-  return {
-    programs,
-    activities: activitiesRes.rows,
-    cohorts,
-    opportunities,
-    applications,
-    pendingQueue,
-    statusBreakdown,
-    upcomingSessions: upcomingSessions.slice(0, 10),
-    allSessions: sessions,
-    mentors: mentorsRes.rows,
-    events,
-    announcements: announcementsRes.rows,
-    recentActivity: auditRes.rows,
+  const result = {
+    coordinator: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+    },
+    programs: programsRes.rows.map((p) => ({
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      shortName: p.short_name,
+      audience: p.audience,
+      status: p.status,
+      activitiesCount: activitiesRes.rows.filter((a) => a.program_id === p.id).length,
+      cohortsCount: cohortsRes.rows.filter((c) => c.program_id === p.id).length,
+      opportunitiesCount: opportunitiesRes.rows.filter((o) => o.program_id === p.id).length,
+    })),
+    activities: activitiesRes.rows.map((a) => ({
+      id: a.id,
+      programId: a.program_id,
+      name: a.name,
+      status: a.status,
+      plannedYear: a.planned_year,
+      type: a.type,
+    })),
     stats: {
-      totalPrograms: programs.length,
-      totalActivities: activitiesRes.rows.length,
-      totalCohorts: cohorts.length,
-      activeCohorts: cohorts.filter((c) => c.status !== "completed").length,
-      totalCourses: opportunities.length,
-      openCourses: opportunities.filter(
-        (o) => o.status === "open" || o.status === "closing_soon"
-      ).length,
-      totalApplications: applications.length,
-      pendingReviews: pendingQueue.length,
-      shortlistedCount: applications.filter((a) => a.status === "shortlisted").length,
-      acceptedCount: applications.filter((a) => a.status === "accepted").length,
-      enrolledCount: applications.filter((a) => a.status === "enrolled").length,
-      totalParticipants: Number(enrRow.total ?? 0),
-      avgProgressPct: Number(enrRow.avgProgress ?? 0),
+      assignedProgramsCount: programsRes.rows.length,
+      activitiesCount: activitiesRes.rows.length,
+      activeActivitiesCount: activitiesRes.rows.filter((a) => a.status === "active").length,
+      totalCohorts: cohortsRes.rows.length,
+      activeCohorts: cohortsRes.rows.filter((c) => c.status === "active").length,
+      upcomingCohorts: cohortsRes.rows.filter((c) => c.status === "upcoming").length,
+      completedCohorts: cohortsRes.rows.filter((c) => c.status === "completed").length,
+      totalOpportunities: opportunitiesRes.rows.length,
+      openOpportunities: opportunitiesRes.rows.filter((o) => o.status === "open").length,
+      totalApplications,
+      pendingReviews,
+      infoRequiredCount: statusCountMap.get("information_required") ?? 0,
+      acceptedCount: statusCountMap.get("accepted") ?? 0,
+      enrolledApplicationsCount: statusCountMap.get("enrolled") ?? 0,
+      waitlistedCount: statusCountMap.get("waitlisted") ?? 0,
+      rejectedCount: statusCountMap.get("rejected") ?? 0,
+      totalParticipants: Number(enr.total),
+      activeParticipants: Number(enr.active),
+      completedParticipants: Number(enr.completed),
+      averageProgressPercent: Number(enr.avg_progress ?? 0),
+      assignedMentorsCount: Number(mentorsRes.rows[0]?.count ?? 0),
+      totalSessions: sessionsRes.rows.length,
       upcomingSessionsCount: upcomingSessions.length,
-      totalSessionsCount: sessions.length,
-      attendanceRatePct,
-      assignedMentorsCount: mentorsRes.rows.length,
-      upcomingEventsCount: events.filter((e) => e.status === "upcoming").length,
-      totalEventRsvps: events.reduce((acc, e) => acc + Number(e.rsvpCount ?? 0), 0),
-      announcementsCount: announcementsRes.rows.length,
+      completedSessionsCount,
+      attendanceTotalRecords: attendanceTotal,
+      attendancePresentCount: attendancePresent,
+      attendanceRatePercent,
+      totalEvents: eventsRes.rows.length,
+      upcomingEventsCount: upcomingEvents.length,
+      totalEventRsvps,
+      announcementsCount: Number(announcementsAndNotifsRes.rows[0]?.announcements_count ?? 0),
+      unreadNotificationsCount: Number(announcementsAndNotifsRes.rows[0]?.unread_notifications ?? 0),
     },
+    applicationsByStatus,
+    pendingApplications: pendingAppsRes.rows.map((a) => ({
+      id: a.id,
+      reference: a.reference,
+      status: a.status,
+      recommendation: a.recommendation,
+      submittedAt: a.submitted_at,
+      updatedAt: a.updated_at,
+      applicantName: a.applicant_name,
+      applicantEmail: a.applicant_email,
+      opportunityTitle: a.opportunity_title,
+      programName: a.program_name,
+    })),
+    cohorts: cohortsRes.rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      status: c.status,
+      startDate: c.start_date,
+      endDate: c.end_date,
+      location: c.location,
+      capacity: Number(c.capacity),
+      enrolledCount: Number(c.enrolled_count),
+      mentorCount: Number(c.mentor_count),
+      activityName: c.activity_name,
+      programName: c.program_name,
+    })),
+    opportunities: opportunitiesRes.rows.map((o) => ({
+      id: o.id,
+      slug: o.slug,
+      title: o.title,
+      category: o.category,
+      status: o.status,
+      deadline: o.deadline,
+      programName: o.program_name,
+      applicationCount: Number(o.application_count),
+    })),
+    upcomingSessions: upcomingSessions.slice(0, 6).map((s) => ({
+      id: s.id,
+      title: s.title,
+      date: s.date,
+      startTime: s.start_time,
+      endTime: s.end_time,
+      location: s.location,
+      status: s.status,
+      cohortName: s.cohort_name,
+      trainerName: s.trainer_name,
+    })),
+    upcomingEvents: upcomingEvents.slice(0, 6).map((e) => ({
+      id: e.id,
+      slug: e.slug,
+      title: e.title,
+      category: e.category,
+      date: e.date,
+      startTime: e.start_time,
+      endTime: e.end_time,
+      location: e.location,
+      mode: e.mode,
+      capacity: e.capacity,
+      status: e.status,
+      rsvpCount: Number(e.rsvp_count),
+    })),
+    recentActivity: auditRes.rows.map((l) => ({
+      id: l.id,
+      module: l.module,
+      action: l.action,
+      description: l.description,
+      status: l.status,
+      timestamp: l.created_at,
+    })),
+    generatedAt: new Date().toISOString(),
   };
+
+  cacheService.set(cacheKey, result, 20);
+  return result;
 }
 
-export async function getCoordinatorParticipants(
+export async function listCoordinatorMentors(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined
 ) {
-  const { query } = getDeps();
+  const cacheKey = `coordinator:mentors:${user.id}:${scope ?? "assigned"}`;
+  const cached = cacheService.get<Record<string, unknown>>(cacheKey);
+  if (cached) return cached;
 
-  const isAllScope =
-    scope === "all" || user.role === "admin" || user.role === "super_admin";
-
-  const programIds: string[] = isAllScope
-    ? (
-        await query<{ id: string }>("SELECT id FROM programs ORDER BY name ASC")
-      ).rows.map((r) => r.id)
-    : user.assignedProgramIds;
-
-  // Fetch all applicants & participants across the coordinator's program(s) (plus all newly registered applicants so coordinators can see & guide learners)
-  const usersRes = await query<{
-    id: string;
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string | null;
-    country: string | null;
-    dateOfBirth: string | null;
-    role: string;
-    status: string;
-    createdAt: string;
-    lastLoginAt: string | null;
-    guardianName: string | null;
-    guardianRelationship: string | null;
-    guardianPhone: string | null;
-    guardianEmail: string | null;
-    guardianConsentGiven: boolean | null;
-  }>(
-    `
-      SELECT DISTINCT u.id, u.first_name AS "firstName", u.last_name AS "lastName",
-             u.email, u.phone, u.country, u.date_of_birth AS "dateOfBirth",
-             u.role, u.status, u.created_at AS "createdAt", u.last_login_at AS "lastLoginAt",
-             gc.guardian_name AS "guardianName", gc.relationship AS "guardianRelationship",
-             gc.guardian_phone AS "guardianPhone", gc.guardian_email AS "guardianEmail",
-             gc.consent_given AS "guardianConsentGiven"
-      FROM users u
-      LEFT JOIN guardian_consents gc ON gc.user_id = u.id
-      LEFT JOIN applications a ON a.applicant_id = u.id
-      LEFT JOIN enrollments e ON e.participant_id = u.id
-      LEFT JOIN cohorts c ON c.id = e.cohort_id
-      LEFT JOIN program_activities pa ON pa.id = c.activity_id
-      WHERE u.role IN ('applicant', 'participant')
-        AND (
-          $1::boolean = TRUE
-          OR a.program_id = ANY($2::uuid[])
-          OR pa.program_id = ANY($2::uuid[])
-          OR u.role = 'applicant'
-        )
-      ORDER BY u.created_at DESC
-      LIMIT 300
-    `,
-    [isAllScope, programIds]
-  );
-
-  const userIds = usersRes.rows.map((u) => u.id);
-  if (userIds.length === 0) {
-    return {
-      items: [],
-      stats: {
-        totalUsers: 0,
-        enrolledParticipants: 0,
-        activeApplicants: 0,
-        avgProgressPct: 0,
-        avgAttendancePct: 0,
-        completedEnrollments: 0,
-      },
-    };
-  }
-
-  // Batch 1 (4 parallel queries — safe for Neon pool)
-  const [enrollmentsRes, applicationsRes, attendanceRes, subCertRes] =
-    await Promise.all([
-      query<{
-        enrollmentId: string;
-        participantId: string;
-        cohortId: string;
-        cohortName: string;
-        programId: string;
-        programName: string;
-        status: string;
-        progressPercent: number;
-        createdAt: string;
-      }>(
-        `
-          SELECT e.id AS "enrollmentId", e.participant_id AS "participantId",
-                 e.cohort_id AS "cohortId", c.name AS "cohortName",
-                 pa.program_id AS "programId", p.short_name AS "programName",
-                 e.status, e.progress_percent AS "progressPercent", e.created_at AS "createdAt"
-          FROM enrollments e
-          JOIN cohorts c ON c.id = e.cohort_id
-          JOIN program_activities pa ON pa.id = c.activity_id
-          JOIN programs p ON p.id = pa.program_id
-          WHERE e.participant_id = ANY($1::uuid[])
-            AND ($2::boolean = TRUE OR pa.program_id = ANY($3::uuid[]))
-          ORDER BY e.created_at DESC
-        `,
-        [userIds, isAllScope, programIds]
-      ),
-      query<{
-        id: string;
-        reference: string;
-        applicantId: string;
-        opportunityTitle: string;
-        opportunitySlug: string;
-        programName: string;
-        status: string;
-        educationInfo: Record<string, unknown>;
-        motivation: Record<string, unknown>;
-        experienceInfo: Record<string, unknown>;
-        submittedAt: string | null;
-        createdAt: string;
-      }>(
-        `
-          SELECT a.id, a.reference, a.applicant_id AS "applicantId",
-                 o.title AS "opportunityTitle", o.slug AS "opportunitySlug",
-                 p.short_name AS "programName", a.status,
-                 a.education_info AS "educationInfo", a.motivation,
-                 a.experience_info AS "experienceInfo",
-                 a.submitted_at AS "submittedAt", a.created_at AS "createdAt"
-          FROM applications a
-          JOIN opportunities o ON o.id = a.opportunity_id
-          JOIN programs p ON p.id = a.program_id
-          WHERE a.applicant_id = ANY($1::uuid[])
-            AND ($2::boolean = TRUE OR a.program_id = ANY($3::uuid[]))
-          ORDER BY COALESCE(a.submitted_at, a.created_at) DESC
-        `,
-        [userIds, isAllScope, programIds]
-      ),
-      query<{
-        participantId: string;
-        total: number;
-        present: number;
-      }>(
-        `
-          SELECT ar.participant_id AS "participantId",
-                 COUNT(ar.id)::int AS total,
-                 COUNT(ar.id) FILTER (WHERE ar.status IN ('present', 'late'))::int AS present
-          FROM attendance_records ar
-          WHERE ar.participant_id = ANY($1::uuid[])
-          GROUP BY ar.participant_id
-        `,
-        [userIds]
-      ),
-      Promise.all([
-        query<{ participantId: string; count: number }>(
-          `SELECT participant_id AS "participantId", COUNT(*)::int AS count
-           FROM submissions
-           WHERE participant_id = ANY($1::uuid[]) AND status <> 'not_started'
-           GROUP BY participant_id`,
-          [userIds]
-        ),
-        query<{ participantId: string; count: number }>(
-          `SELECT participant_id AS "participantId", COUNT(*)::int AS count
-           FROM certificates
-           WHERE participant_id = ANY($1::uuid[]) AND status = 'issued'
-           GROUP BY participant_id`,
-          [userIds]
-        ),
-      ]),
-    ]);
-
-  const [subsRes, certsRes] = subCertRes;
-
-  const enrollmentsByUser = new Map<string, typeof enrollmentsRes.rows>();
-  for (const row of enrollmentsRes.rows) {
-    const list = enrollmentsByUser.get(row.participantId) ?? [];
-    list.push(row);
-    enrollmentsByUser.set(row.participantId, list);
-  }
-
-  const appsByUser = new Map<string, typeof applicationsRes.rows>();
-  for (const row of applicationsRes.rows) {
-    const list = appsByUser.get(row.applicantId) ?? [];
-    list.push(row);
-    appsByUser.set(row.applicantId, list);
-  }
-
-  const attByUser = new Map(
-    attendanceRes.rows.map((r) => [r.participantId, r])
-  );
-  const subsByUser = new Map(
-    subsRes.rows.map((r) => [r.participantId, r.count])
-  );
-  const certsByUser = new Map(
-    certsRes.rows.map((r) => [r.participantId, r.count])
-  );
-
-  const items = usersRes.rows.map((u) => {
-    const userEnrollments = enrollmentsByUser.get(u.id) ?? [];
-    const userApps = appsByUser.get(u.id) ?? [];
-    const att = attByUser.get(u.id) ?? { total: 0, present: 0 };
-    const attendanceRatePct =
-      att.total > 0 ? Math.round((att.present / att.total) * 100) : 0;
-
-    const primaryEnrollment = userEnrollments[0] ?? null;
-    const avgUserProgress =
-      userEnrollments.length > 0
-        ? Math.round(
-            userEnrollments.reduce((s, e) => s + Number(e.progressPercent), 0) /
-              userEnrollments.length
-          )
-        : 0;
-
-    return {
-      id: u.id,
-      firstName: u.firstName,
-      lastName: u.lastName,
-      email: u.email,
-      phone: u.phone,
-      country: u.country,
-      dateOfBirth: u.dateOfBirth,
-      role: u.role,
-      status: u.status,
-      createdAt: u.createdAt,
-      lastLoginAt: u.lastLoginAt,
-      guardian: u.guardianName
-        ? {
-            guardianName: u.guardianName,
-            relationship: u.guardianRelationship ?? "",
-            guardianPhone: u.guardianPhone ?? "",
-            guardianEmail: u.guardianEmail,
-            consentGiven: Boolean(u.guardianConsentGiven),
-          }
-        : null,
-      enrollments: userEnrollments,
-      primaryEnrollment,
-      applications: userApps,
-      latestApplication: userApps[0] ?? null,
-      progressPercent: avgUserProgress,
-      attendanceTotal: att.total,
-      attendancePresent: att.present,
-      attendanceRatePct,
-      assignmentsSubmitted: subsByUser.get(u.id) ?? 0,
-      certificatesCount: certsByUser.get(u.id) ?? 0,
-    };
-  });
-
-  const enrolledItems = items.filter((i) => i.enrollments.length > 0);
-  const avgProgressPct =
-    enrolledItems.length > 0
-      ? Math.round(
-          enrolledItems.reduce((s, i) => s + i.progressPercent, 0) /
-            enrolledItems.length
-        )
-      : 0;
-  const withAttendance = items.filter((i) => i.attendanceTotal > 0);
-  const avgAttendancePct =
-    withAttendance.length > 0
-      ? Math.round(
-          withAttendance.reduce((s, i) => s + i.attendanceRatePct, 0) /
-            withAttendance.length
-        )
-      : 0;
-
-  return {
-    items,
-    stats: {
-      totalUsers: items.length,
-      enrolledParticipants: enrolledItems.length,
-      activeApplicants: items.filter((i) => i.enrollments.length === 0).length,
-      avgProgressPct,
-      avgAttendancePct,
-      completedEnrollments: enrollmentsRes.rows.filter(
-        (e) => e.status === "completed"
-      ).length,
-    },
-  };
-}
-
-export async function updateCoordinatorEnrollment(
-  user: AuthenticatedRequestUser,
-  scope: PermissionScope | undefined,
-  enrollmentId: string,
-  patch: { progressPercent?: number; status?: string }
-) {
-  const { query } = getDeps();
-  const existing = await query<{
-    id: string;
-    participant_id: string;
-    program_id: string;
-  }>(
-    `
-      SELECT e.id, e.participant_id, pa.program_id
-      FROM enrollments e
-      JOIN cohorts c ON c.id = e.cohort_id
-      JOIN program_activities pa ON pa.id = c.activity_id
-      WHERE e.id = $1
-    `,
-    [enrollmentId]
-  );
-  const row = existing.rows[0];
-  if (!row) throw new NotFoundError("Enrollment not found");
-  assertProgramAccess(user, scope, row.program_id);
-
-  const updated = await query(
-    `
-      UPDATE enrollments
-      SET progress_percent = COALESCE($1, progress_percent),
-          status = COALESCE($2, status),
-          updated_at = NOW()
-      WHERE id = $3
-      RETURNING id, participant_id AS "participantId", cohort_id AS "cohortId",
-                status, progress_percent AS "progressPercent", updated_at AS "updatedAt"
-    `,
-    [patch.progressPercent ?? null, patch.status ?? null, row.id]
-  );
-
-  await query(
-    `
-      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-      VALUES ($1, 'enrollment_updated', 'learning', $2, $3, 'success')
-    `,
-    [
-      user.id,
-      row.id,
-      `Updated participant enrollment progress=${patch.progressPercent ?? "unchanged"} status=${patch.status ?? "unchanged"}`,
-    ]
-  );
-
-  realtimeService.broadcastInvalidation({
-    rooms: [`user:${row.participant_id}`, `program:${row.program_id}`],
-    entity: "learning",
-    scope: "program",
-    ids: [row.id],
-  });
-
-  return updated.rows[0];
-}
-
-export async function getCoordinatorMentors(
-  user: AuthenticatedRequestUser,
-  scope: PermissionScope | undefined
-) {
   const { query } = getDeps();
   const isAllScope =
     scope === "all" || user.role === "admin" || user.role === "super_admin";
 
-  const programIds: string[] = isAllScope
-    ? (
-        await query<{ id: string }>("SELECT id FROM programs ORDER BY name ASC")
-      ).rows.map((r) => r.id)
-    : user.assignedProgramIds;
+  const programsRes = isAllScope
+    ? await query<{ id: string; name: string }>(
+        "SELECT id, name FROM programs ORDER BY name ASC"
+      )
+    : user.assignedProgramIds.length > 0
+      ? await query<{ id: string; name: string }>(
+          "SELECT id, name FROM programs WHERE id = ANY($1::uuid[]) ORDER BY name ASC",
+          [user.assignedProgramIds]
+        )
+      : { rows: [] };
 
-  const [mentorsRes, cohortsRes, assignmentsRes, sessionsCountRes] =
-    await Promise.all([
-      query<{
-        id: string;
-        firstName: string;
-        lastName: string;
-        email: string;
-        phone: string | null;
-        country: string | null;
-        status: string;
-        createdAt: string;
-        lastLoginAt: string | null;
-      }>(
-        `
-          SELECT id, first_name AS "firstName", last_name AS "lastName",
-                 email, phone, country, status,
-                 created_at AS "createdAt", last_login_at AS "lastLoginAt"
-          FROM users
-          WHERE role = 'mentor'
-          ORDER BY first_name ASC, last_name ASC
-          LIMIT 200
-        `
-      ),
-      programIds.length > 0
-        ? query<{
-            id: string;
-            name: string;
-            programId: string;
-            programName: string;
-            activityName: string;
-            status: string;
-          }>(
-            `
-              SELECT c.id, c.name, pa.program_id AS "programId",
-                     p.short_name AS "programName", pa.name AS "activityName", c.status
-              FROM cohorts c
-              JOIN program_activities pa ON pa.id = c.activity_id
-              JOIN programs p ON p.id = pa.program_id
-              WHERE pa.program_id = ANY($1::uuid[])
-              ORDER BY c.start_date DESC
-            `,
-            [programIds]
-          )
-        : Promise.resolve({ rows: [] }),
-      query<{
-        mentorId: string;
-        cohortId: string;
-        cohortName: string;
-        programId: string;
-        programName: string;
-      }>(
-        `
-          SELECT cm.mentor_id AS "mentorId", cm.cohort_id AS "cohortId",
-                 c.name AS "cohortName", pa.program_id AS "programId",
-                 p.short_name AS "programName"
-          FROM cohort_mentors cm
-          JOIN cohorts c ON c.id = cm.cohort_id
-          JOIN program_activities pa ON pa.id = c.activity_id
-          JOIN programs p ON p.id = pa.program_id
-          ORDER BY cm.assigned_at DESC
-        `
-      ),
-      query<{
-        trainerId: string;
-        totalSessions: number;
-        upcomingSessions: number;
-      }>(
-        `
-          SELECT trainer_id AS "trainerId",
-                 COUNT(*)::int AS "totalSessions",
-                 COUNT(*) FILTER (WHERE status = 'scheduled')::int AS "upcomingSessions"
-          FROM training_sessions
-          GROUP BY trainer_id
-        `
-      ),
-    ]);
+  const programIds = programsRes.rows.map((p) => p.id);
 
-  const cohortsByMentor = new Map<string, typeof assignmentsRes.rows>();
-  for (const row of assignmentsRes.rows) {
-    const list = cohortsByMentor.get(row.mentorId) ?? [];
-    list.push(row);
-    cohortsByMentor.set(row.mentorId, list);
-  }
+  const [mentorsRes, cohortsRes, assignmentsRes, sessionsRes] = await Promise.all([
+    query<{
+      id: string;
+      first_name: string;
+      last_name: string;
+      email: string;
+      phone: string | null;
+      country: string | null;
+      status: string;
+      created_at: string;
+    }>(
+      `SELECT id, first_name, last_name, email, phone, country, status::text AS status, created_at
+       FROM users
+       WHERE role = 'mentor'
+       ORDER BY first_name ASC, last_name ASC`
+    ),
+    programIds.length > 0
+      ? query<{
+          id: string;
+          name: string;
+          status: string;
+          location: string;
+          capacity: number;
+          program_id: string;
+          program_name: string;
+          activity_name: string;
+          enrolled_count: number;
+        }>(
+          `SELECT
+             c.id, c.name, c.status::text AS status, c.location, c.capacity,
+             p.id AS program_id, p.name AS program_name, pa.name AS activity_name,
+             COALESCE((SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id), 0) AS enrolled_count
+           FROM cohorts c
+           INNER JOIN program_activities pa ON pa.id = c.activity_id
+           INNER JOIN programs p ON p.id = pa.program_id
+           WHERE pa.program_id = ANY($1::uuid[])
+           ORDER BY c.start_date DESC`,
+          [programIds]
+        )
+      : Promise.resolve({ rows: [] }),
+    programIds.length > 0
+      ? query<{ cohort_id: string; mentor_id: string; assigned_at: string }>(
+          `SELECT cm.cohort_id, cm.mentor_id, cm.assigned_at
+           FROM cohort_mentors cm
+           INNER JOIN cohorts c ON c.id = cm.cohort_id
+           INNER JOIN program_activities pa ON pa.id = c.activity_id
+           WHERE pa.program_id = ANY($1::uuid[])`,
+          [programIds]
+        )
+      : Promise.resolve({ rows: [] }),
+    programIds.length > 0
+      ? query<{ trainer_id: string; count: number }>(
+          `SELECT ts.trainer_id, COUNT(*)::int AS count
+           FROM training_sessions ts
+           INNER JOIN cohorts c ON c.id = ts.cohort_id
+           INNER JOIN program_activities pa ON pa.id = c.activity_id
+           WHERE pa.program_id = ANY($1::uuid[])
+           GROUP BY ts.trainer_id`,
+          [programIds]
+        )
+      : Promise.resolve({ rows: [] }),
+  ]);
 
-  const sessionsByMentor = new Map(
-    sessionsCountRes.rows.map((r) => [r.trainerId, r])
+  const cohortMap = new Map(cohortsRes.rows.map((c) => [c.id, c]));
+  const sessionCountByMentor = new Map(
+    sessionsRes.rows.map((r) => [r.trainer_id, Number(r.count)])
   );
-  const programIdSet = new Set(programIds);
 
-  const items = mentorsRes.rows.map((m) => {
-    const assignedCohorts = cohortsByMentor.get(m.id) ?? [];
-    const sess = sessionsByMentor.get(m.id) ?? {
-      totalSessions: 0,
-      upcomingSessions: 0,
-    };
-    const isAssignedToMyProgram = assignedCohorts.some(
-      (c) => isAllScope || programIdSet.has(c.programId)
+  const mentors = mentorsRes.rows.map((m) => {
+    const myAssignments = assignmentsRes.rows.filter((a) => a.mentor_id === m.id);
+    const assignedCohorts = myAssignments
+      .map((a) => cohortMap.get(a.cohort_id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c))
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        status: c.status,
+        programName: c.program_name,
+        activityName: c.activity_name,
+        enrolledCount: Number(c.enrolled_count),
+        capacity: Number(c.capacity),
+      }));
+
+    const participantLoad = assignedCohorts.reduce(
+      (sum, c) => sum + c.enrolledCount,
+      0
     );
+
     return {
-      ...m,
+      id: m.id,
+      firstName: m.first_name,
+      lastName: m.last_name,
+      email: m.email,
+      phone: m.phone ?? "",
+      country: m.country ?? "Rwanda",
+      status: m.status,
+      createdAt: m.created_at,
       assignedCohorts,
-      isAssignedToMyProgram,
-      totalSessions: sess.totalSessions,
-      upcomingSessions: sess.upcomingSessions,
+      participantLoad,
+      sessionsCount: sessionCountByMentor.get(m.id) ?? 0,
     };
   });
 
-  return {
-    items,
-    cohorts: cohortsRes.rows,
+  const assignedMentorsCount = mentors.filter(
+    (m) => m.assignedCohorts.length > 0
+  ).length;
+  const totalParticipantsCovered = cohortsRes.rows
+    .filter((c) => assignmentsRes.rows.some((a) => a.cohort_id === c.id))
+    .reduce((sum, c) => sum + Number(c.enrolled_count), 0);
+
+  const result = {
+    programs: programsRes.rows,
     stats: {
-      totalMentors: items.length,
-      activeMentors: items.filter((m) => m.status === "active").length,
-      assignedToProgramCohorts: items.filter((m) => m.isAssignedToMyProgram)
-        .length,
-      totalMentorSessions: items.reduce((s, m) => s + m.totalSessions, 0),
+      totalMentors: mentors.length,
+      assignedMentors: assignedMentorsCount,
+      unassignedMentors: mentors.length - assignedMentorsCount,
+      totalCohorts: cohortsRes.rows.length,
+      totalParticipantsCovered,
     },
+    cohorts: cohortsRes.rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      status: c.status,
+      location: c.location,
+      capacity: Number(c.capacity),
+      enrolledCount: Number(c.enrolled_count),
+      programName: c.program_name,
+      activityName: c.activity_name,
+    })),
+    mentors,
   };
+
+  cacheService.set(cacheKey, result, 20);
+  return result;
 }
 
 export async function createCoordinatorMentor(
@@ -1328,72 +1164,81 @@ export async function createCoordinatorMentor(
   const { query, transaction } = getDeps();
   const normalizedEmail = input.email.trim().toLowerCase();
 
-  const existing = await query<{ id: string }>(
-    "SELECT id FROM users WHERE email = $1",
-    [normalizedEmail]
-  );
+  const existing = await query("SELECT id FROM users WHERE LOWER(email) = $1", [
+    normalizedEmail,
+  ]);
   if (existing.rows.length > 0) {
-    throw new ConflictError("A user account with this email already exists");
+    throw new ConflictError("An account with this email already exists");
   }
 
+  let cohortProgramId: string | null = null;
   if (input.cohortId) {
-    const cohortRes = await query<{ program_id: string }>(
-      `SELECT pa.program_id FROM cohorts c JOIN program_activities pa ON pa.id = c.activity_id WHERE c.id = $1`,
+    const cohRes = await query<{ program_id: string }>(
+      `SELECT pa.program_id
+       FROM cohorts c
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       WHERE c.id = $1`,
       [input.cohortId]
     );
-    const cohort = cohortRes.rows[0];
-    if (!cohort) throw new NotFoundError("Cohort not found");
-    assertProgramAccess(user, scope, cohort.program_id);
+    if (!cohRes.rows[0]) throw new NotFoundError("Cohort not found");
+    cohortProgramId = cohRes.rows[0].program_id;
+    assertProgramAccess(user, scope, cohortProgramId);
   }
 
   const passwordHash = await hashPassword(input.password);
 
   const created = await transaction(async (tx) => {
-    const userRes = await tx.query<{
+    const uRes = await tx.query<{
       id: string;
-      firstName: string;
-      lastName: string;
+      first_name: string;
+      last_name: string;
       email: string;
-      role: string;
-      status: string;
     }>(
-      `
-        INSERT INTO users (first_name, last_name, email, password_hash, phone, country, role, status)
-        VALUES ($1, $2, $3, $4, $5, $6, 'mentor', 'active')
-        RETURNING id, first_name AS "firstName", last_name AS "lastName", email, role, status
-      `,
+      `INSERT INTO users (
+         first_name, last_name, email, phone, country, role, status, password_hash
+       )
+       VALUES ($1, $2, $3, $4, $5, 'mentor', 'active', $6)
+       RETURNING id, first_name, last_name, email`,
       [
         input.firstName.trim(),
         input.lastName.trim(),
         normalizedEmail,
-        passwordHash,
         input.phone?.trim() || null,
         input.country?.trim() || "Rwanda",
+        passwordHash,
       ]
     );
-    const mentor = userRes.rows[0];
-    if (!mentor) throw new Error("Failed to create mentor account");
+    const mentor = uRes.rows[0];
+    if (!mentor) {
+      throw new Error("Failed to create mentor record");
+    }
 
     if (input.cohortId) {
       await tx.query(
-        `INSERT INTO cohort_mentors (cohort_id, mentor_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        `INSERT INTO cohort_mentors (cohort_id, mentor_id)
+         VALUES ($1, $2)
+         ON CONFLICT DO NOTHING`,
         [input.cohortId, mentor.id]
       );
     }
 
     await tx.query(
-      `
-        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-        VALUES ($1, 'mentor_created', 'staff', $2, $3, 'success')
-      `,
-      [user.id, mentor.id, `Created mentor account: ${mentor.email}`]
+      `INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+       VALUES ($1, 'mentor_created', 'programs', $2, $3, 'success')`,
+      [user.id, mentor.id, `Created mentor ${mentor.first_name} ${mentor.last_name} (${mentor.email})`]
     );
 
     return mentor;
   });
 
+  cacheService.invalidatePrefix("coordinator:");
   realtimeService.broadcastInvalidation({
-    rooms: ["role:coordinator", "role:admin"],
+    rooms: [
+      "role:coordinator",
+      "role:admin",
+      "role:super_admin",
+      ...(cohortProgramId ? [`program:${cohortProgramId}`] : []),
+    ],
     entity: "learning",
     scope: "role",
     ids: [created.id],
@@ -1402,68 +1247,456 @@ export async function createCoordinatorMentor(
   return created;
 }
 
-export async function assignMentorToCohort(
+export async function toggleCohortMentorAssignment(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined,
-  cohortId: string,
-  mentorId: string
+  input: { cohortId: string; mentorId: string; assign: boolean }
 ) {
   const { query } = getDeps();
-  const cohortRes = await query<{ id: string; program_id: string }>(
-    `SELECT c.id, pa.program_id FROM cohorts c JOIN program_activities pa ON pa.id = c.activity_id WHERE c.id = $1`,
-    [cohortId]
+
+  const cohRes = await query<{ id: string; name: string; program_id: string }>(
+    `SELECT c.id, c.name, pa.program_id
+     FROM cohorts c
+     INNER JOIN program_activities pa ON pa.id = c.activity_id
+     WHERE c.id = $1`,
+    [input.cohortId]
   );
-  const cohort = cohortRes.rows[0];
+  const cohort = cohRes.rows[0];
   if (!cohort) throw new NotFoundError("Cohort not found");
   assertProgramAccess(user, scope, cohort.program_id);
 
-  await query(
-    `INSERT INTO cohort_mentors (cohort_id, mentor_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-    [cohortId, mentorId]
+  const mentorRes = await query<{ id: string; first_name: string; last_name: string }>(
+    "SELECT id, first_name, last_name FROM users WHERE id = $1 AND role = 'mentor'",
+    [input.mentorId]
   );
+  const mentor = mentorRes.rows[0];
+  if (!mentor) throw new NotFoundError("Mentor not found");
+
+  if (input.assign) {
+    await query(
+      `INSERT INTO cohort_mentors (cohort_id, mentor_id)
+       VALUES ($1, $2)
+       ON CONFLICT DO NOTHING`,
+      [cohort.id, mentor.id]
+    );
+  } else {
+    await query(
+      "DELETE FROM cohort_mentors WHERE cohort_id = $1 AND mentor_id = $2",
+      [cohort.id, mentor.id]
+    );
+  }
 
   await query(
     `INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-     VALUES ($1, 'mentor_assigned', 'programs', $2, $3, 'success')`,
-    [user.id, cohortId, `Assigned mentor ${mentorId} to cohort ${cohortId}`]
+     VALUES ($1, $2, 'programs', $3, $4, 'success')`,
+    [
+      user.id,
+      input.assign ? "mentor_assigned" : "mentor_unassigned",
+      cohort.id,
+      `${input.assign ? "Assigned" : "Unassigned"} mentor ${mentor.first_name} ${mentor.last_name} ${input.assign ? "to" : "from"} ${cohort.name}`,
+    ]
   );
 
+  cacheService.invalidatePrefix("coordinator:");
   realtimeService.broadcastInvalidation({
-    rooms: [`program:${cohort.program_id}`, `user:${mentorId}`],
+    rooms: [
+      `program:${cohort.program_id}`,
+      `cohort:${cohort.id}`,
+      `user:${mentor.id}`,
+      "role:coordinator",
+    ],
     entity: "learning",
     scope: "program",
-    ids: [cohortId],
+    ids: [cohort.id, mentor.id],
   });
 
-  return { assigned: true, cohortId, mentorId };
+  return {
+    cohortId: cohort.id,
+    mentorId: mentor.id,
+    assigned: input.assign,
+  };
 }
 
-export async function unassignMentorFromCohort(
+export async function getCoordinatorWorkspace(
   user: AuthenticatedRequestUser,
-  scope: PermissionScope | undefined,
-  cohortId: string,
-  mentorId: string
+  scope: PermissionScope | undefined
 ) {
+  const cacheKey = `coordinator:workspace:${user.id}:${scope ?? "assigned"}`;
+  const cached = cacheService.get<Record<string, unknown>>(cacheKey);
+  if (cached) return cached;
+
   const { query } = getDeps();
-  const cohortRes = await query<{ id: string; program_id: string }>(
-    `SELECT c.id, pa.program_id FROM cohorts c JOIN program_activities pa ON pa.id = c.activity_id WHERE c.id = $1`,
-    [cohortId]
-  );
-  const cohort = cohortRes.rows[0];
-  if (!cohort) throw new NotFoundError("Cohort not found");
-  assertProgramAccess(user, scope, cohort.program_id);
+  const isAllScope =
+    scope === "all" || user.role === "admin" || user.role === "super_admin";
 
-  await query(
-    `DELETE FROM cohort_mentors WHERE cohort_id = $1 AND mentor_id = $2`,
-    [cohortId, mentorId]
-  );
+  const programsRes = isAllScope
+    ? await query<Record<string, unknown>>(
+        "SELECT id, slug, name, short_name, audience, description, mission, status::text AS status, manager_id FROM programs ORDER BY name ASC"
+      )
+    : user.assignedProgramIds.length > 0
+      ? await query<Record<string, unknown>>(
+          "SELECT id, slug, name, short_name, audience, description, mission, status::text AS status, manager_id FROM programs WHERE id = ANY($1::uuid[]) ORDER BY name ASC",
+          [user.assignedProgramIds]
+        )
+      : { rows: [] };
 
-  realtimeService.broadcastInvalidation({
-    rooms: [`program:${cohort.program_id}`, `user:${mentorId}`],
-    entity: "learning",
-    scope: "program",
-    ids: [cohortId],
-  });
+  const programIds = programsRes.rows.map((p) => String(p.id));
 
-  return { removed: true, cohortId, mentorId };
+  if (programIds.length === 0) {
+    return {
+      assignedProgramIds: [],
+      programs: [],
+      activities: [],
+      cohorts: [],
+      opportunities: [],
+      applications: [],
+      enrollments: [],
+      trainingSessions: [],
+      attendanceRecords: [],
+      events: [],
+      eventRegistrations: [],
+      announcements: [],
+      users: [],
+      notifications: [],
+      auditLogs: [],
+    };
+  }
+
+  // Batch 1 (6 parallel queries)
+  const [
+    activitiesRes,
+    cohortsRes,
+    cohortMentorsRes,
+    enrollmentsRes,
+    opportunitiesRes,
+    applicationsRes,
+  ] = await Promise.all([
+    query<Record<string, unknown>>(
+      `SELECT id, program_id, name, description, status::text AS status, planned_year, type::text AS type
+       FROM program_activities WHERE program_id = ANY($1::uuid[]) ORDER BY name ASC`,
+      [programIds]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT c.id, c.activity_id, c.name, c.start_date, c.end_date, c.location, c.capacity, c.status::text AS status
+       FROM cohorts c
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       WHERE pa.program_id = ANY($1::uuid[])
+       ORDER BY c.start_date DESC`,
+      [programIds]
+    ),
+    query<{ cohort_id: string; mentor_id: string }>(
+      `SELECT cm.cohort_id, cm.mentor_id
+       FROM cohort_mentors cm
+       INNER JOIN cohorts c ON c.id = cm.cohort_id
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       WHERE pa.program_id = ANY($1::uuid[])`,
+      [programIds]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT e.id, e.participant_id, e.cohort_id, e.status::text AS status, e.progress_percent, e.created_at
+       FROM enrollments e
+       INNER JOIN cohorts c ON c.id = e.cohort_id
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       WHERE pa.program_id = ANY($1::uuid[])
+       ORDER BY e.created_at DESC`,
+      [programIds]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT id, slug, title, program_id, activity_id, category, summary, description,
+              eligibility, benefits, requirements, age_min, age_max, deadline,
+              status::text AS status, created_at, updated_at
+       FROM opportunities
+       WHERE program_id = ANY($1::uuid[])
+       ORDER BY updated_at DESC`,
+      [programIds]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT id, reference, applicant_id, opportunity_id, program_id, status::text AS status,
+              current_step, personal_info, education_info, motivation, experience_info,
+              recommendation::text AS recommendation, declaration_accepted,
+              submitted_at, created_at, updated_at
+       FROM applications
+       WHERE program_id = ANY($1::uuid[])
+       ORDER BY updated_at DESC
+       LIMIT 200`,
+      [programIds]
+    ),
+  ]);
+
+  // Batch 2 (6 parallel queries)
+  const [
+    sessionsRes,
+    attendanceRes,
+    eventsRes,
+    eventRegsRes,
+    announcementsRes,
+    usersAndNotifsRes,
+  ] = await Promise.all([
+    query<Record<string, unknown>>(
+      `SELECT ts.id, ts.cohort_id, ts.title, ts.date::text AS date, ts.start_time, ts.end_time,
+              ts.location, ts.meeting_link, ts.trainer_id, ts.status::text AS status, ts.reschedule_reason
+       FROM training_sessions ts
+       INNER JOIN cohorts c ON c.id = ts.cohort_id
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       WHERE pa.program_id = ANY($1::uuid[])
+       ORDER BY ts.date ASC, ts.start_time ASC`,
+      [programIds]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT ar.id, ar.session_id, ar.participant_id, ar.status::text AS status, ar.note, ar.marked_by, ar.updated_at
+       FROM attendance_records ar
+       INNER JOIN training_sessions ts ON ts.id = ar.session_id
+       INNER JOIN cohorts c ON c.id = ts.cohort_id
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       WHERE pa.program_id = ANY($1::uuid[])`,
+      [programIds]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT id, slug, title, category, description, date::text AS date,
+              start_time, end_time, location, mode::text AS mode, capacity, status::text AS status
+       FROM events
+       ORDER BY date ASC
+       LIMIT 100`
+    ),
+    query<Record<string, unknown>>(
+      `SELECT id, event_id, user_id, name, email, phone, created_at
+       FROM event_registrations
+       ORDER BY created_at DESC
+       LIMIT 300`
+    ),
+    query<Record<string, unknown>>(
+      `SELECT id, program_id, cohort_id, title, body, author_id, audience::text AS audience, published_at
+       FROM announcements
+       WHERE program_id = ANY($1::uuid[]) OR program_id IS NULL
+       ORDER BY published_at DESC
+       LIMIT 100`,
+      [programIds]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.country, u.date_of_birth::text AS date_of_birth,
+              u.role::text AS role, u.status::text AS status, u.created_at
+       FROM users u
+       WHERE u.id = $1
+          OR u.role = 'mentor'
+          OR u.id IN (
+            SELECT e.participant_id FROM enrollments e
+            INNER JOIN cohorts c ON c.id = e.cohort_id
+            INNER JOIN program_activities pa ON pa.id = c.activity_id
+            WHERE pa.program_id = ANY($2::uuid[])
+          )
+          OR u.id IN (
+            SELECT a.applicant_id FROM applications a WHERE a.program_id = ANY($2::uuid[])
+          )
+       ORDER BY u.first_name ASC`,
+      [user.id, programIds]
+    ),
+  ]);
+
+  // Batch 3 (2 lightweight queries: notifications + audit logs for this coordinator)
+  const [notifsRes, auditRes] = await Promise.all([
+    query<Record<string, unknown>>(
+      `SELECT id, user_id, title, body, category, read_at, link, created_at
+       FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
+      [user.id]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT id, user_id, action, module, target_id, description, status::text AS status, created_at
+       FROM audit_logs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
+      [user.id]
+    ),
+  ]);
+
+  const mentorsByCohort = new Map<string, string[]>();
+  for (const row of cohortMentorsRes.rows) {
+    const arr = mentorsByCohort.get(row.cohort_id) ?? [];
+    arr.push(row.mentor_id);
+    mentorsByCohort.set(row.cohort_id, arr);
+  }
+
+  const participantsByCohort = new Map<string, string[]>();
+  for (const row of enrollmentsRes.rows) {
+    const cid = String(row.cohort_id);
+    const arr = participantsByCohort.get(cid) ?? [];
+    arr.push(String(row.participant_id));
+    participantsByCohort.set(cid, arr);
+  }
+
+  const result = {
+    assignedProgramIds: programIds,
+    programs: programsRes.rows.map((p) => ({
+      id: String(p.id),
+      slug: String(p.slug),
+      name: String(p.name),
+      shortName: String(p.short_name),
+      audience: String(p.audience),
+      description: String(p.description),
+      mission: String(p.mission),
+      status: String(p.status),
+      managerId: p.manager_id ? String(p.manager_id) : undefined,
+    })),
+    activities: activitiesRes.rows.map((a) => ({
+      id: String(a.id),
+      programId: String(a.program_id),
+      name: String(a.name),
+      description: String(a.description),
+      status: String(a.status),
+      plannedYear: a.planned_year ? Number(a.planned_year) : undefined,
+      type: String(a.type),
+    })),
+    cohorts: cohortsRes.rows.map((c) => {
+      const cid = String(c.id);
+      return {
+        id: cid,
+        activityId: String(c.activity_id),
+        name: String(c.name),
+        startDate: new Date(String(c.start_date)).toISOString().slice(0, 10),
+        endDate: new Date(String(c.end_date)).toISOString().slice(0, 10),
+        location: String(c.location),
+        capacity: Number(c.capacity),
+        status: String(c.status),
+        mentorIds: mentorsByCohort.get(cid) ?? [],
+        participantIds: participantsByCohort.get(cid) ?? [],
+      };
+    }),
+    opportunities: opportunitiesRes.rows.map((o) => ({
+      id: String(o.id),
+      slug: String(o.slug),
+      title: String(o.title),
+      programId: String(o.program_id),
+      activityId: String(o.activity_id),
+      category: String(o.category),
+      summary: String(o.summary),
+      description: String(o.description),
+      eligibility: Array.isArray(o.eligibility) ? o.eligibility : [],
+      benefits: Array.isArray(o.benefits) ? o.benefits : [],
+      requirements: Array.isArray(o.requirements) ? o.requirements : [],
+      ageMin: Number(o.age_min ?? 15),
+      ageMax: Number(o.age_max ?? 35),
+      deadline: o.deadline ? String(o.deadline) : "",
+      status: String(o.status),
+      featured: false,
+      createdAt: String(o.created_at),
+      updatedAt: String(o.updated_at),
+    })),
+    applications: applicationsRes.rows.map((a) => ({
+      id: String(a.id),
+      reference: String(a.reference),
+      applicantId: String(a.applicant_id),
+      opportunityId: String(a.opportunity_id),
+      programId: String(a.program_id),
+      status: String(a.status),
+      currentStep: Number(a.current_step ?? 1),
+      personal: (a.personal_info as Record<string, unknown>) ?? {},
+      education: (a.education_info as Record<string, unknown>) ?? {},
+      motivation: (a.motivation as Record<string, unknown>) ?? {},
+      experience: (a.experience_info as Record<string, unknown>) ?? {},
+      recommendation: a.recommendation ? String(a.recommendation) : undefined,
+      declarationAccepted: Boolean(a.declaration_accepted),
+      submittedAt: a.submitted_at ? String(a.submitted_at) : undefined,
+      createdAt: String(a.created_at),
+      updatedAt: String(a.updated_at),
+      reviewNotes: [],
+      statusHistory: [],
+    })),
+    enrollments: enrollmentsRes.rows.map((e) => ({
+      id: String(e.id),
+      participantId: String(e.participant_id),
+      cohortId: String(e.cohort_id),
+      status: String(e.status),
+      progressPercent: Number(e.progress_percent ?? 0),
+      enrolledAt: String(e.created_at),
+    })),
+    trainingSessions: sessionsRes.rows.map((s) => ({
+      id: String(s.id),
+      cohortId: String(s.cohort_id),
+      title: String(s.title),
+      date: String(s.date),
+      startTime: String(s.start_time),
+      endTime: String(s.end_time),
+      location: s.location ? String(s.location) : "",
+      meetingLink: s.meeting_link ? String(s.meeting_link) : undefined,
+      trainerId: String(s.trainer_id),
+      status: String(s.status),
+      rescheduleReason: s.reschedule_reason ? String(s.reschedule_reason) : undefined,
+    })),
+    attendanceRecords: attendanceRes.rows.map((ar) => ({
+      id: String(ar.id),
+      sessionId: String(ar.session_id),
+      participantId: String(ar.participant_id),
+      status: String(ar.status),
+      note: ar.note ? String(ar.note) : undefined,
+      markedBy: String(ar.marked_by),
+      updatedAt: String(ar.updated_at),
+    })),
+    events: eventsRes.rows.map((ev) => ({
+      id: String(ev.id),
+      slug: String(ev.slug),
+      title: String(ev.title),
+      category: String(ev.category),
+      description: String(ev.description),
+      date: String(ev.date),
+      startTime: String(ev.start_time),
+      endTime: String(ev.end_time),
+      location: String(ev.location),
+      mode: String(ev.mode),
+      capacity: ev.capacity ? Number(ev.capacity) : undefined,
+      status: String(ev.status),
+    })),
+    eventRegistrations: eventRegsRes.rows.map((er) => ({
+      id: String(er.id),
+      eventId: String(er.event_id),
+      userId: er.user_id ? String(er.user_id) : undefined,
+      name: String(er.name),
+      email: String(er.email),
+      phone: er.phone ? String(er.phone) : undefined,
+      createdAt: String(er.created_at),
+    })),
+    announcements: announcementsRes.rows.map((an) => ({
+      id: String(an.id),
+      programId: an.program_id ? String(an.program_id) : undefined,
+      cohortId: an.cohort_id ? String(an.cohort_id) : undefined,
+      title: String(an.title),
+      body: String(an.body),
+      authorId: String(an.author_id),
+      audience: String(an.audience),
+      publishedAt: String(an.published_at),
+    })),
+    users: usersAndNotifsRes.rows.map((u) => ({
+      id: String(u.id),
+      firstName: String(u.first_name),
+      lastName: String(u.last_name),
+      email: String(u.email),
+      phone: u.phone ? String(u.phone) : "",
+      country: u.country ? String(u.country) : "Rwanda",
+      dateOfBirth: u.date_of_birth ? String(u.date_of_birth) : "2000-01-01",
+      role: String(u.role),
+      status: String(u.status),
+      emailVerified: String(u.status) !== "pending_verification",
+      assignedProgramIds: String(u.id) === user.id ? programIds : [],
+      createdAt: String(u.created_at),
+    })),
+    notifications: notifsRes.rows.map((n) => ({
+      id: String(n.id),
+      userId: String(n.user_id),
+      title: String(n.title),
+      body: String(n.body),
+      category: String(n.category),
+      read: Boolean(n.read_at),
+      link: n.link ? String(n.link) : undefined,
+      createdAt: String(n.created_at),
+    })),
+    auditLogs: auditRes.rows.map((l) => ({
+      id: String(l.id),
+      userId: l.user_id ? String(l.user_id) : "",
+      action: String(l.action),
+      module: String(l.module),
+      targetId: l.target_id ? String(l.target_id) : undefined,
+      description: String(l.description),
+      status: String(l.status),
+      timestamp: String(l.created_at),
+    })),
+  };
+
+  cacheService.set(cacheKey, result, 20);
+  return result;
 }

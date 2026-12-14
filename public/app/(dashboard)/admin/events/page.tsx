@@ -1,5 +1,5 @@
-import { LiveEventsManager } from "@/components/events/LiveEventsManager";
+import { EventsOversightView } from "@/features/oversight/EventsOversightView";
 
 export default function AdminEventsPage() {
-  return <LiveEventsManager role="admin" />;
+  return <EventsOversightView role="admin" />;
 }

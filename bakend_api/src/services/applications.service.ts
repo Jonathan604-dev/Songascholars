@@ -15,13 +15,12 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  UnauthorizedError,
   ValidationError,
 } from "../utils/errors.js";
+import { hashPassword, verifyPassword } from "../utils/password.js";
 import { calculateAgeYears } from "../validators/auth.validator.js";
-import {
-  sendApplicationAcceptedEmail,
-  type EmailDispatchResult,
-} from "./email.service.js";
+import { cacheService } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export type ApplicationStatus =
@@ -643,17 +642,10 @@ export async function listApplicationsForReview(
   const res = await query(
     `
       SELECT a.id, a.reference, a.applicant_id, u.first_name, u.last_name, u.email,
-             u.phone, u.country,
-             a.opportunity_id, o.title AS opportunity_title, o.slug AS opportunity_slug,
-             o.category AS opportunity_category,
-             a.program_id, p.name AS program_name, p.short_name AS program_short_name,
-             a.status, a.recommendation,
-             a.personal_info, a.education_info, a.motivation, a.experience_info,
-             a.submitted_at, a.created_at, a.updated_at
+             a.opportunity_id, a.program_id, a.status, a.recommendation,
+             a.submitted_at, a.updated_at
       FROM applications a
       INNER JOIN users u ON u.id = a.applicant_id
-      INNER JOIN opportunities o ON o.id = a.opportunity_id
-      INNER JOIN programs p ON p.id = a.program_id
       ${whereClause}
       ORDER BY a.updated_at DESC
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
@@ -802,70 +794,16 @@ export async function applyApplicationDecision(
 
   const appRes = await query<{
     id: string;
-    reference: string;
     applicant_id: string;
     program_id: string;
-    opportunity_id: string;
     status: ApplicationStatus;
-  }>(
-    "SELECT id, reference, applicant_id, program_id, opportunity_id, status FROM applications WHERE id = $1",
-    [applicationId]
-  );
+  }>("SELECT id, applicant_id, program_id, status FROM applications WHERE id = $1", [
+    applicationId,
+  ]);
   const app = appRes.rows[0];
   if (!app) throw new NotFoundError("Application not found");
   assertReviewerProgramScope(user, scope, app.program_id);
   assertTransitionAllowed(app.status, input.status);
-
-  // Fetch applicant + course details for acceptance email & notification deep-link
-  let applicantEmail = "";
-  let applicantFirstName = "Scholar";
-  let courseTitle = "your Songa course";
-  let courseSlug = "";
-  let programName = "Songa Scholars Foundation";
-  if (input.status === "accepted") {
-    const metaRes = await query<{
-      email: string;
-      first_name: string;
-      course_title: string;
-      course_slug: string;
-      program_name: string;
-    }>(
-      `
-        SELECT u.email, u.first_name, o.title AS course_title, o.slug AS course_slug,
-               p.name AS program_name
-        FROM users u
-        JOIN opportunities o ON o.id = $2
-        JOIN programs p ON p.id = $3
-        WHERE u.id = $1
-      `,
-      [app.applicant_id, app.opportunity_id, app.program_id]
-    );
-    const meta = metaRes.rows[0];
-    if (meta) {
-      applicantEmail = meta.email;
-      applicantFirstName = meta.first_name || "Scholar";
-      courseTitle = meta.course_title;
-      courseSlug = meta.course_slug;
-      programName = meta.program_name;
-    }
-  }
-
-  const notificationLink =
-    input.status === "accepted" && courseSlug
-      ? `/applicant/courses/${courseSlug}`
-      : `/applicant/applications/${app.id}`;
-
-  const notificationTitle =
-    input.status === "accepted"
-      ? `Accepted! You can now start "${courseTitle}"`
-      : `Application status updated: ${input.status.replace(/_/g, " ")}`;
-
-  const notificationBody =
-    input.status === "accepted"
-      ? input.note?.trim() ||
-        `Congratulations! Your application for "${courseTitle}" has been accepted. You are now allowed to start studying online.`
-      : input.note ??
-        `Your application status is now ${input.status.replace(/_/g, " ")}.`;
 
   await transaction(async (tx) => {
     await tx.query(
@@ -886,7 +824,12 @@ export async function applyApplicationDecision(
         INSERT INTO notifications (user_id, title, body, category, link)
         VALUES ($1, $2, $3, 'Application', $4)
       `,
-      [app.applicant_id, notificationTitle, notificationBody, notificationLink]
+      [
+        app.applicant_id,
+        `Application status updated: ${input.status.replace(/_/g, " ")}`,
+        input.note ?? `Your application status is now ${input.status.replace(/_/g, " ")}.`,
+        `/applicant/applications/${app.id}`,
+      ]
     );
 
     await tx.query(
@@ -898,19 +841,6 @@ export async function applyApplicationDecision(
     );
   });
 
-  let emailNotification: EmailDispatchResult | undefined;
-  if (input.status === "accepted" && applicantEmail) {
-    emailNotification = await sendApplicationAcceptedEmail({
-      to: applicantEmail,
-      applicantFirstName,
-      courseTitle,
-      courseSlug,
-      programName,
-      reference: app.reference,
-      reviewerNote: input.note,
-    });
-  }
-
   realtimeService.broadcastInvalidation({
     rooms: [`user:${app.applicant_id}`, `program:${app.program_id}`],
     entity: "applications",
@@ -921,16 +851,10 @@ export async function applyApplicationDecision(
   realtimeService.emitToRooms(
     [`user:${app.applicant_id}`],
     SOCKET_EVENTS.NOTIFICATION_NEW,
-    {
-      category: "Application",
-      title: notificationTitle,
-      applicationId: app.id,
-      status: input.status,
-      courseSlug: courseSlug || undefined,
-    }
+    { category: "Application", applicationId: app.id, status: input.status }
   );
 
-  return { id: app.id, status: input.status, emailNotification };
+  return { id: app.id, status: input.status };
 }
 
 export async function enrollAcceptedApplicant(
@@ -1106,7 +1030,237 @@ export async function updateOwnProfile(
       userId,
     ]
   );
+  cacheService.invalidatePrefix("coordinator:");
   return res.rows[0];
+}
+
+export async function changeOwnPassword(
+  userId: string,
+  currentPassword: string,
+  newPassword: string
+) {
+  const { query } = getDeps();
+  const res = await query<{ id: string; password_hash: string }>(
+    "SELECT id, password_hash FROM users WHERE id = $1",
+    [userId]
+  );
+  const row = res.rows[0];
+  if (!row) throw new NotFoundError("User not found");
+
+  const valid = await verifyPassword(row.password_hash, currentPassword);
+  if (!valid) {
+    throw new UnauthorizedError("Current password is incorrect");
+  }
+
+  const nextHash = await hashPassword(newPassword);
+  await query(
+    "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2",
+    [nextHash, userId]
+  );
+  await query(
+    `
+      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+      VALUES ($1, 'password_changed', 'auth', $1, 'User updated own account password', 'success')
+    `,
+    [userId]
+  );
+
+  return { ok: true };
+}
+
+const DEFAULT_NOTIFICATION_PREFS = {
+  Application: true,
+  Training: true,
+  Event: true,
+  System: true,
+  Message: true,
+  Finance: true,
+};
+
+async function ensureUserPreferencesTable(query: QueryExecutor["query"]) {
+  await query(`
+    CREATE TABLE IF NOT EXISTS user_preferences (
+      user_id                  UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      notification_preferences JSONB NOT NULL DEFAULT '{"Application":true,"Training":true,"Event":true,"System":true,"Message":true,"Finance":true}'::jsonb,
+      compact_tables           BOOLEAN NOT NULL DEFAULT FALSE,
+      reduced_motion           BOOLEAN NOT NULL DEFAULT FALSE,
+      email_digest_enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+      updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
+export async function getOwnSettings(
+  userId: string,
+  assignedProgramIds: string[] = []
+) {
+  const { query } = getDeps();
+  await ensureUserPreferencesTable(query);
+
+  const [prefRes, sessionsRes, userRes, programsRes] = await Promise.all([
+    query<{
+      notification_preferences: Record<string, boolean>;
+      compact_tables: boolean;
+      reduced_motion: boolean;
+      email_digest_enabled: boolean;
+      updated_at: string;
+    }>(
+      `SELECT notification_preferences, compact_tables, reduced_motion, email_digest_enabled, updated_at
+       FROM user_preferences WHERE user_id = $1`,
+      [userId]
+    ),
+    query<{
+      id: string;
+      ip_address: string | null;
+      user_agent: string | null;
+      remember_me: boolean;
+      created_at: string;
+      expires_at: string;
+    }>(
+      `SELECT id, ip_address, user_agent, remember_me, created_at, expires_at
+       FROM user_sessions
+       WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > NOW()
+       ORDER BY created_at DESC
+       LIMIT 10`,
+      [userId]
+    ),
+    query<{
+      email: string;
+      role: string;
+      status: string;
+      last_login_at: string | null;
+    }>(
+      "SELECT email, role::text AS role, status::text AS status, last_login_at FROM users WHERE id = $1",
+      [userId]
+    ),
+    assignedProgramIds.length > 0
+      ? query<{ id: string; name: string }>(
+          "SELECT id, name FROM programs WHERE id = ANY($1::uuid[]) ORDER BY name ASC",
+          [assignedProgramIds]
+        )
+      : Promise.resolve({ rows: [] }),
+  ]);
+
+  const pref = prefRes.rows[0];
+  const account = userRes.rows[0];
+
+  return {
+    preferences: {
+      notificationPreferences: {
+        ...DEFAULT_NOTIFICATION_PREFS,
+        ...(pref?.notification_preferences ?? {}),
+      },
+      compactTables: Boolean(pref?.compact_tables ?? false),
+      reducedMotion: Boolean(pref?.reduced_motion ?? false),
+      emailDigestEnabled: Boolean(pref?.email_digest_enabled ?? true),
+      updatedAt: pref?.updated_at ?? null,
+    },
+    activeSessions: sessionsRes.rows.map((s) => ({
+      id: s.id,
+      ipAddress: s.ip_address ?? "Unknown IP",
+      userAgent: s.user_agent ?? "Web browser",
+      rememberMe: Boolean(s.remember_me),
+      createdAt: s.created_at,
+      expiresAt: s.expires_at,
+    })),
+    account: {
+      email: account?.email ?? "",
+      role: account?.role ?? "",
+      status: account?.status ?? "active",
+      lastLoginAt: account?.last_login_at ?? null,
+      assignedPrograms: programsRes.rows,
+    },
+  };
+}
+
+export async function updateOwnSettings(
+  userId: string,
+  patch: {
+    notificationPreferences?: Partial<typeof DEFAULT_NOTIFICATION_PREFS>;
+    compactTables?: boolean;
+    reducedMotion?: boolean;
+    emailDigestEnabled?: boolean;
+  }
+) {
+  const { query } = getDeps();
+  await ensureUserPreferencesTable(query);
+
+  const existing = await query<{
+    notification_preferences: Record<string, boolean>;
+    compact_tables: boolean;
+    reduced_motion: boolean;
+    email_digest_enabled: boolean;
+  }>(
+    `SELECT notification_preferences, compact_tables, reduced_motion, email_digest_enabled
+     FROM user_preferences WHERE user_id = $1`,
+    [userId]
+  );
+
+  const cur = existing.rows[0];
+  const mergedNotifs = {
+    ...DEFAULT_NOTIFICATION_PREFS,
+    ...(cur?.notification_preferences ?? {}),
+    ...(patch.notificationPreferences ?? {}),
+  };
+  const compactTables =
+    patch.compactTables !== undefined
+      ? patch.compactTables
+      : Boolean(cur?.compact_tables ?? false);
+  const reducedMotion =
+    patch.reducedMotion !== undefined
+      ? patch.reducedMotion
+      : Boolean(cur?.reduced_motion ?? false);
+  const emailDigestEnabled =
+    patch.emailDigestEnabled !== undefined
+      ? patch.emailDigestEnabled
+      : Boolean(cur?.email_digest_enabled ?? true);
+
+  const saved = await query<{
+    notification_preferences: Record<string, boolean>;
+    compact_tables: boolean;
+    reduced_motion: boolean;
+    email_digest_enabled: boolean;
+    updated_at: string;
+  }>(
+    `
+      INSERT INTO user_preferences (
+        user_id, notification_preferences, compact_tables, reduced_motion, email_digest_enabled, updated_at
+      )
+      VALUES ($1, $2::jsonb, $3, $4, $5, NOW())
+      ON CONFLICT (user_id) DO UPDATE SET
+        notification_preferences = EXCLUDED.notification_preferences,
+        compact_tables = EXCLUDED.compact_tables,
+        reduced_motion = EXCLUDED.reduced_motion,
+        email_digest_enabled = EXCLUDED.email_digest_enabled,
+        updated_at = NOW()
+      RETURNING notification_preferences, compact_tables, reduced_motion, email_digest_enabled, updated_at
+    `,
+    [
+      userId,
+      JSON.stringify(mergedNotifs),
+      compactTables,
+      reducedMotion,
+      emailDigestEnabled,
+    ]
+  );
+
+  await query(
+    `INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+     VALUES ($1::uuid, 'settings_updated', 'users', $2, 'Updated notification and display preferences', 'success')`,
+    [userId, userId]
+  );
+
+  const row = saved.rows[0];
+  return {
+    notificationPreferences: {
+      ...DEFAULT_NOTIFICATION_PREFS,
+      ...(row?.notification_preferences ?? mergedNotifs),
+    },
+    compactTables: Boolean(row?.compact_tables ?? compactTables),
+    reducedMotion: Boolean(row?.reduced_motion ?? reducedMotion),
+    emailDigestEnabled: Boolean(row?.email_digest_enabled ?? emailDigestEnabled),
+    updatedAt: row?.updated_at ?? new Date().toISOString(),
+  };
 }
 
 export async function listOwnNotifications(userId: string) {
@@ -1141,6 +1295,7 @@ export async function markNotificationRead(
   if (res.rows.length === 0) {
     throw new NotFoundError("Notification not found");
   }
+  cacheService.invalidatePrefix("coordinator:");
   return res.rows[0];
 }
 

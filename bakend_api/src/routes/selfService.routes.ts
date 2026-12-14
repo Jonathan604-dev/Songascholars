@@ -1,18 +1,23 @@
 // Phase 6: Authenticated self-service routes (profile, notifications, support tickets).
 import { Router } from "express";
 import {
+  changeOwnPasswordController,
   createSupportTicketController,
   getOwnProfileController,
+  getOwnSettingsController,
   listNotificationsController,
   markAllNotificationsReadController,
   markNotificationReadController,
   updateOwnProfileController,
+  updateOwnSettingsController,
 } from "../controllers/applications.controller.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import {
+  changeOwnPasswordBodySchema,
   createSupportTicketBodySchema,
   updateOwnProfileBodySchema,
+  updateOwnSettingsBodySchema,
 } from "../validators/applications.validator.js";
 import { uuidParamSchema } from "../validators/common.validator.js";
 
@@ -23,6 +28,17 @@ usersSelfServiceRoutes.patch(
   "/me/profile",
   validateRequest({ body: updateOwnProfileBodySchema }),
   updateOwnProfileController
+);
+usersSelfServiceRoutes.post(
+  "/me/password",
+  validateRequest({ body: changeOwnPasswordBodySchema }),
+  changeOwnPasswordController
+);
+usersSelfServiceRoutes.get("/me/settings", getOwnSettingsController);
+usersSelfServiceRoutes.patch(
+  "/me/settings",
+  validateRequest({ body: updateOwnSettingsBodySchema }),
+  updateOwnSettingsController
 );
 
 export const notificationsRoutes = Router();

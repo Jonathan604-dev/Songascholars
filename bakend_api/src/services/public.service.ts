@@ -79,14 +79,13 @@ export async function getPublicBootstrap() {
           SELECT o.id, o.slug, o.title, o.program_id, p.slug AS program_slug, p.name AS program_name,
                  o.activity_id, o.category, o.summary, o.age_min, o.age_max, o.gender_focus,
                  o.location, o.mode, o.opens_at, o.deadline, o.start_date, o.status,
-                 COALESCE(o.cover_image_url, m.url) AS cover_image_url, m.alt AS cover_image_alt,
-                 o.lessons
+                 m.url AS cover_image_url, m.alt AS cover_image_alt
           FROM opportunities o
           INNER JOIN programs p ON p.id = o.program_id
           LEFT JOIN media_items m ON m.id = o.cover_media_id
           WHERE o.status IN ('open', 'closing_soon')
-          ORDER BY o.created_at DESC
-          LIMIT 6
+          ORDER BY o.deadline ASC
+          LIMIT 3
         `
       ),
       query(
@@ -227,8 +226,7 @@ export async function getPublicProgramBySlug(slug: string) {
       SELECT o.id, o.slug, o.title, o.activity_id, o.category, o.summary,
              o.age_min, o.age_max, o.gender_focus, o.location, o.mode,
              o.opens_at, o.deadline, o.start_date, o.status,
-             COALESCE(o.cover_image_url, m.url) AS cover_image_url, m.alt AS cover_image_alt,
-             o.lessons
+             m.url AS cover_image_url, m.alt AS cover_image_alt
       FROM opportunities o
       LEFT JOIN media_items m ON m.id = o.cover_media_id
       WHERE o.program_id = $1 AND o.status <> 'draft'
@@ -284,8 +282,7 @@ export async function getPublicOpportunities(filters: {
              o.activity_id, o.category, o.summary, o.description, o.eligibility,
              o.benefits, o.requirements, o.age_min, o.age_max, o.gender_focus,
              o.location, o.mode, o.opens_at, o.deadline, o.start_date, o.status,
-             COALESCE(o.cover_image_url, m.url) AS cover_image_url, m.alt AS cover_image_alt,
-             o.lessons
+             m.url AS cover_image_url, m.alt AS cover_image_alt
       FROM opportunities o
       INNER JOIN programs p ON p.id = o.program_id
       LEFT JOIN media_items m ON m.id = o.cover_media_id
@@ -311,8 +308,7 @@ export async function getPublicOpportunityBySlug(slug: string) {
              o.activity_id, o.category, o.summary, o.description, o.eligibility,
              o.benefits, o.requirements, o.age_min, o.age_max, o.gender_focus,
              o.location, o.mode, o.opens_at, o.deadline, o.start_date, o.status,
-             COALESCE(o.cover_image_url, m.url) AS cover_image_url, m.alt AS cover_image_alt,
-             o.lessons
+             m.url AS cover_image_url, m.alt AS cover_image_alt
       FROM opportunities o
       INNER JOIN programs p ON p.id = o.program_id
       LEFT JOIN media_items m ON m.id = o.cover_media_id

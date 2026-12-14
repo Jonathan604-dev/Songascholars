@@ -115,12 +115,6 @@ function RegisterPageContent() {
         guardian: isMinor ? parsed.guardian : undefined,
         newsletterOptIn: Boolean(parsed.newsletterOptIn),
       });
-      if (created.status === "active") {
-        toast.success("Account created! Welcome to Songa Scholars.");
-        router.push(nextPath || "/applicant/courses");
-        return;
-      }
-
       toast.success("Account created. Please verify your email.");
       const nextParam = nextPath
         ? `&next=${encodeURIComponent(nextPath)}`

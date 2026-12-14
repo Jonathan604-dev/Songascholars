@@ -2,24 +2,21 @@
 import type { NextFunction, Request, Response } from "express";
 import type { AuthorizedRequest } from "../middlewares/rbac.middleware.js";
 import {
-  assignMentorToCohort,
   createCohort,
   createCoordinatorMentor,
   createEvaluation,
   createOpportunity,
   createProgram,
-  deleteOpportunity,
-  getCoordinatorDashboard,
-  getCoordinatorMentors,
-  getCoordinatorParticipants,
+  getCoordinatorOverview,
+  getCoordinatorWorkspace,
   getProgramKpiReports,
   listCohorts,
+  listCoordinatorMentors,
   listEvaluations,
   listOpportunities,
   listPrograms,
-  unassignMentorFromCohort,
+  toggleCohortMentorAssignment,
   updateActivityStatus,
-  updateCoordinatorEnrollment,
   updateOpportunity,
   updateProgram,
 } from "../services/programs.service.js";
@@ -136,24 +133,6 @@ export async function updateOpportunityController(req: Request, res: Response, n
   }
 }
 
-export async function deleteOpportunityController(
-  req: Request,
-  res: Response,
-  next: NextFunction
-) {
-  try {
-    const auth = requireAuth(req);
-    const result = await deleteOpportunity(
-      auth.user!,
-      auth.permissionScope,
-      String(req.params.id)
-    );
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
 export async function listEvaluationsController(_req: Request, res: Response, next: NextFunction) {
   try {
     const items = await listEvaluations();
@@ -173,68 +152,52 @@ export async function createEvaluationController(req: Request, res: Response, ne
   }
 }
 
-export async function getCoordinatorDashboardController(
-  req: Request,
-  res: Response,
-  next: NextFunction
-) {
+export async function getProgramReportsController(_req: Request, res: Response, next: NextFunction) {
   try {
-    const auth = requireAuth(req);
-    const payload = await getCoordinatorDashboard(auth.user!, auth.permissionScope);
-    sendCachedJson(req, res, payload, "private, max-age=0, must-revalidate");
+    const report = await getProgramKpiReports();
+    res.json(report);
   } catch (err) {
     next(err);
   }
 }
 
-export async function getCoordinatorParticipantsController(
+export async function getCoordinatorOverviewController(
   req: Request,
   res: Response,
   next: NextFunction
 ) {
   try {
     const auth = requireAuth(req);
-    const payload = await getCoordinatorParticipants(
-      auth.user!,
-      auth.permissionScope
-    );
-    sendCachedJson(req, res, payload, "private, max-age=0, must-revalidate");
+    const overview = await getCoordinatorOverview(auth.user!, auth.permissionScope);
+    sendCachedJson(req, res, overview, "private, no-cache");
   } catch (err) {
     next(err);
   }
 }
 
-export async function updateCoordinatorEnrollmentController(
+export async function getCoordinatorWorkspaceController(
   req: Request,
   res: Response,
   next: NextFunction
 ) {
   try {
     const auth = requireAuth(req);
-    const updated = await updateCoordinatorEnrollment(
-      auth.user!,
-      auth.permissionScope,
-      String(req.params.id),
-      req.body
-    );
-    res.json(updated);
+    const workspace = await getCoordinatorWorkspace(auth.user!, auth.permissionScope);
+    sendCachedJson(req, res, workspace, "private, no-cache");
   } catch (err) {
     next(err);
   }
 }
 
-export async function getCoordinatorMentorsController(
+export async function listCoordinatorMentorsController(
   req: Request,
   res: Response,
   next: NextFunction
 ) {
   try {
     const auth = requireAuth(req);
-    const payload = await getCoordinatorMentors(
-      auth.user!,
-      auth.permissionScope
-    );
-    sendCachedJson(req, res, payload, "private, max-age=0, must-revalidate");
+    const data = await listCoordinatorMentors(auth.user!, auth.permissionScope);
+    sendCachedJson(req, res, data, "private, no-cache");
   } catch (err) {
     next(err);
   }
@@ -258,48 +221,19 @@ export async function createCoordinatorMentorController(
   }
 }
 
-export async function assignMentorToCohortController(
+export async function toggleCohortMentorAssignmentController(
   req: Request,
   res: Response,
   next: NextFunction
 ) {
   try {
     const auth = requireAuth(req);
-    const result = await assignMentorToCohort(
+    const result = await toggleCohortMentorAssignment(
       auth.user!,
       auth.permissionScope,
-      String(req.params.id),
-      String(req.body.mentorId)
+      req.body
     );
     res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function unassignMentorFromCohortController(
-  req: Request,
-  res: Response,
-  next: NextFunction
-) {
-  try {
-    const auth = requireAuth(req);
-    const result = await unassignMentorFromCohort(
-      auth.user!,
-      auth.permissionScope,
-      String(req.params.id),
-      String(req.params.mentorId)
-    );
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function getProgramReportsController(_req: Request, res: Response, next: NextFunction) {
-  try {
-    const report = await getProgramKpiReports();
-    res.json(report);
   } catch (err) {
     next(err);
   }
@@ -315,11 +249,9 @@ export const programsController = {
   listOpportunitiesController,
   createOpportunityController,
   updateOpportunityController,
-  deleteOpportunityController,
   listEvaluationsController,
   createEvaluationController,
-  getCoordinatorDashboardController,
-  getCoordinatorParticipantsController,
-  updateCoordinatorEnrollmentController,
   getProgramReportsController,
+  getCoordinatorOverviewController,
+  getCoordinatorWorkspaceController,
 };

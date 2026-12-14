@@ -63,13 +63,21 @@ export function createPgPool(connectionString?: string): Pool {
   const isLocalHost =
     parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
 
-  return new Pool({
+  const pool = new Pool({
     connectionString: url,
     ssl: isLocalHost ? false : { rejectUnauthorized: true },
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 30_000,
   });
+
+  // Prevent unhandled error crashes when Neon serverless closes an idle TCP socket
+  pool.on("error", (err) => {
+    // eslint-disable-next-line no-console
+    console.warn("[pg-pool] Idle client error (handled):", err.message);
+  });
+
+  return pool;
 }
 
 export function getPool(): Pool {

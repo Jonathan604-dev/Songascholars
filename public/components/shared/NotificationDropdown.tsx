@@ -19,6 +19,7 @@ export interface NotificationDropdownProps {
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   viewAllHref?: string;
+  tone?: "light" | "dark";
 }
 
 export function NotificationDropdown({
@@ -26,6 +27,7 @@ export function NotificationDropdown({
   onMarkRead,
   onMarkAllRead,
   viewAllHref,
+  tone = "light",
 }: NotificationDropdownProps) {
   const router = useRouter();
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -38,11 +40,27 @@ export function NotificationDropdown({
           variant="outline"
           size="icon"
           aria-label={`Notifications (${unreadCount} unread)`}
-          className="relative"
+          className={cn(
+            "relative",
+            tone === "dark" &&
+              "border-white/30 bg-white/15 text-white hover:bg-white/25 hover:text-white"
+          )}
         >
-          <Bell className="h-4 w-4 text-[#14265B]" />
+          <Bell
+            className={cn(
+              "h-4 w-4",
+              tone === "dark" ? "text-white" : "text-[#14265B]"
+            )}
+          />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#EF863E] px-1 text-[11px] font-bold text-[#14265B]">
+            <span
+              className={cn(
+                "absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[11px] font-bold",
+                tone === "dark"
+                  ? "bg-[#14265B] text-white ring-2 ring-white/80"
+                  : "bg-[#EF863E] text-[#14265B]"
+              )}
+            >
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}

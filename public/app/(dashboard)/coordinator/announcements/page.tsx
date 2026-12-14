@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
-import { operationsService } from "@/lib/services";
+import { liveCoordinatorApi } from "@/lib/api/live-services";
+import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 
 export default function CoordinatorAnnouncementsPage() {
@@ -36,6 +37,12 @@ export default function CoordinatorAnnouncementsPage() {
   const [body, setBody] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
+  React.useEffect(() => {
+    if (!programId && scope.programs[0]?.id) {
+      setProgramId(scope.programs[0].id);
+    }
+  }, [programId, scope.programs]);
+
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !title.trim() || !body.trim()) {
@@ -44,17 +51,29 @@ export default function CoordinatorAnnouncementsPage() {
     }
     setSaving(true);
     try {
-      await operationsService.createAnnouncement({
-        programId: programId || undefined,
-        cohortId: cohortId === "all" ? undefined : cohortId,
+      await liveCoordinatorApi.createAnnouncement({
+        ...(programId ? { programId } : {}),
+        ...(cohortId !== "all" ? { cohortId } : {}),
         title: title.trim(),
         body: body.trim(),
-        authorId: user.id,
         audience: cohortId === "all" ? "all_participants" : "cohort",
       });
+      await invalidateEntityCache("learning");
+      await invalidateEntityCache("programs");
+
+      const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(user.id, true);
+      if (ws && Array.isArray(ws.announcements)) {
+        useDemoStore.getState().updateDb((prev) => ({
+          ...prev,
+          announcements: ws.announcements as typeof prev.announcements,
+        }));
+      }
+
       setTitle("");
       setBody("");
-      toast.success("Announcement published to participant dashboards.");
+      toast.success("Announcement published to database.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not publish announcement.");
     } finally {
       setSaving(false);
     }

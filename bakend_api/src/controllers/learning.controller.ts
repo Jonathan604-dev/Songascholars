@@ -10,7 +10,6 @@ import {
   createMaterial,
   createSession,
   deleteMaterial,
-  deleteSession,
   getCohortProgress,
   getMyCohorts,
   getSessionAttendance,
@@ -88,15 +87,6 @@ export async function updateSessionController(req: Request, res: Response, next:
   try {
     const updated = await updateSession(requireUser(req), String(req.params.id), req.body);
     res.json(updated);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function deleteSessionController(req: Request, res: Response, next: NextFunction) {
-  try {
-    const result = await deleteSession(requireUser(req), String(req.params.id));
-    res.json(result);
   } catch (err) {
     next(err);
   }

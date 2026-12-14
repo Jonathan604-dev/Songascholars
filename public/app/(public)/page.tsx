@@ -6,38 +6,24 @@ import Image from "next/image";
 import {
   ArrowRight,
   Award,
-  BookOpen,
-  Calendar,
   HeartHandshake,
-  Layers,
-  MapPin,
   ShieldCheck,
   Sunrise,
   Users,
 } from "lucide-react";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { CoverFlyerBanner } from "@/components/shared/CoverFlyerBanner";
 import { SectionHeading } from "@/components/shared/SectionHeading";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   EventCard,
   NotifyMeDialog,
+  OpportunityCard,
 } from "@/components/public/PublicCards";
 import { EmptyState } from "@/components/shared/States";
-import {
-  livePublicApi,
-  type PublicCourseItem,
-} from "@/lib/api/live-services";
-import {
-  connectRealtimeSocket,
-  subscribeCacheInvalidation,
-} from "@/lib/realtime/socket-client";
 import { buildOrganizationJsonLd } from "@/lib/seo/metadata";
-import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { formatDate } from "@/lib/utils/formatters";
+import { useDemoStore } from "@/lib/store/demo-store";
 import type { Opportunity } from "@/types";
 
 const VALUE_ICONS = {
@@ -49,38 +35,20 @@ const VALUE_ICONS = {
 };
 
 export default function HomePage() {
-  const state = useDemoStore();
-  const activeUser = getActiveDemoUser(state);
-  const { publicContent, programs, activities, events, testimonials, mediaItems } =
-    state.db;
+  const db = useDemoStore((s) => s.db);
+  const { publicContent, programs, activities, opportunities, events, testimonials, mediaItems } = db;
 
   const [notifyOpp, setNotifyOpp] = React.useState<Opportunity | null>(null);
-  const [liveCourses, setLiveCourses] = React.useState<PublicCourseItem[]>([]);
-  const [loadingCourses, setLoadingCourses] = React.useState(true);
-
-  const loadLiveCourses = React.useCallback(async () => {
-    try {
-      const res = await livePublicApi.getOpportunities("?pageSize=6");
-      setLiveCourses(Array.isArray(res?.items) ? res.items : []);
-    } catch {
-      // Keep previous list on temporary offline state
-    } finally {
-      setLoadingCourses(false);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    void loadLiveCourses();
-    connectRealtimeSocket();
-    const unsub = subscribeCacheInvalidation((ev) => {
-      if (ev.entity === "opportunities" || ev.entity === "programs") {
-        void loadLiveCourses();
-      }
-    });
-    return () => unsub();
-  }, [loadLiveCourses]);
 
   const heroImage = mediaItems[0];
+
+  const featuredOpportunities = React.useMemo(() => {
+    const nonDraft = opportunities.filter((o) => o.status !== "draft");
+    const openFirst = nonDraft.filter(
+      (o) => o.status === "open" || o.status === "closing_soon"
+    );
+    return (openFirst.length >= 3 ? openFirst : nonDraft).slice(0, 3);
+  }, [opportunities]);
 
   const upcomingEvents = React.useMemo(
     () =>
@@ -355,115 +323,29 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* G. Live Courses & Opportunities from Neon PostgreSQL */}
+      {/* G. Featured Opportunities */}
       <section className="bg-[#F5F6FA] py-16">
         <div className="mx-auto max-w-[1280px] space-y-8 px-4 sm:px-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <SectionHeading
-              eyebrow="Courses & Opportunities"
-              title="Available Courses to Study & Apply"
-              description="Live courses posted by Songa Girls' Initiative and Songa Leadership Academy. Create an applicant account to study online at your own pace."
+              eyebrow="Opportunities"
+              title="Featured Sample Opportunities"
+              description="Explore cohorts, school sessions, and volunteer mentorship openings."
             />
             <SecondaryButton asChild>
-              <Link href="/opportunities">View all courses</Link>
+              <Link href="/opportunities">View all opportunities</Link>
             </SecondaryButton>
           </div>
-
-          {loadingCourses ? (
-            <div className="grid gap-6 md:grid-cols-3">
-              {Array.from({ length: 3 }).map((_, idx) => (
-                <Card key={idx} className="overflow-hidden">
-                  <Skeleton className="h-44 w-full rounded-none" />
-                  <CardContent className="p-5 space-y-3">
-                    <Skeleton className="h-5 w-2/3" />
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-9 w-full" />
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          ) : liveCourses.length === 0 ? (
-            <EmptyState
-              title="New courses opening soon"
-              description="Courses posted by Songa program coordinators will appear here in real time."
-            />
-          ) : (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {liveCourses.map((course) => {
-                const studyHref = activeUser
-                  ? `/applicant/courses/${course.slug}`
-                  : `/register?next=${encodeURIComponent(
-                      `/applicant/courses/${course.slug}`
-                    )}`;
-                const lessonCount = Array.isArray(course.lessons)
-                  ? course.lessons.length
-                  : 0;
-                return (
-                  <Card
-                    key={course.id}
-                    className="flex flex-col overflow-hidden border border-[#E2E8F0] bg-white shadow-sm"
-                  >
-                    <CoverFlyerBanner
-                      src={course.cover_image_url}
-                      alt={course.title}
-                      size="card"
-                      topLeftSlot={
-                        <span className="rounded-full bg-[#14265B] px-2.5 py-0.5 text-[10px] font-bold text-white">
-                          {course.category}
-                        </span>
-                      }
-                    />
-                    <CardHeader className="pb-2 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge variant="outline" className="text-[11px]">
-                          {course.program_name}
-                        </Badge>
-                        <StatusBadge status={course.status} />
-                      </div>
-                      <CardTitle className="text-lg leading-snug text-[#14265B]">
-                        {course.title}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="flex-1 space-y-3 text-xs text-[#64748B]">
-                      <p className="line-clamp-2 text-sm text-[#334155]">
-                        {course.summary}
-                      </p>
-                      <div className="space-y-1.5">
-                        <p className="flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 text-[#EF863E]" />
-                          {course.location} · {course.mode.replace("_", " ")}
-                        </p>
-                        <p className="flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-[#EF863E]" />
-                          Deadline: {formatDate(course.deadline)}
-                        </p>
-                        <p className="flex items-center gap-1.5 font-semibold text-[#14265B]">
-                          <Layers className="h-3.5 w-3.5 text-[#EF863E]" />
-                          {lessonCount}{" "}
-                          {lessonCount === 1
-                            ? "online lesson"
-                            : "online lessons"}
-                        </p>
-                      </div>
-                    </CardContent>
-                    <CardFooter className="flex flex-wrap gap-2 border-t border-[#E5E7EB] pt-4">
-                      <PrimaryButton size="sm" asChild className="flex-1">
-                        <Link href={studyHref}>
-                          <BookOpen className="mr-1.5 h-3.5 w-3.5" />
-                          Start Studying
-                        </Link>
-                      </PrimaryButton>
-                      <SecondaryButton size="sm" asChild>
-                        <Link href={`/opportunities/${course.slug}`}>
-                          View Details
-                        </Link>
-                      </SecondaryButton>
-                    </CardFooter>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
+          <div className="grid gap-6 md:grid-cols-3">
+            {featuredOpportunities.map((opp) => (
+              <OpportunityCard
+                key={opp.id}
+                opportunity={opp}
+                program={programs.find((p) => p.id === opp.programId)}
+                onNotifyClick={setNotifyOpp}
+              />
+            ))}
+          </div>
         </div>
       </section>
 
@@ -473,7 +355,7 @@ export default function HomePage() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <SectionHeading
               eyebrow="Events"
-              title="Upcoming Events"
+              title="Upcoming Sample Events"
               description="Join information sessions, workshops, and community gatherings."
             />
             <SecondaryButton asChild>

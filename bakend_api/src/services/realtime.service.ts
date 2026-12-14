@@ -1,6 +1,7 @@
 // Phase 5 & Phase 9: Real-time sync broadcaster wrapping Socket.IO rooms (public, user, role, program, cohort).
 import type { Server as SocketIOServer } from "socket.io";
 import { SOCKET_EVENTS } from "../sockets/events.js";
+import { cacheService } from "./cache.service.js";
 
 export type RealtimeEntity =
   | "opportunities"
@@ -68,6 +69,8 @@ export function broadcastInvalidation(params: {
     version: Date.now(),
     scope: params.scope,
   };
+
+  cacheService.invalidatePrefix("coordinator:");
 
   emitToRooms(params.rooms, SOCKET_EVENTS.CACHE_INVALIDATE, payload);
   if (params.domainEvent) {

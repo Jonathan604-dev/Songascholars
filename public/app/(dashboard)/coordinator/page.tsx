@@ -4,30 +4,27 @@ import * as React from "react";
 import Link from "next/link";
 import {
   Activity,
-  Award,
+  AlertCircle,
   BookOpen,
+  Briefcase,
   Calendar,
   CalendarDays,
   CheckCircle2,
-  CheckSquare,
+  Clock,
   FileCheck,
   GraduationCap,
   Layers,
-  MapPin,
   Megaphone,
   Plus,
   Radio,
   RefreshCw,
-  TrendingUp,
-  UserCheck,
   Users,
-  XCircle,
+  WifiOff,
 } from "lucide-react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  ResponsiveContainer,
   Tooltip as ChartTooltip,
   XAxis,
   YAxis,
@@ -35,67 +32,104 @@ import {
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { ChartCard } from "@/components/dashboard/ChartCard";
 import { StatCard } from "@/components/dashboard/StatCard";
 import {
-  ActivityFeed,
   QuickActions,
   StatCardRow,
 } from "@/components/dashboard/DashboardWidgets";
-import { ChartCard } from "@/components/dashboard/ChartCard";
-import { StatusBadge } from "@/components/shared/StatusBadge";
-import {
-  PrimaryButton,
-  SecondaryButton,
-} from "@/components/shared/ActionButtons";
+import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  liveApplicationsApi,
-  liveCoordinatorApi,
-  type CoordinatorDashboardPayload,
-} from "@/lib/api/live-services";
-import {
-  connectRealtimeSocket,
-  subscribeCacheInvalidation,
-  subscribeLiveNotifications,
-} from "@/lib/realtime/socket-client";
+import { useCoordinatorOverview } from "@/features/coordinators/useCoordinatorOverview";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { formatDate } from "@/lib/utils/formatters";
 
 function CoordinatorDashboardSkeleton() {
   return (
-    <div className="space-y-6" aria-label="Loading coordinator dashboard">
+    <div className="space-y-6" aria-busy="true" aria-label="Loading coordinator dashboard">
+      {/* Header banner skeleton */}
       <Card className="border-t-4 border-t-[#EF863E]">
-        <CardHeader className="space-y-2">
-          <Skeleton className="h-7 w-72" />
-          <Skeleton className="h-4 w-full max-w-xl" />
-        </CardHeader>
+        <CardContent className="p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Skeleton className="h-7 w-72" />
+            <div className="flex gap-2">
+              <Skeleton className="h-8 w-28 rounded-full" />
+              <Skeleton className="h-8 w-24 rounded-[8px]" />
+            </div>
+          </div>
+          <Skeleton className="h-4 w-full max-w-2xl" />
+        </CardContent>
       </Card>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, idx) => (
-          <Card key={idx} className="p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <Skeleton className="h-3.5 w-28" />
-              <Skeleton className="h-9 w-9 rounded-[10px]" />
-            </div>
-            <Skeleton className="h-8 w-16" />
-            <Skeleton className="h-3 w-36" />
+      {/* Primary KPI cards skeleton */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Card key={i}>
+            <CardContent className="p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-9 w-9 rounded-[10px]" />
+              </div>
+              <Skeleton className="h-8 w-20" />
+              <Skeleton className="h-3.5 w-36" />
+            </CardContent>
           </Card>
         ))}
       </div>
 
+      {/* Secondary metrics strip skeleton */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Card key={i}>
+            <CardContent className="p-4 flex items-center gap-3">
+              <Skeleton className="h-10 w-10 rounded-[10px]" />
+              <div className="space-y-2 flex-1">
+                <Skeleton className="h-3.5 w-24" />
+                <Skeleton className="h-5 w-16" />
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {/* Charts + queue skeleton */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="p-6 space-y-4">
-          <Skeleton className="h-5 w-48" />
-          <Skeleton className="h-56 w-full rounded-[10px]" />
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-5 w-44" />
+          </CardHeader>
+          <CardContent>
+            <Skeleton className="h-64 w-full rounded-[10px]" />
+          </CardContent>
         </Card>
-        <Card className="p-6 space-y-4">
-          <Skeleton className="h-5 w-48" />
-          <Skeleton className="h-16 w-full rounded-[10px]" />
-          <Skeleton className="h-16 w-full rounded-[10px]" />
-          <Skeleton className="h-16 w-full rounded-[10px]" />
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-5 w-44" />
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-14 w-full rounded-[10px]" />
+            ))}
+          </CardContent>
         </Card>
       </div>
     </div>
@@ -105,644 +139,728 @@ function CoordinatorDashboardSkeleton() {
 export default function CoordinatorDashboardPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
+  const {
+    data,
+    isLoading,
+    isRefreshing,
+    error,
+    socketConnected,
+    lastSyncedAt,
+    refresh,
+    decideApplication,
+    createCohort,
+  } = useCoordinatorOverview(user?.id);
 
-  const [dashboard, setDashboard] =
-    React.useState<CoordinatorDashboardPayload | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [realtimeConnected, setRealtimeConnected] = React.useState(false);
   const [decidingId, setDecidingId] = React.useState<string | null>(null);
+  const [cohortModalOpen, setCohortModalOpen] = React.useState(false);
+  const [savingCohort, setSavingCohort] = React.useState(false);
+  const [cohortForm, setCohortForm] = React.useState({
+    activityId: "",
+    name: "",
+    startDate: "",
+    endDate: "",
+    location: "Kigali, Rwanda",
+    capacity: "30",
+    status: "upcoming",
+  });
 
-  const loadDashboard = React.useCallback(
-    async (opts?: { silent?: boolean; forceRefresh?: boolean }) => {
-      if (!user?.id) return;
-      if (!opts?.silent) {
-        setRefreshing(true);
-      }
-      setError(null);
-      try {
-        const data = await liveCoordinatorApi.getDashboard(
-          user.id,
-          Boolean(opts?.forceRefresh)
-        );
-        setDashboard(data);
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Could not load live coordinator dashboard from database.";
-        setError(msg);
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [user?.id]
-  );
-
-  // Initial load from IndexedDB SWR cache + live Neon PostgreSQL revalidation
+  // Pre-select first real activity when activities load
   React.useEffect(() => {
-    void loadDashboard({ silent: false });
-  }, [loadDashboard]);
-
-  // Real-time Socket.IO connection & live invalidation listener
-  React.useEffect(() => {
-    if (!user?.id) return;
-
-    const socket = connectRealtimeSocket();
-    setRealtimeConnected(socket.connected);
-
-    const onConnect = () => setRealtimeConnected(true);
-    const onDisconnect = () => setRealtimeConnected(false);
-    socket.on("connect", onConnect);
-    socket.on("disconnect", onDisconnect);
-
-    const unsubInvalidate = subscribeCacheInvalidation((event) => {
-      const relevant = [
-        "programs",
-        "opportunities",
-        "applications",
-        "learning",
-        "events",
-        "announcements",
-      ];
-      if (relevant.includes(event.entity)) {
-        void loadDashboard({ silent: true, forceRefresh: true });
-      }
-    });
-
-    const unsubNotifications = subscribeLiveNotifications(() => {
-      void loadDashboard({ silent: true, forceRefresh: true });
-    });
-
-    const onFocus = () => {
-      void loadDashboard({ silent: true });
-    };
-    window.addEventListener("focus", onFocus);
-
-    return () => {
-      socket.off("connect", onConnect);
-      socket.off("disconnect", onDisconnect);
-      unsubInvalidate();
-      unsubNotifications();
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [user?.id, loadDashboard]);
+    if (!cohortForm.activityId && data?.activities && data.activities.length > 0) {
+      setCohortForm((prev) => ({
+        ...prev,
+        activityId: data.activities[0].id,
+      }));
+    }
+  }, [data?.activities, cohortForm.activityId]);
 
   const handleQuickDecision = async (
     applicationId: string,
-    status: "shortlisted" | "accepted" | "rejected"
+    status: "under_review" | "accepted" | "waitlisted"
   ) => {
     setDecidingId(applicationId);
     try {
-      await liveApplicationsApi.decide(applicationId, status);
-      toast.success(`Application marked as ${status}.`);
-      await loadDashboard({ silent: true, forceRefresh: true });
+      await decideApplication(applicationId, status);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not update application."
+        err instanceof Error ? err.message : "Could not update application status."
       );
     } finally {
       setDecidingId(null);
     }
   };
 
-  const assignedProgramNames =
-    dashboard?.programs.map((p) => p.name).join(" & ") ||
-    "Assigned Program";
+  const handleCreateCohort = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !cohortForm.activityId ||
+      !cohortForm.name.trim() ||
+      !cohortForm.startDate ||
+      !cohortForm.endDate
+    ) {
+      toast.error("Please fill in activity, cohort name, start date, and end date.");
+      return;
+    }
+    setSavingCohort(true);
+    try {
+      await createCohort({
+        activityId: cohortForm.activityId,
+        name: cohortForm.name.trim(),
+        startDate: new Date(cohortForm.startDate).toISOString(),
+        endDate: new Date(cohortForm.endDate).toISOString(),
+        location: cohortForm.location.trim() || "Kigali, Rwanda",
+        capacity: Math.max(1, Number(cohortForm.capacity) || 30),
+        status: cohortForm.status,
+      });
+      setCohortModalOpen(false);
+      setCohortForm((prev) => ({
+        ...prev,
+        name: "",
+        startDate: "",
+        endDate: "",
+      }));
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not create cohort."
+      );
+    } finally {
+      setSavingCohort(false);
+    }
+  };
 
-  const stats = dashboard?.stats;
-
-  const activityItems = React.useMemo(
-    () =>
-      (dashboard?.recentActivity ?? []).map((log) => ({
-        id: log.id,
-        title: `${log.module} · ${log.action}`,
-        description: log.description,
-        timestamp: log.timestamp,
-        status: log.status,
-      })),
-    [dashboard?.recentActivity]
-  );
+  const stats = data?.stats;
+  const programNames =
+    data?.programs.map((p) => p.name).join(", ") || "Assigned Program";
 
   return (
     <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell
-        role="coordinator"
-        pageTitle={
-          dashboard?.programs.length === 1
-            ? `${dashboard.programs[0].shortName} Dashboard`
-            : "Program Coordinator Dashboard"
-        }
-      >
-        {loading && !dashboard ? (
+      <DashboardShell role="coordinator" pageTitle="Program Coordinator Dashboard">
+        {isLoading && !data ? (
           <CoordinatorDashboardSkeleton />
-        ) : error && !dashboard ? (
-          <Card className="border-[#B91C1C]/30 bg-[#FEF2F2]">
-            <CardContent className="p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <h2 className="font-serif text-lg font-bold text-[#B91C1C]">
-                  Unable to reach live database
-                </h2>
-                <p className="text-sm text-[#7F1D1D]">{error}</p>
-              </div>
-              <PrimaryButton
-                type="button"
-                size="sm"
-                onClick={() => void loadDashboard({ forceRefresh: true })}
-              >
-                <RefreshCw className="mr-1.5 h-4 w-4" />
-                Retry Connection
-              </PrimaryButton>
-            </CardContent>
-          </Card>
         ) : (
           <div className="space-y-6">
-            {/* Live Welcome & Status Banner */}
+            {/* Live Database Error Banner (if backend unreachable) */}
+            {error && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void refresh()}
+                  className="border-[#B91C1C]/40 text-[#B91C1C] hover:bg-[#FEE2E2]"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {/* Welcome & Live Real-Time Status Banner */}
             <Card className="border-t-4 border-t-[#EF863E]">
               <CardHeader className="pb-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle className="text-xl sm:text-2xl">
-                        Welcome,{" "}
-                        {user
-                          ? `${user.firstName} ${user.lastName}`
-                          : "Coordinator"}
-                      </CardTitle>
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          realtimeConnected
-                            ? "bg-[#DCFCE7] text-[#15803D]"
-                            : "bg-[#FEF3C7] text-[#B45309]"
-                        }`}
-                      >
-                        <Radio className="h-3 w-3" />
-                        {realtimeConnected ? "Live Real-Time" : "Reconnecting"}
-                      </span>
-                    </div>
-                    <p className="text-sm text-[#64748B]">
-                      Coordinating{" "}
-                      <strong className="text-[#14265B]">
-                        {assignedProgramNames}
-                      </strong>
-                      {dashboard?.programs[0]?.audience
-                        ? ` — ${dashboard.programs[0].audience}.`
-                        : "."}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <CardTitle className="text-xl text-[#14265B]">
+                      Welcome,{" "}
+                      {user ? `${user.firstName} ${user.lastName}` : "Coordinator"}
+                    </CardTitle>
+                    <p className="mt-1 text-sm text-[#64748B]">
+                      Live operational overview for{" "}
+                      <strong className="text-[#14265B]">{programNames}</strong>.
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+                        socketConnected
+                          ? "bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]"
+                          : "bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]"
+                      }`}
+                    >
+                      {socketConnected ? (
+                        <Radio className="h-3.5 w-3.5" />
+                      ) : (
+                        <WifiOff className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {socketConnected ? "Live · Real-time" : "Syncing"}
+                      </span>
+                    </span>
+
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={refreshing}
-                      onClick={() => void loadDashboard({ forceRefresh: true })}
+                      onClick={() => void refresh()}
+                      disabled={isRefreshing}
+                      className="gap-1.5 border-[#CBD5E1] text-[#14265B]"
                     >
                       <RefreshCw
-                        className={`mr-1.5 h-3.5 w-3.5 ${
-                          refreshing ? "animate-spin" : ""
+                        className={`h-3.5 w-3.5 ${
+                          isRefreshing ? "animate-spin" : ""
                         }`}
                       />
-                      {refreshing ? "Syncing..." : "Refresh Data"}
+                      <span>{isRefreshing ? "Syncing..." : "Refresh"}</span>
                     </Button>
-                    <PrimaryButton size="sm" asChild>
-                      <Link href="/coordinator/courses">
-                        <Plus className="mr-1.5 h-4 w-4" />
-                        Post New Course
-                      </Link>
+
+                    <PrimaryButton
+                      type="button"
+                      size="sm"
+                      onClick={() => setCohortModalOpen(true)}
+                      disabled={!data?.activities?.length}
+                      className="gap-1.5"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>New Cohort</span>
                     </PrimaryButton>
                   </div>
                 </div>
               </CardHeader>
-              {dashboard?.programs[0]?.mission && (
-                <CardContent className="pt-0 text-xs text-[#475569]">
-                  {dashboard.programs[0].mission}
+              {lastSyncedAt && (
+                <CardContent className="pt-0 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-[#EF863E]" />
+                    <span>
+                      Last synced from database:{" "}
+                      {new Date(lastSyncedAt).toLocaleTimeString()}
+                    </span>
+                  </span>
+                  <span>
+                    Cached via IndexedDB SWR &amp; ETag · Real-time Socket.IO
+                  </span>
                 </CardContent>
               )}
             </Card>
 
-            {/* Primary Real-Time Statistics Row 1 */}
+            {/* Primary Real-Data KPIs */}
             <StatCardRow>
-              <StatCard
-                label="Courses & Opportunities"
-                value={stats?.totalCourses ?? 0}
-                trend={`${stats?.openCourses ?? 0} open for applications`}
-                icon={<BookOpen className="h-5 w-5" />}
-              />
               <StatCard
                 label="Total Applications"
                 value={stats?.totalApplications ?? 0}
-                trend={`${stats?.pendingReviews ?? 0} pending review`}
+                trend={`${stats?.pendingReviews ?? 0} pending · ${
+                  stats?.acceptedCount ?? 0
+                } accepted`}
                 icon={<FileCheck className="h-5 w-5" />}
               />
               <StatCard
                 label="Enrolled Participants"
                 value={stats?.totalParticipants ?? 0}
-                trend={`${stats?.activeCohorts ?? 0} active cohorts (${stats?.totalCohorts ?? 0} total)`}
+                trend={`${stats?.activeParticipants ?? 0} active · ${
+                  stats?.averageProgressPercent ?? 0
+                }% avg progress`}
                 icon={<GraduationCap className="h-5 w-5" />}
               />
               <StatCard
-                label="Avg Learner Progress"
-                value={`${stats?.avgProgressPct ?? 0}%`}
-                trend={`${stats?.acceptedCount ?? 0} accepted · ${stats?.shortlistedCount ?? 0} shortlisted`}
-                icon={<TrendingUp className="h-5 w-5" />}
+                label="Cohorts & Mentors"
+                value={stats?.totalCohorts ?? 0}
+                trend={`${stats?.activeCohorts ?? 0} active · ${
+                  stats?.assignedMentorsCount ?? 0
+                } mentors`}
+                icon={<Users className="h-5 w-5" />}
               />
-            </StatCardRow>
-
-            {/* Secondary Real-Time Statistics Row 2 */}
-            <StatCardRow>
               <StatCard
-                label="Upcoming Sessions"
+                label="Training Sessions"
                 value={stats?.upcomingSessionsCount ?? 0}
-                trend={`${stats?.totalSessionsCount ?? 0} total scheduled`}
+                trend={`${stats?.completedSessionsCount ?? 0} completed · ${
+                  stats?.attendanceRatePercent ?? 0
+                }% attendance`}
                 icon={<Calendar className="h-5 w-5" />}
               />
-              <StatCard
-                label="Attendance Rate"
-                value={`${stats?.attendanceRatePct ?? 0}%`}
-                trend="Present & late across cohorts"
-                icon={<CheckSquare className="h-5 w-5" />}
-              />
-              <StatCard
-                label="Assigned Mentors"
-                value={stats?.assignedMentorsCount ?? 0}
-                trend={`${stats?.totalActivities ?? 0} program tracks`}
-                icon={<UserCheck className="h-5 w-5" />}
-              />
-              <StatCard
-                label="Upcoming Events"
-                value={stats?.upcomingEventsCount ?? 0}
-                trend={`${stats?.totalEventRsvps ?? 0} total RSVPs · ${stats?.announcementsCount ?? 0} announcements`}
-                icon={<CalendarDays className="h-5 w-5" />}
-              />
             </StatCardRow>
 
-            {/* Quick Actions */}
+            {/* Full Operational Statistics Strip */}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <Card>
+                <CardContent className="p-4 flex items-center gap-3.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
+                    <Layers className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#64748B]">
+                      Programs &amp; Activities
+                    </p>
+                    <p className="text-lg font-bold text-[#14265B]">
+                      {stats?.assignedProgramsCount ?? 0} ·{" "}
+                      {stats?.activeActivitiesCount ?? 0}/
+                      {stats?.activitiesCount ?? 0} active
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4 flex items-center gap-3.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#D9702A]">
+                    <Briefcase className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#64748B]">
+                      Opportunities &amp; Courses
+                    </p>
+                    <p className="text-lg font-bold text-[#14265B]">
+                      {stats?.openOpportunities ?? 0} open{" "}
+                      <span className="text-xs font-medium text-[#64748B]">
+                        / {stats?.totalOpportunities ?? 0} total
+                      </span>
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4 flex items-center gap-3.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
+                    <CalendarDays className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#64748B]">
+                      Events &amp; RSVPs
+                    </p>
+                    <p className="text-lg font-bold text-[#14265B]">
+                      {stats?.upcomingEventsCount ?? 0} upcoming{" "}
+                      <span className="text-xs font-medium text-[#64748B]">
+                        · {stats?.totalEventRsvps ?? 0} RSVPs
+                      </span>
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4 flex items-center gap-3.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#FEF3C7] text-[#B45309]">
+                    <Megaphone className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#64748B]">
+                      Announcements &amp; Alerts
+                    </p>
+                    <p className="text-lg font-bold text-[#14265B]">
+                      {stats?.announcementsCount ?? 0}{" "}
+                      <span className="text-xs font-medium text-[#64748B]">
+                        · {stats?.unreadNotificationsCount ?? 0} unread
+                      </span>
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Working Quick Actions */}
             <QuickActions
               actions={[
-                { label: "Post New Course", href: "/coordinator/courses" },
+                { label: "Assigned Programs", href: "/coordinator/programs" },
                 { label: "Review Applications", href: "/coordinator/applications" },
                 { label: "Manage Participants", href: "/coordinator/participants" },
-                { label: "Schedule Session", href: "/coordinator/sessions" },
-                { label: "Manage Events", href: "/coordinator/events" },
-                { label: "Post Announcement", href: "/coordinator/announcements" },
+                { label: "Training Sessions", href: "/coordinator/sessions" },
+                { label: "Mentors & Trainers", href: "/coordinator/mentors" },
+                { label: "Events", href: "/coordinator/events" },
               ]}
             />
 
-            {/* Charts & Pending Review Queue */}
+            {/* Applications Funnel Chart + Live Actionable Review Queue */}
             <div className="grid gap-6 lg:grid-cols-2">
               <ChartCard
                 title="Applications by Status"
-                description="Live application pipeline counts directly from Neon PostgreSQL."
+                description="Live database distribution across your assigned program intake."
                 isEmpty={(stats?.totalApplications ?? 0) === 0}
               >
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={dashboard?.statusBreakdown ?? []}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                    <XAxis dataKey="status" stroke="#64748B" fontSize={11} />
-                    <YAxis
-                      stroke="#64748B"
-                      fontSize={12}
-                      allowDecimals={false}
-                    />
-                    <ChartTooltip />
-                    <Bar dataKey="count" fill="#14265B" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <BarChart data={data?.applicationsByStatus ?? []}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                  <XAxis dataKey="status" stroke="#64748B" fontSize={11} />
+                  <YAxis stroke="#64748B" fontSize={12} allowDecimals={false} />
+                  <ChartTooltip />
+                  <Bar dataKey="count" fill="#14265B" radius={[6, 6, 0, 0]} />
+                </BarChart>
               </ChartCard>
 
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
                   <div>
-                    <CardTitle className="text-lg">
+                    <CardTitle className="text-base text-[#14265B]">
                       Pending Review Queue
                     </CardTitle>
                     <p className="text-xs text-[#64748B]">
-                      {dashboard?.pendingQueue.length ?? 0} applications awaiting
-                      coordinator decision
+                      Live applications awaiting coordinator action
                     </p>
                   </div>
                   <SecondaryButton size="sm" asChild>
-                    <Link href="/coordinator/applications">View All</Link>
+                    <Link href="/coordinator/applications">View all</Link>
                   </SecondaryButton>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  {(dashboard?.pendingQueue ?? []).length === 0 ? (
-                    <div className="rounded-[10px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center text-sm text-[#64748B]">
-                      No pending applications awaiting review right now.
+                <CardContent>
+                  {!data?.pendingApplications.length ? (
+                    <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-6 text-center text-sm text-[#64748B]">
+                      No pending applications in the database right now.
                     </div>
                   ) : (
-                    (dashboard?.pendingQueue ?? []).slice(0, 5).map((app) => (
-                      <div
-                        key={app.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate text-sm font-bold text-[#14265B]">
-                              {app.applicantName}
-                            </p>
-                            <StatusBadge status={app.status} />
+                    <ul className="space-y-3">
+                      {data.pendingApplications.map((app) => (
+                        <li
+                          key={app.id}
+                          className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <Link
+                                href={`/coordinator/applications/${app.id}`}
+                                className="text-sm font-bold text-[#14265B] hover:text-[#C26227] transition-colors"
+                              >
+                                {app.reference} · {app.applicantName}
+                              </Link>
+                              <p className="text-xs text-[#64748B] truncate">
+                                {app.opportunityTitle} · {app.applicantEmail}
+                              </p>
+                            </div>
+                            <Badge variant="orange">
+                              {app.status.replace(/_/g, " ")}
+                            </Badge>
                           </div>
-                          <p className="truncate text-xs text-[#64748B]">
-                            {app.opportunityTitle} · Ref {app.reference}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={decidingId === app.id}
-                            onClick={() =>
-                              void handleQuickDecision(app.id, "shortlisted")
-                            }
-                          >
-                            Shortlist
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="bg-[#15803D] text-white hover:bg-[#166534]"
-                            disabled={decidingId === app.id}
-                            onClick={() =>
-                              void handleQuickDecision(app.id, "accepted")
-                            }
-                          >
-                            <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
-                            Accept
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="border-[#B91C1C]/30 text-[#B91C1C] hover:bg-[#FEF2F2]"
-                            disabled={decidingId === app.id}
-                            onClick={() =>
-                              void handleQuickDecision(app.id, "rejected")
-                            }
-                          >
-                            <XCircle className="mr-1 h-3.5 w-3.5" />
-                            Reject
-                          </Button>
-                        </div>
-                      </div>
-                    ))
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {app.status === "submitted" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={decidingId === app.id}
+                                onClick={() =>
+                                  void handleQuickDecision(app.id, "under_review")
+                                }
+                                className="h-7 text-xs"
+                              >
+                                Start Review
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={decidingId === app.id}
+                              onClick={() =>
+                                void handleQuickDecision(app.id, "accepted")
+                              }
+                              className="h-7 bg-[#047857] text-white hover:bg-[#065F46] text-xs gap-1"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Accept
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={decidingId === app.id}
+                              onClick={() =>
+                                void handleQuickDecision(app.id, "waitlisted")
+                              }
+                              className="h-7 text-xs"
+                            >
+                              Waitlist
+                            </Button>
+                            <Link
+                              href={`/coordinator/applications/${app.id}`}
+                              className="ml-auto text-xs font-bold text-[#14265B] hover:text-[#C26227]"
+                            >
+                              Inspect →
+                            </Link>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </CardContent>
               </Card>
             </div>
 
-            {/* Posted Courses & Program Tracks */}
+            {/* Assigned Programs, Activities & Cohorts Live Table */}
             <div className="grid gap-6 lg:grid-cols-2">
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
                   <div>
-                    <CardTitle className="text-lg">
-                      Posted Courses &amp; Opportunities
+                    <CardTitle className="text-base text-[#14265B]">
+                      Cohorts Capacity &amp; Mentors
                     </CardTitle>
                     <p className="text-xs text-[#64748B]">
-                      Live courses stored in Neon PostgreSQL for your program
+                      Real enrollment vs capacity across assigned program cohorts
                     </p>
                   </div>
-                  <PrimaryButton size="sm" asChild>
-                    <Link href="/coordinator/courses">
-                      <Plus className="mr-1 h-3.5 w-3.5" />
-                      Manage Courses
-                    </Link>
-                  </PrimaryButton>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setCohortModalOpen(true)}
+                    disabled={!data?.activities?.length}
+                    className="gap-1 text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Cohort
+                  </Button>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  {(dashboard?.opportunities ?? []).length === 0 ? (
-                    <div className="rounded-[10px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center space-y-2">
-                      <p className="text-sm font-medium text-[#14265B]">
-                        No courses posted yet for this program
-                      </p>
-                      <p className="text-xs text-[#64748B]">
-                        Click &ldquo;Post New Course&rdquo; to publish your first
-                        course to the public catalog.
-                      </p>
+                <CardContent>
+                  {!data?.cohorts.length ? (
+                    <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-6 text-center text-sm text-[#64748B]">
+                      No cohorts created yet. Click <strong>Add Cohort</strong> to
+                      create your first live cohort.
                     </div>
                   ) : (
-                    (dashboard?.opportunities ?? []).slice(0, 6).map((opp) => (
-                      <div
-                        key={opp.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-white p-3.5"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-sm font-bold text-[#14265B]">
-                              {opp.title}
-                            </p>
-                            <StatusBadge status={opp.status} />
-                          </div>
-                          <p className="text-xs text-[#64748B]">
-                            {opp.category} · {opp.location} · Deadline{" "}
-                            {formatDate(opp.deadline)}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#14265B]">
-                          <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1">
-                            {opp.applicationCount} applicants
-                          </span>
-                        </div>
-                      </div>
-                    ))
+                    <ul className="space-y-2.5">
+                      {data.cohorts.map((c) => {
+                        const pct = Math.min(
+                          100,
+                          Math.round((c.enrolledCount / Math.max(1, c.capacity)) * 100)
+                        );
+                        return (
+                          <li
+                            key={c.id}
+                            className="rounded-[10px] border border-[#E2E8F0] p-3 space-y-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold text-[#14265B] truncate">
+                                  {c.name}
+                                </p>
+                                <p className="text-xs text-[#64748B]">
+                                  {c.activityName} · {c.location}
+                                </p>
+                              </div>
+                              <Badge variant="default">{c.status}</Badge>
+                            </div>
+                            <div className="flex items-center justify-between text-xs text-[#475569]">
+                              <span>
+                                {c.enrolledCount} / {c.capacity} participants ({pct}%)
+                              </span>
+                              <span>{c.mentorCount} mentors</span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#EF863E]"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                 </CardContent>
               </Card>
 
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
                   <div>
-                    <CardTitle className="text-lg">
-                      Program Tracks &amp; Cohorts
+                    <CardTitle className="text-base text-[#14265B]">
+                      Program Activities &amp; Opportunities
                     </CardTitle>
                     <p className="text-xs text-[#64748B]">
-                      Live activities and cohort enrollment capacity
+                      Live tracks and open intake listings from Neon PostgreSQL
                     </p>
                   </div>
                   <SecondaryButton size="sm" asChild>
-                    <Link href="/coordinator/programs">Program Details</Link>
+                    <Link href="/coordinator/programs">Manage</Link>
                   </SecondaryButton>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold tracking-wider text-[#64748B] uppercase">
-                      Activities ({dashboard?.activities.length ?? 0})
+                    <p className="text-[11px] font-bold tracking-wider uppercase text-[#64748B]">
+                      Activities ({data?.activities.length ?? 0})
                     </p>
-                    {(dashboard?.activities ?? []).length === 0 ? (
+                    {!data?.activities.length ? (
                       <p className="text-xs text-[#64748B]">
-                        No activities configured yet.
+                        No activities configured for this program.
                       </p>
                     ) : (
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {(dashboard?.activities ?? []).map((act) => (
-                          <div
+                      <div className="flex flex-wrap gap-2">
+                        {data.activities.map((act) => (
+                          <span
                             key={act.id}
-                            className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3 space-y-1"
+                            className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold text-[#14265B]"
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-[#14265B]">
-                                {act.name}
-                              </span>
-                              <StatusBadge status={act.status} />
-                            </div>
-                            <p className="text-[11px] text-[#64748B] line-clamp-2">
-                              {act.description}
-                            </p>
-                          </div>
+                            <BookOpen className="h-3.5 w-3.5 text-[#EF863E]" />
+                            <span>{act.name}</span>
+                            <span className="text-[10px] font-bold uppercase text-[#64748B]">
+                              ({act.status.replace(/_/g, " ")})
+                            </span>
+                          </span>
                         ))}
                       </div>
                     )}
                   </div>
 
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-bold tracking-wider text-[#64748B] uppercase">
-                      Cohorts ({dashboard?.cohorts.length ?? 0})
+                  <div className="space-y-2 border-t border-[#E2E8F0] pt-3">
+                    <p className="text-[11px] font-bold tracking-wider uppercase text-[#64748B]">
+                      Opportunities ({data?.opportunities.length ?? 0})
                     </p>
-                    {(dashboard?.cohorts ?? []).length === 0 ? (
+                    {!data?.opportunities.length ? (
                       <p className="text-xs text-[#64748B]">
-                        No cohorts created yet.
+                        No opportunities posted yet for this program.
                       </p>
                     ) : (
-                      <div className="space-y-2">
-                        {(dashboard?.cohorts ?? []).slice(0, 4).map((c) => (
-                          <div
-                            key={c.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-xs"
+                      <ul className="space-y-2">
+                        {data.opportunities.slice(0, 4).map((opp) => (
+                          <li
+                            key={opp.id}
+                            className="flex items-center justify-between gap-2 rounded-[8px] border border-[#E2E8F0] px-3 py-2 text-xs"
                           >
-                            <div>
-                              <p className="font-bold text-[#14265B]">{c.name}</p>
-                              <p className="text-[#64748B] flex items-center gap-1.5">
-                                <MapPin className="h-3 w-3 text-[#EF863E]" />
-                                {c.location} · {formatDate(c.startDate)}
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#14265B] truncate">
+                                {opp.title}
+                              </p>
+                              <p className="text-[#64748B]">
+                                {opp.applicationCount} applications ·{" "}
+                                {opp.category}
                               </p>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-[#14265B]">
-                                {c.enrolledCount}/{c.capacity} enrolled
-                              </span>
-                              <StatusBadge status={c.status} />
-                            </div>
-                          </div>
+                            <Badge
+                              variant={opp.status === "open" ? "orange" : "default"}
+                            >
+                              {opp.status}
+                            </Badge>
+                          </li>
                         ))}
-                      </div>
+                      </ul>
                     )}
                   </div>
                 </CardContent>
               </Card>
             </div>
 
-            {/* Upcoming Sessions, Events & Real Audit Activity */}
-            <div className="grid gap-6 lg:grid-cols-3">
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between gap-2">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-[#EF863E]" />
-                    Upcoming Sessions
-                  </CardTitle>
-                  <Link
-                    href="/coordinator/sessions"
-                    className="text-xs font-bold text-[#14265B] hover:text-[#D9702A]"
-                  >
-                    Manage
-                  </Link>
-                </CardHeader>
-                <CardContent className="space-y-2.5">
-                  {(dashboard?.upcomingSessions ?? []).length === 0 ? (
-                    <p className="text-xs text-[#64748B]">
-                      No upcoming training sessions scheduled.
-                    </p>
-                  ) : (
-                    (dashboard?.upcomingSessions ?? []).slice(0, 4).map((s) => (
-                      <div
-                        key={s.id}
-                        className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs space-y-0.5"
-                      >
-                        <p className="font-bold text-[#14265B]">{s.title}</p>
-                        <p className="text-[#64748B]">
-                          {s.cohortName} · {formatDate(s.date)} ({s.startTime}–
-                          {s.endTime})
-                        </p>
-                        {s.trainerName && (
-                          <p className="text-[11px] text-[#475569]">
-                            Trainer: {s.trainerName}
-                          </p>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
+            {/* Create Cohort Modal (Live POST /api/v1/programs/cohorts) */}
+            <Dialog open={cohortModalOpen} onOpenChange={setCohortModalOpen}>
+              <DialogContent className="sm:max-w-[480px]">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-[#14265B]">
+                    <Activity className="h-5 w-5 text-[#EF863E]" />
+                    <span>Create New Cohort</span>
+                  </DialogTitle>
+                  <DialogDescription>
+                    Saves directly to Neon PostgreSQL and broadcasts a real-time
+                    Socket.IO update.
+                  </DialogDescription>
+                </DialogHeader>
 
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between gap-2">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <CalendarDays className="h-4 w-4 text-[#EF863E]" />
-                    Program Events &amp; Announcements
-                  </CardTitle>
-                  <Link
-                    href="/coordinator/events"
-                    className="text-xs font-bold text-[#14265B] hover:text-[#D9702A]"
-                  >
-                    Manage
-                  </Link>
-                </CardHeader>
-                <CardContent className="space-y-2.5">
-                  {(dashboard?.events ?? []).length === 0 &&
-                  (dashboard?.announcements ?? []).length === 0 ? (
-                    <p className="text-xs text-[#64748B]">
-                      No upcoming events or announcements yet.
-                    </p>
-                  ) : (
-                    <>
-                      {(dashboard?.events ?? []).slice(0, 3).map((ev) => (
-                        <div
-                          key={ev.id}
-                          className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs space-y-0.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="font-bold text-[#14265B]">
-                              {ev.title}
-                            </p>
-                            <span className="rounded-full bg-[#FFF3EB] px-2 py-0.5 text-[10px] font-bold text-[#D9702A]">
-                              {ev.rsvpCount} RSVPs
-                            </span>
-                          </div>
-                          <p className="text-[#64748B]">
-                            {formatDate(ev.date)} · {ev.location}
-                          </p>
-                        </div>
-                      ))}
-                      {(dashboard?.announcements ?? []).slice(0, 2).map((an) => (
-                        <div
-                          key={an.id}
-                          className="rounded-[10px] border border-[#14265B]/15 bg-white p-3 text-xs space-y-0.5"
-                        >
-                          <p className="font-bold text-[#14265B] flex items-center gap-1.5">
-                            <Megaphone className="h-3.5 w-3.5 text-[#EF863E]" />
-                            {an.title}
-                          </p>
-                          <p className="text-[#64748B] line-clamp-2">
-                            {an.body}
-                          </p>
-                        </div>
-                      ))}
-                    </>
-                  )}
-                </CardContent>
-              </Card>
+                <form onSubmit={handleCreateCohort} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cohort-activity">Program Activity</Label>
+                    <Select
+                      value={cohortForm.activityId}
+                      onValueChange={(val) =>
+                        setCohortForm((prev) => ({ ...prev, activityId: val }))
+                      }
+                    >
+                      <SelectTrigger id="cohort-activity">
+                        <SelectValue placeholder="Select activity" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(data?.activities ?? []).map((act) => (
+                          <SelectItem key={act.id} value={act.id}>
+                            {act.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-              <ActivityFeed
-                title="Live Audit Activity"
-                items={activityItems}
-                emptyText="No recent activity recorded in database."
-              />
-            </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cohort-name">Cohort Name</Label>
+                    <Input
+                      id="cohort-name"
+                      required
+                      placeholder="e.g. Cohort 2026 — Kigali Intake"
+                      value={cohortForm.name}
+                      onChange={(e) =>
+                        setCohortForm((prev) => ({ ...prev, name: e.target.value }))
+                      }
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cohort-start">Start Date</Label>
+                      <Input
+                        id="cohort-start"
+                        type="date"
+                        required
+                        value={cohortForm.startDate}
+                        onChange={(e) =>
+                          setCohortForm((prev) => ({
+                            ...prev,
+                            startDate: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cohort-end">End Date</Label>
+                      <Input
+                        id="cohort-end"
+                        type="date"
+                        required
+                        value={cohortForm.endDate}
+                        onChange={(e) =>
+                          setCohortForm((prev) => ({
+                            ...prev,
+                            endDate: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cohort-location">Location</Label>
+                      <Input
+                        id="cohort-location"
+                        required
+                        value={cohortForm.location}
+                        onChange={(e) =>
+                          setCohortForm((prev) => ({
+                            ...prev,
+                            location: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cohort-capacity">Capacity</Label>
+                      <Input
+                        id="cohort-capacity"
+                        type="number"
+                        min={1}
+                        max={500}
+                        required
+                        value={cohortForm.capacity}
+                        onChange={(e) =>
+                          setCohortForm((prev) => ({
+                            ...prev,
+                            capacity: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setCohortModalOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <PrimaryButton type="submit" loading={savingCohort}>
+                      Create Cohort
+                    </PrimaryButton>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
           </div>
         )}
       </DashboardShell>

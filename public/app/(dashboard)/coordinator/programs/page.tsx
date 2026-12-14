@@ -2,26 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import {
-  BookOpen,
-  Calendar,
-  FileCheck,
-  GraduationCap,
-  Layers,
-  MapPin,
-  Plus,
-  Radio,
-  RefreshCw,
-  Users,
-} from "lucide-react";
+import { Briefcase, Calendar, MapPin, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import {
-  PrimaryButton,
-  SecondaryButton,
-} from "@/components/shared/ActionButtons";
+import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { EmptyState } from "@/components/shared/States";
 import { FormField } from "@/components/forms/FormField";
 import { Button } from "@/components/ui/button";
@@ -30,6 +16,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -41,262 +28,144 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  liveCoordinatorApi,
-  type CoordinatorDashboardPayload,
-} from "@/lib/api/live-services";
-import {
-  connectRealtimeSocket,
-  subscribeCacheInvalidation,
-} from "@/lib/realtime/socket-client";
+import { Textarea } from "@/components/ui/textarea";
+import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
+import { liveCoordinatorApi } from "@/lib/api/live-services";
+import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { formatDate } from "@/lib/utils/formatters";
-
-function ProgramsPageSkeleton() {
-  return (
-    <div className="space-y-6" aria-label="Loading assigned programs">
-      <Card className="border-t-4 border-t-[#EF863E]">
-        <CardHeader className="space-y-2">
-          <Skeleton className="h-7 w-72" />
-          <Skeleton className="h-4 w-full max-w-2xl" />
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="grid gap-3 sm:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-20 w-full rounded-[10px]" />
-            ))}
-          </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-24 w-full rounded-[10px]" />
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
+import { formatDate, slugify } from "@/lib/utils/formatters";
+import type { Program } from "@/types";
 
 export default function CoordinatorProgramsPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-
-  const [dashboard, setDashboard] =
-    React.useState<CoordinatorDashboardPayload | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [realtimeConnected, setRealtimeConnected] = React.useState(false);
-
-  // Create Cohort dialog state
-  const [cohortOpen, setCohortOpen] = React.useState(false);
-  const [savingCohort, setSavingCohort] = React.useState(false);
-  const [cohortActivityId, setCohortActivityId] = React.useState("");
-  const [cohortName, setCohortName] = React.useState("");
-  const [cohortLocation, setCohortLocation] = React.useState("Kigali, Rwanda");
-  const [cohortStartDate, setCohortStartDate] = React.useState(() =>
-    new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
-  );
-  const [cohortEndDate, setCohortEndDate] = React.useState(() =>
-    new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10)
-  );
-  const [cohortCapacity, setCohortCapacity] = React.useState("40");
-  const [cohortStatus, setCohortStatus] = React.useState<
-    "upcoming" | "in_progress" | "completed"
-  >("upcoming");
-
-  const loadData = React.useCallback(
-    async (opts?: { silent?: boolean; forceRefresh?: boolean }) => {
-      if (!user?.id) return;
-      if (!opts?.silent) setRefreshing(true);
-      setError(null);
-      try {
-        const data = await liveCoordinatorApi.getDashboard(
-          user.id,
-          Boolean(opts?.forceRefresh)
-        );
-        setDashboard(data);
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Could not load assigned programs from database."
-        );
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [user?.id]
+  const scope = React.useMemo(
+    () => getCoordinatorScope(state.db, user?.id),
+    [state.db, user?.id]
   );
 
-  React.useEffect(() => {
-    void loadData({ silent: false });
-  }, [loadData]);
+  const [courseModalOpen, setCourseModalOpen] = React.useState(false);
+  const [targetProgram, setTargetProgram] = React.useState<Program | null>(null);
+  const [savingCourse, setSavingCourse] = React.useState(false);
 
-  React.useEffect(() => {
-    if (!user?.id) return;
-    const socket = connectRealtimeSocket();
-    setRealtimeConnected(socket.connected);
+  const [activityId, setActivityId] = React.useState("");
+  const [title, setTitle] = React.useState("");
+  const [category, setCategory] = React.useState("Course / Training");
+  const [summary, setSummary] = React.useState("");
+  const [description, setDescription] = React.useState("");
+  const [location, setLocation] = React.useState("Kigali, Rwanda");
+  const [mode, setMode] = React.useState<"in_person" | "online" | "hybrid">("in_person");
+  const [ageMin, setAgeMin] = React.useState("15");
+  const [ageMax, setAgeMax] = React.useState("35");
+  const [deadline, setDeadline] = React.useState(() =>
+    new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+  );
+  const [status, setStatus] = React.useState<"open" | "coming_soon" | "draft">("open");
 
-    const onConnect = () => setRealtimeConnected(true);
-    const onDisconnect = () => setRealtimeConnected(false);
-    socket.on("connect", onConnect);
-    socket.on("disconnect", onDisconnect);
-
-    const unsub = subscribeCacheInvalidation((event) => {
-      if (
-        event.entity === "programs" ||
-        event.entity === "opportunities" ||
-        event.entity === "learning" ||
-        event.entity === "applications"
-      ) {
-        void loadData({ silent: true, forceRefresh: true });
-      }
-    });
-
-    return () => {
-      socket.off("connect", onConnect);
-      socket.off("disconnect", onDisconnect);
-      unsub();
-    };
-  }, [user?.id, loadData]);
-
-  const openNewCohort = (programId: string) => {
-    const firstAct = (dashboard?.activities ?? []).find(
-      (a) => a.programId === programId
+  const openPostCourseModal = (program: Program) => {
+    const acts = scope.activities.filter((a) => a.programId === program.id);
+    setTargetProgram(program);
+    setActivityId(acts[0]?.id ?? "");
+    setTitle("");
+    setCategory(
+      program.slug === "girls-initiative" ? "Girls Initiative Course" : "Leadership Course"
     );
-    setCohortActivityId(firstAct?.id ?? "");
-    setCohortName("");
-    setCohortLocation("Kigali, Rwanda");
-    setCohortStartDate(
-      new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
-    );
-    setCohortEndDate(
-      new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10)
-    );
-    setCohortCapacity("40");
-    setCohortStatus("upcoming");
-    setCohortOpen(true);
+    setSummary("");
+    setDescription("");
+    setLocation("Kigali, Rwanda");
+    setMode("in_person");
+    setAgeMin("15");
+    setAgeMax("35");
+    setStatus("open");
+    setCourseModalOpen(true);
   };
 
-  const handleCreateCohort = async (e: React.FormEvent) => {
+  const handlePostCourse = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cohortActivityId || !cohortName.trim()) {
-      toast.error("Activity track and cohort name are required.");
+    if (!targetProgram || !activityId || !title.trim() || !summary.trim() || !description.trim()) {
+      toast.error("Please fill in activity, title, summary, and full description.");
       return;
     }
-    setSavingCohort(true);
+    setSavingCourse(true);
     try {
-      await liveCoordinatorApi.createCohort({
-        activityId: cohortActivityId,
-        name: cohortName.trim(),
-        startDate: `${cohortStartDate}T09:00:00.000Z`,
-        endDate: `${cohortEndDate}T17:00:00.000Z`,
-        location: cohortLocation.trim() || "Kigali, Rwanda",
-        capacity: Math.max(1, Number(cohortCapacity) || 30),
-        status: cohortStatus,
+      const slug = `${slugify(title)}-${Date.now().toString().slice(-5)}`;
+      const nowIso = new Date().toISOString();
+      const deadlineIso = new Date(`${deadline}T23:59:59.000Z`).toISOString();
+
+      await liveCoordinatorApi.createOpportunity({
+        slug,
+        title: title.trim(),
+        programId: targetProgram.id,
+        activityId,
+        category: category.trim() || "Course",
+        summary: summary.trim(),
+        description: description.trim(),
+        eligibility: [
+          `Open to applicants aged ${ageMin}–${ageMax}`,
+          targetProgram.slug === "girls-initiative"
+            ? "Young women and girls across Africa"
+            : "Young African scholars committed to leadership",
+        ],
+        benefits: ["Hands-on mentorship", "Certificate of completion"],
+        requirements: ["Completed Songa applicant profile"],
+        ageMin: Math.max(15, Math.min(35, Number(ageMin) || 15)),
+        ageMax: Math.max(15, Math.min(35, Number(ageMax) || 35)),
+        genderFocus: targetProgram.slug === "girls-initiative" ? "female" : "all",
+        location: location.trim() || "Kigali, Rwanda",
+        mode,
+        opensAt: nowIso,
+        deadline: deadlineIso,
+        status,
       });
-      toast.success("Cohort created in Neon PostgreSQL.");
-      setCohortOpen(false);
-      await loadData({ silent: true, forceRefresh: true });
+
+      await invalidateEntityCache("opportunities");
+      await invalidateEntityCache("programs");
+
+      // Immediately refresh coordinator workspace in store
+      if (user?.id) {
+        const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(user.id, true);
+        if (ws && Array.isArray(ws.opportunities)) {
+          useDemoStore.getState().updateDb((prev) => ({
+            ...prev,
+            opportunities: ws.opportunities as typeof prev.opportunities,
+          }));
+        }
+      }
+
+      toast.success(`Course posted under ${targetProgram.name}!`);
+      setCourseModalOpen(false);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not create cohort."
+        err instanceof Error ? err.message : "Could not post course to database."
       );
     } finally {
-      setSavingCohort(false);
+      setSavingCourse(false);
     }
   };
 
-  const programs = dashboard?.programs ?? [];
-  const activities = dashboard?.activities ?? [];
-  const cohorts = dashboard?.cohorts ?? [];
-  const opportunities = dashboard?.opportunities ?? [];
-  const applications = dashboard?.applications ?? [];
+  const targetActivities = targetProgram
+    ? scope.activities.filter((a) => a.programId === targetProgram.id)
+    : [];
 
   return (
     <DashboardRouteGuard allowedRole="coordinator">
       <DashboardShell role="coordinator" pageTitle="Assigned Programs">
-        {loading && !dashboard ? (
-          <ProgramsPageSkeleton />
-        ) : error && !dashboard ? (
-          <Card className="border-[#B91C1C]/30 bg-[#FEF2F2]">
-            <CardContent className="p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="font-serif text-lg font-bold text-[#B91C1C]">
-                  Unable to load assigned programs
-                </h2>
-                <p className="text-sm text-[#7F1D1D]">{error}</p>
-              </div>
-              <PrimaryButton
-                type="button"
-                size="sm"
-                onClick={() => void loadData({ forceRefresh: true })}
-              >
-                <RefreshCw className="mr-1.5 h-4 w-4" />
-                Retry
-              </PrimaryButton>
-            </CardContent>
-          </Card>
-        ) : programs.length === 0 ? (
+        {scope.programs.length === 0 ? (
           <EmptyState
             title="No assigned programs"
-            description="Programs assigned to your coordinator account in Neon PostgreSQL will appear here."
+            description="Programs assigned to your coordinator profile will appear here."
           />
         ) : (
-          <div className="space-y-6">
-            {/* Live Sync Header Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    realtimeConnected
-                      ? "bg-[#DCFCE7] text-[#15803D]"
-                      : "bg-[#FEF3C7] text-[#B45309]"
-                  }`}
-                >
-                  <Radio className="h-3 w-3" />
-                  {realtimeConnected ? "Live Real-Time" : "Reconnecting"}
-                </span>
-                <span className="text-xs text-[#64748B]">
-                  {programs.length} assigned program
-                  {programs.length === 1 ? "" : "s"} synced from Neon PostgreSQL
-                </span>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={refreshing}
-                onClick={() => void loadData({ forceRefresh: true })}
-              >
-                <RefreshCw
-                  className={`mr-1.5 h-3.5 w-3.5 ${
-                    refreshing ? "animate-spin" : ""
-                  }`}
-                />
-                {refreshing ? "Syncing..." : "Refresh Data"}
-              </Button>
-            </div>
-
-            {programs.map((program) => {
-              const progActs = activities.filter(
+          <div className="space-y-8">
+            {scope.programs.map((program) => {
+              const progActs = scope.activities.filter(
                 (a) => a.programId === program.id
               );
-              const progCohorts = cohorts.filter(
-                (c) => c.programId === program.id
+              const progCohorts = scope.cohorts.filter((c) =>
+                progActs.some((a) => a.id === c.activityId)
               );
-              const progCourses = opportunities.filter(
+              const progOpps = scope.opportunities.filter(
                 (o) => o.programId === program.id
-              );
-              const progApps = applications.filter(
-                (a) => a.programId === program.id
-              );
-              const totalEnrolled = progCohorts.reduce(
-                (sum, c) => sum + Number(c.enrolledCount ?? 0),
-                0
               );
 
               return (
@@ -304,277 +173,158 @@ export default function CoordinatorProgramsPage() {
                   key={program.id}
                   className="border-t-4 border-t-[#EF863E]"
                 >
-                  <CardHeader className="space-y-2">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <CardTitle className="text-2xl">
-                            {program.name}
-                          </CardTitle>
-                          <StatusBadge status={program.status} />
-                        </div>
-                        <p className="text-xs font-semibold text-[#D9702A]">
-                          Target Audience: {program.audience}
-                        </p>
+                  <CardHeader>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <CardTitle className="text-2xl">{program.name}</CardTitle>
+                        <StatusBadge status={program.status} />
                       </div>
-
-                      <div className="flex flex-wrap gap-2">
-                        <SecondaryButton
-                          type="button"
-                          size="sm"
-                          onClick={() => openNewCohort(program.id)}
-                        >
-                          <Plus className="mr-1.5 h-4 w-4" />
-                          New Cohort
-                        </SecondaryButton>
-                        <PrimaryButton size="sm" asChild>
-                          <Link href="/coordinator/courses">
-                            <Plus className="mr-1.5 h-4 w-4" />
-                            Post Course
-                          </Link>
-                        </PrimaryButton>
-                      </div>
+                      <PrimaryButton
+                        size="sm"
+                        onClick={() => openPostCourseModal(program)}
+                        disabled={progActs.length === 0}
+                        className="gap-1.5"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Post Course / Opportunity</span>
+                      </PrimaryButton>
                     </div>
-
-                    <p className="text-sm text-[#475569]">{program.mission}</p>
-                    {program.description &&
-                      program.description !== program.mission && (
-                        <p className="text-xs text-[#64748B]">
-                          {program.description}
-                        </p>
-                      )}
+                    <p className="text-sm text-[#64748B]">{program.mission}</p>
                   </CardHeader>
-
                   <CardContent className="space-y-6">
-                    {/* Live Program Stats Strip */}
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                      <div className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3">
-                        <p className="text-[11px] font-bold text-[#64748B] uppercase flex items-center gap-1.5">
-                          <Layers className="h-3.5 w-3.5 text-[#EF863E]" />
-                          Tracks
-                        </p>
-                        <p className="mt-1 text-xl font-bold text-[#14265B]">
-                          {progActs.length}
-                        </p>
-                      </div>
-                      <div className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3">
-                        <p className="text-[11px] font-bold text-[#64748B] uppercase flex items-center gap-1.5">
-                          <BookOpen className="h-3.5 w-3.5 text-[#EF863E]" />
-                          Courses
-                        </p>
-                        <p className="mt-1 text-xl font-bold text-[#14265B]">
-                          {progCourses.length}
-                        </p>
-                      </div>
-                      <div className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3">
-                        <p className="text-[11px] font-bold text-[#64748B] uppercase flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-[#EF863E]" />
-                          Cohorts
-                        </p>
-                        <p className="mt-1 text-xl font-bold text-[#14265B]">
-                          {progCohorts.length}
-                        </p>
-                      </div>
-                      <div className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3">
-                        <p className="text-[11px] font-bold text-[#64748B] uppercase flex items-center gap-1.5">
-                          <GraduationCap className="h-3.5 w-3.5 text-[#EF863E]" />
-                          Enrolled
-                        </p>
-                        <p className="mt-1 text-xl font-bold text-[#14265B]">
-                          {totalEnrolled}
-                        </p>
-                      </div>
-                      <div className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3">
-                        <p className="text-[11px] font-bold text-[#64748B] uppercase flex items-center gap-1.5">
-                          <FileCheck className="h-3.5 w-3.5 text-[#EF863E]" />
-                          Applications
-                        </p>
-                        <p className="mt-1 text-xl font-bold text-[#14265B]">
-                          {progApps.length}
-                        </p>
-                      </div>
+                    {/* Posted Courses & Opportunities */}
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold tracking-wider text-[#14265B] uppercase">
+                        Posted Courses &amp; Opportunities ({progOpps.length})
+                      </h3>
+                      {progOpps.length === 0 ? (
+                        <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-4 text-xs text-[#64748B]">
+                          No courses posted yet. Click{" "}
+                          <strong>Post Course / Opportunity</strong> to publish one
+                          under <strong>{program.name}</strong>.
+                        </div>
+                      ) : (
+                        <div className="grid gap-3 md:grid-cols-2">
+                          {progOpps.map((opp) => (
+                            <div
+                              key={opp.id}
+                              className="rounded-[10px] border border-[#E5E7EB] bg-white p-4 space-y-1.5 text-xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-serif text-sm font-bold text-[#14265B]">
+                                  {opp.title}
+                                </span>
+                                <StatusBadge status={opp.status} />
+                              </div>
+                              <p className="text-[#64748B] line-clamp-2">
+                                {opp.summary}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-3 pt-1 text-[#475569]">
+                                <span className="inline-flex items-center gap-1">
+                                  <Briefcase className="h-3.5 w-3.5 text-[#EF863E]" />
+                                  {opp.category}
+                                </span>
+                                {opp.deadline && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Calendar className="h-3.5 w-3.5 text-[#EF863E]" />
+                                    Due {formatDate(opp.deadline)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Program Activities */}
-                    <div className="space-y-2.5">
+                    <div className="space-y-2">
                       <h3 className="text-xs font-bold tracking-wider text-[#14265B] uppercase">
                         Program Activities ({progActs.length})
                       </h3>
-                      {progActs.length === 0 ? (
-                        <p className="text-xs text-[#64748B]">
-                          No activities configured for this program yet.
-                        </p>
-                      ) : (
-                        <div className="grid gap-3 md:grid-cols-2">
-                          {progActs.map((act) => (
-                            <div
-                              key={act.id}
-                              className="flex items-start justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 text-sm"
-                            >
-                              <div className="space-y-1">
-                                <p className="font-bold text-[#14265B]">
-                                  {act.name}
-                                </p>
-                                <p className="text-xs text-[#64748B]">
-                                  {act.description}
-                                </p>
-                                <p className="text-[11px] font-medium text-[#475569] capitalize">
-                                  Type: {act.type.replace("_", " ")}
-                                  {act.plannedYear
-                                    ? ` · Planned ${act.plannedYear}`
-                                    : ""}
-                                </p>
-                              </div>
-                              <StatusBadge status={act.status} />
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {progActs.map((act) => (
+                          <div
+                            key={act.id}
+                            className="flex items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-[#F5F6FA] p-3 text-sm"
+                          >
+                            <div>
+                              <p className="font-bold text-[#14265B]">
+                                {act.name}
+                              </p>
+                              <p className="text-xs text-[#64748B]">
+                                {act.description}
+                              </p>
                             </div>
-                          ))}
-                        </div>
-                      )}
+                            <StatusBadge
+                              status={
+                                act.status === "planned"
+                                  ? "planned"
+                                  : act.status
+                              }
+                            />
+                          </div>
+                        ))}
+                      </div>
                     </div>
 
-                    {/* Cohorts & Key Dates */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-bold tracking-wider text-[#14265B] uppercase">
-                          Cohorts &amp; Key Dates ({progCohorts.length})
-                        </h3>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openNewCohort(program.id)}
-                        >
-                          <Plus className="mr-1 h-3.5 w-3.5" />
-                          Create Cohort
-                        </Button>
-                      </div>
-                      {progCohorts.length === 0 ? (
-                        <div className="rounded-[10px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-5 text-center text-xs text-[#64748B]">
-                          No cohorts created yet. Click &ldquo;Create
-                          Cohort&rdquo; to schedule your first intake.
-                        </div>
-                      ) : (
-                        <div className="grid gap-3 md:grid-cols-2">
-                          {progCohorts.map((c) => {
-                            const fillPct = Math.min(
-                              100,
-                              Math.round(
-                                (Number(c.enrolledCount) /
-                                  Math.max(1, Number(c.capacity))) *
-                                  100
-                              )
-                            );
-                            return (
-                              <div
-                                key={c.id}
-                                className="rounded-[10px] border border-[#E5E7EB] bg-white p-4 space-y-2.5 text-xs"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div>
-                                    <span className="font-serif text-sm font-bold text-[#14265B]">
-                                      {c.name}
-                                    </span>
-                                    <p className="text-[11px] text-[#64748B]">
-                                      Track: {c.activityName}
-                                    </p>
-                                  </div>
-                                  <StatusBadge status={c.status} />
-                                </div>
-                                <p className="flex items-center gap-1.5 text-[#64748B]">
-                                  <Calendar className="h-3.5 w-3.5 text-[#EF863E]" />
-                                  {formatDate(c.startDate)} –{" "}
-                                  {formatDate(c.endDate)}
-                                </p>
-                                <p className="flex items-center gap-1.5 text-[#64748B]">
-                                  <MapPin className="h-3.5 w-3.5 text-[#EF863E]" />
-                                  {c.location}
-                                </p>
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between text-[#14265B] font-semibold">
-                                    <span className="flex items-center gap-1.5">
-                                      <Users className="h-3.5 w-3.5 text-[#EF863E]" />
-                                      {c.enrolledCount} / {c.capacity} enrolled
-                                    </span>
-                                    <span>{c.mentorCount} mentors</span>
-                                  </div>
-                                  <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
-                                    <div
-                                      className="h-full bg-[#EF863E]"
-                                      style={{ width: `${fillPct}%` }}
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Posted Courses for this Program */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-bold tracking-wider text-[#14265B] uppercase">
-                          Posted Courses ({progCourses.length})
-                        </h3>
-                        <Link
-                          href="/coordinator/courses"
-                          className="text-xs font-bold text-[#14265B] hover:text-[#D9702A]"
-                        >
-                          Manage Courses
-                        </Link>
-                      </div>
-                      {progCourses.length === 0 ? (
-                        <p className="text-xs text-[#64748B]">
-                          No courses published yet for {program.shortName}.
-                        </p>
-                      ) : (
-                        <div className="grid gap-2.5 md:grid-cols-2">
-                          {progCourses.slice(0, 4).map((opp) => (
-                            <div
-                              key={opp.id}
-                              className="flex items-center justify-between gap-2 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
-                            >
-                              <div className="min-w-0">
-                                <p className="truncate font-bold text-[#14265B]">
-                                  {opp.title}
-                                </p>
-                                <p className="text-[#64748B]">
-                                  {opp.category} · Deadline{" "}
-                                  {formatDate(opp.deadline)} ·{" "}
-                                  {opp.applicationCount} applicants
-                                </p>
-                              </div>
-                              <StatusBadge status={opp.status} />
+                    {/* Cohorts */}
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold tracking-wider text-[#14265B] uppercase">
+                        Cohorts &amp; Key Dates ({progCohorts.length})
+                      </h3>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {progCohorts.map((c) => (
+                          <div
+                            key={c.id}
+                            className="rounded-[10px] border border-[#E5E7EB] bg-white p-4 space-y-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-serif text-sm font-bold text-[#14265B]">
+                                {c.name}
+                              </span>
+                              <StatusBadge status={c.status} />
                             </div>
-                          ))}
-                        </div>
-                      )}
+                            <p className="flex items-center gap-1.5 text-[#64748B]">
+                              <Calendar className="h-3.5 w-3.5 text-[#EF863E]" />
+                              {formatDate(c.startDate)} – {formatDate(c.endDate)}
+                            </p>
+                            <p className="flex items-center gap-1.5 text-[#64748B]">
+                              <MapPin className="h-3.5 w-3.5 text-[#EF863E]" />
+                              {c.location}
+                            </p>
+                            <p className="flex items-center gap-1.5 text-[#64748B]">
+                              <Users className="h-3.5 w-3.5 text-[#EF863E]" />
+                              {c.participantIds.length} / {c.capacity} enrolled
+                            </p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
 
-                    {/* Working Navigation Action Links */}
-                    <div className="flex flex-wrap gap-2 pt-2 border-t border-[#E5E7EB]">
-                      <PrimaryButton size="sm" asChild>
-                        <Link href="/coordinator/courses">Manage Courses</Link>
-                      </PrimaryButton>
+                    <div className="flex flex-wrap gap-2">
                       <SecondaryButton size="sm" asChild>
                         <Link href="/coordinator/applications">
-                          Review Applications
+                          Applications
                         </Link>
                       </SecondaryButton>
                       <SecondaryButton size="sm" asChild>
                         <Link href="/coordinator/participants">
-                          Manage Participants
+                          Participants
                         </Link>
                       </SecondaryButton>
                       <SecondaryButton size="sm" asChild>
-                        <Link href="/coordinator/sessions">
-                          Training Sessions
-                        </Link>
+                        <Link href="/coordinator/reports">Program Reports</Link>
                       </SecondaryButton>
                       <SecondaryButton size="sm" asChild>
-                        <Link href="/coordinator/mentors">
-                          Mentors &amp; Trainers
+                        <Link
+                          href={
+                            program.slug === "girls-initiative"
+                              ? "/programs/girls-initiative"
+                              : "/programs/leadership-academy"
+                          }
+                        >
+                          View Public Program Page
                         </Link>
                       </SecondaryButton>
                     </div>
@@ -585,123 +335,169 @@ export default function CoordinatorProgramsPage() {
           </div>
         )}
 
-        {/* Create Cohort Dialog (writes directly to Neon PostgreSQL) */}
-        <Dialog open={cohortOpen} onOpenChange={setCohortOpen}>
-          <DialogContent className="max-w-lg">
+        {/* Post Course / Opportunity Modal */}
+        <Dialog open={courseModalOpen} onOpenChange={setCourseModalOpen}>
+          <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Create New Cohort</DialogTitle>
+              <DialogTitle className="text-[#14265B]">
+                Post Course / Opportunity
+              </DialogTitle>
               <DialogDescription>
-                Schedule a new cohort in Neon PostgreSQL for one of your program
-                activities.
+                Publishes directly to Neon PostgreSQL under{" "}
+                <strong>{targetProgram?.name}</strong> and appears on its public
+                program page and Opportunities feed.
               </DialogDescription>
             </DialogHeader>
-            <form onSubmit={handleCreateCohort} className="space-y-4">
-              <FormField
-                id="cohort-activity"
-                label="Program Activity / Track"
-                required
-              >
-                <Select
-                  value={cohortActivityId}
-                  onValueChange={setCohortActivityId}
-                >
-                  <SelectTrigger id="cohort-activity">
-                    <SelectValue placeholder="Select activity" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {activities.map((a) => (
-                      <SelectItem key={a.id} value={a.id}>
-                        {a.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
 
-              <FormField id="cohort-name" label="Cohort Name" required>
-                <Input
-                  id="cohort-name"
-                  value={cohortName}
-                  onChange={(e) => setCohortName(e.target.value)}
-                  placeholder="e.g. Cohort 1 — 2026 Intake"
-                  required
-                />
-              </FormField>
-
+            <form onSubmit={handlePostCourse} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="cohort-start" label="Start Date" required>
-                  <Input
-                    id="cohort-start"
-                    type="date"
-                    value={cohortStartDate}
-                    onChange={(e) => setCohortStartDate(e.target.value)}
-                    required
-                  />
+                <FormField id="opp-act" label="Program Activity" required>
+                  <Select value={activityId} onValueChange={setActivityId}>
+                    <SelectTrigger id="opp-act">
+                      <SelectValue placeholder="Select activity" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {targetActivities.map((a) => (
+                        <SelectItem key={a.id} value={a.id}>
+                          {a.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </FormField>
-                <FormField id="cohort-end" label="End Date" required>
+
+                <FormField id="opp-cat" label="Category" required>
                   <Input
-                    id="cohort-end"
-                    type="date"
-                    value={cohortEndDate}
-                    onChange={(e) => setCohortEndDate(e.target.value)}
+                    id="opp-cat"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
                     required
                   />
                 </FormField>
               </div>
 
+              <FormField id="opp-title" label="Course / Opportunity Title" required>
+                <Input
+                  id="opp-title"
+                  placeholder="e.g. Executive Leadership & Public Speaking Cohort"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  required
+                />
+              </FormField>
+
+              <FormField id="opp-summary" label="Short Summary" required>
+                <Input
+                  id="opp-summary"
+                  placeholder="One-sentence summary shown on cards"
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                  required
+                />
+              </FormField>
+
+              <FormField id="opp-desc" label="Full Description" required>
+                <Textarea
+                  id="opp-desc"
+                  rows={3}
+                  placeholder="Describe curriculum, schedule, and expected outcomes..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  required
+                />
+              </FormField>
+
               <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="cohort-location" label="Location" required>
+                <FormField id="opp-loc" label="Location" required>
                   <Input
-                    id="cohort-location"
-                    value={cohortLocation}
-                    onChange={(e) => setCohortLocation(e.target.value)}
+                    id="opp-loc"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
                     required
                   />
                 </FormField>
-                <FormField id="cohort-capacity" label="Capacity" required>
-                  <Input
-                    id="cohort-capacity"
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={cohortCapacity}
-                    onChange={(e) => setCohortCapacity(e.target.value)}
-                    required
-                  />
-                </FormField>
-                <FormField id="cohort-status" label="Status">
+
+                <FormField id="opp-mode" label="Delivery Mode">
                   <Select
-                    value={cohortStatus}
+                    value={mode}
                     onValueChange={(v) =>
-                      setCohortStatus(
-                        v as "upcoming" | "in_progress" | "completed"
-                      )
+                      setMode(v as "in_person" | "online" | "hybrid")
                     }
                   >
-                    <SelectTrigger id="cohort-status">
+                    <SelectTrigger id="opp-mode">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="upcoming">Upcoming</SelectItem>
-                      <SelectItem value="in_progress">In Progress</SelectItem>
-                      <SelectItem value="completed">Completed</SelectItem>
+                      <SelectItem value="in_person">In-Person</SelectItem>
+                      <SelectItem value="online">Online</SelectItem>
+                      <SelectItem value="hybrid">Hybrid</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FormField>
+
+                <FormField id="opp-status" label="Status">
+                  <Select
+                    value={status}
+                    onValueChange={(v) =>
+                      setStatus(v as "open" | "coming_soon" | "draft")
+                    }
+                  >
+                    <SelectTrigger id="opp-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="open">Open</SelectItem>
+                      <SelectItem value="coming_soon">Coming Soon</SelectItem>
+                      <SelectItem value="draft">Draft</SelectItem>
                     </SelectContent>
                   </Select>
                 </FormField>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <FormField id="opp-deadline" label="Deadline" required>
+                  <Input
+                    id="opp-deadline"
+                    type="date"
+                    value={deadline}
+                    onChange={(e) => setDeadline(e.target.value)}
+                    required
+                  />
+                </FormField>
+                <FormField id="opp-min" label="Min Age">
+                  <Input
+                    id="opp-min"
+                    type="number"
+                    min={15}
+                    max={35}
+                    value={ageMin}
+                    onChange={(e) => setAgeMin(e.target.value)}
+                  />
+                </FormField>
+                <FormField id="opp-max" label="Max Age">
+                  <Input
+                    id="opp-max"
+                    type="number"
+                    min={15}
+                    max={35}
+                    value={ageMax}
+                    onChange={(e) => setAgeMax(e.target.value)}
+                  />
+                </FormField>
+              </div>
+
+              <DialogFooter>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setCohortOpen(false)}
+                  onClick={() => setCourseModalOpen(false)}
                 >
                   Cancel
                 </Button>
-                <PrimaryButton type="submit" loading={savingCohort}>
-                  Create Cohort
+                <PrimaryButton type="submit" loading={savingCourse}>
+                  Publish Course
                 </PrimaryButton>
-              </div>
+              </DialogFooter>
             </form>
           </DialogContent>
         </Dialog>

@@ -5,11 +5,13 @@ import type { ValidatedPayload } from "../middlewares/validate.middleware.js";
 import {
   addReviewNote,
   applyApplicationDecision,
+  changeOwnPassword,
   createApplicationDraft,
   createSupportTicket,
   enrollAcceptedApplicant,
   getApplicationById,
   getOwnProfile,
+  getOwnSettings,
   listApplicationsForReview,
   listMyApplications,
   listOwnNotifications,
@@ -19,6 +21,7 @@ import {
   submitApplication,
   updateApplicationDraft,
   updateOwnProfile,
+  updateOwnSettings,
   withdrawApplication,
 } from "../services/applications.service.js";
 import { UnauthorizedError } from "../utils/errors.js";
@@ -259,6 +262,55 @@ export async function updateOwnProfileController(
   try {
     const authReq = requireAuth(req);
     const updated = await updateOwnProfile(authReq.user!.id, req.body);
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function changeOwnPasswordController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authReq = requireAuth(req);
+    const result = await changeOwnPassword(
+      authReq.user!.id,
+      String(req.body.currentPassword),
+      String(req.body.newPassword)
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getOwnSettingsController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authReq = requireAuth(req);
+    const settings = await getOwnSettings(
+      authReq.user!.id,
+      authReq.user!.assignedProgramIds
+    );
+    res.json(settings);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateOwnSettingsController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authReq = requireAuth(req);
+    const updated = await updateOwnSettings(authReq.user!.id, req.body);
     res.json(updated);
   } catch (err) {
     next(err);

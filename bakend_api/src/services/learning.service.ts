@@ -404,43 +404,6 @@ export async function updateSession(
   return updated.rows[0];
 }
 
-export async function deleteSession(
-  user: AuthenticatedRequestUser,
-  sessionId: string
-) {
-  const { query } = getDeps();
-  const existingRes = await query<{
-    id: string;
-    cohort_id: string;
-    title: string;
-  }>("SELECT id, cohort_id, title FROM training_sessions WHERE id = $1", [
-    sessionId,
-  ]);
-  const session = existingRes.rows[0];
-  if (!session) throw new NotFoundError("Training session not found");
-
-  await assertCohortAccess(user, session.cohort_id);
-  await query("DELETE FROM training_sessions WHERE id = $1", [session.id]);
-
-  await query(
-    `
-      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-      VALUES ($1, 'session_deleted', 'learning', $2, $3, 'success')
-    `,
-    [user.id, session.id, `Deleted training session: ${session.title}`]
-  );
-
-  realtimeService.broadcastInvalidation({
-    rooms: [`cohort:${session.cohort_id}`],
-    entity: "learning",
-    scope: "cohort",
-    ids: [session.id],
-    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
-  });
-
-  return { deleted: true, id: session.id };
-}
-
 export async function getSessionAttendance(
   user: AuthenticatedRequestUser,
   sessionId: string

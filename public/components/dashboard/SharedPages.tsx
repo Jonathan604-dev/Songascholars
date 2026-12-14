@@ -3,7 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCheck, Trash2, Upload } from "lucide-react";
+import {
+  CheckCheck,
+  Clock,
+  LogOut,
+  Monitor,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
@@ -30,8 +38,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { auditService, notificationsService, usersService } from "@/lib/services";
+import { liveAuthApi, liveProfileApi } from "@/lib/api/live-services";
+import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import { siteConfig } from "@/lib/config/site.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { ALL_COUNTRIES } from "@/lib/utils/countries";
 import { formatDateTime } from "@/lib/utils/formatters";
@@ -181,11 +194,52 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
   const [avatarPreview, setAvatarPreview] = React.useState(user?.avatarUrl ?? "");
   const [saving, setSaving] = React.useState(false);
 
+  const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [savingPassword, setSavingPassword] = React.useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  // Hydrate real profile directly from Neon PostgreSQL on mount
+  React.useEffect(() => {
+    if (siteConfig.demoMode || !user?.id) return;
+    let cancelled = false;
+    liveProfileApi
+      .getProfile()
+      .then((p) => {
+        if (cancelled || !p) return;
+        setFirstName(p.first_name ?? "");
+        setLastName(p.last_name ?? "");
+        setPhone(p.phone ?? "");
+        setCountry(p.country ?? "Rwanda");
+        setEducationLevel(p.education_level ?? "");
+        setSchool(p.school_or_institution ?? "");
+        useDemoStore.getState().updateDb((prev) => ({
+          ...prev,
+          users: prev.users.map((u) =>
+            u.id === p.id
+              ? {
+                  ...u,
+                  firstName: p.first_name ?? u.firstName,
+                  lastName: p.last_name ?? u.lastName,
+                  phone: p.phone ?? "",
+                  country: p.country ?? u.country,
+                  educationLevel: p.education_level ?? "",
+                  schoolOrInstitution: p.school_or_institution ?? "",
+                }
+              : u
+          ),
+        }));
+      })
+      .catch(() => {
+        // Keep current form values if offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -212,23 +266,62 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
     }
     setSaving(true);
     try {
-      await usersService.updateProfile(user.id, {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        phone: phone.trim(),
-        country,
-        educationLevel: educationLevel.trim(),
-        schoolOrInstitution: school.trim(),
-        avatarUrl: avatarPreview || undefined,
-      });
-      toast.success("Profile updated here (header updated).");
+      if (!siteConfig.demoMode) {
+        const updated = await liveProfileApi.updateProfile({
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          phone: phone.trim(),
+          country,
+          educationLevel: educationLevel.trim(),
+          schoolOrInstitution: school.trim(),
+        });
+        await invalidateEntityCache("programs");
+        useDemoStore.getState().updateDb((prev) => ({
+          ...prev,
+          users: prev.users.map((u) =>
+            u.id === user.id
+              ? {
+                  ...u,
+                  firstName: updated.first_name ?? firstName.trim(),
+                  lastName: updated.last_name ?? lastName.trim(),
+                  phone: updated.phone ?? phone.trim(),
+                  country: updated.country ?? country,
+                  educationLevel: updated.education_level ?? educationLevel.trim(),
+                  schoolOrInstitution:
+                    updated.school_or_institution ?? school.trim(),
+                  avatarUrl: avatarPreview || u.avatarUrl,
+                }
+              : u
+          ),
+        }));
+        toast.success("Profile saved to database.");
+      } else {
+        await usersService.updateProfile(user.id, {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          phone: phone.trim(),
+          country,
+          educationLevel: educationLevel.trim(),
+          schoolOrInstitution: school.trim(),
+          avatarUrl: avatarPreview || undefined,
+        });
+        toast.success("Profile updated.");
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save profile changes."
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const handlePasswordChangeDemo = (e: React.FormEvent) => {
+  const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentPassword) {
+      toast.error("Please enter your current password.");
+      return;
+    }
     const parsed = passwordSchema.safeParse(newPassword);
     if (!parsed.success) {
       toast.error(parsed.error.issues[0]?.message ?? "Password is too weak.");
@@ -238,9 +331,20 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
       toast.error("Passwords do not match.");
       return;
     }
-    setNewPassword("");
-    setConfirmPassword("");
-    toast.success("Password change simulated locally memory (not persisted).");
+    setSavingPassword(true);
+    try {
+      await liveProfileApi.changePassword(currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.success("Password updated in database.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update password."
+      );
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   return (
@@ -261,7 +365,9 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                     <CardTitle>
                       {firstName} {lastName}
                     </CardTitle>
-                    <Badge variant="outline">Fictional person</Badge>
+                    <Badge variant="outline">
+                      {ROLES_CONFIG[role]?.shortLabel ?? role}
+                    </Badge>
                   </div>
                   <CardDescription>{user?.email}</CardDescription>
                 </div>
@@ -280,7 +386,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload className="h-4 w-4" />
-                  <span>Upload avatar preview</span>
+                  <span>Upload photo</span>
                 </SecondaryButton>
               </div>
             </CardHeader>
@@ -370,14 +476,21 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
             <CardHeader>
               <CardTitle>Change Password</CardTitle>
               <CardDescription>
-                Simulates password rules without persisting credentials to
-                storage.
+                Update your account password securely in the database.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handlePasswordChangeDemo} className="space-y-4">
+              <form onSubmit={handlePasswordChange} className="space-y-4">
+                <FormField id="prof-cp-cur" label="Current password" required>
+                  <PasswordInput
+                    id="prof-cp-cur"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter current password"
+                  />
+                </FormField>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField id="prof-np" label="New password">
+                  <FormField id="prof-np" label="New password" required>
                     <PasswordInput
                       id="prof-np"
                       showStrengthMeter
@@ -385,7 +498,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                       onChange={(e) => setNewPassword(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="prof-cp" label="Confirm password">
+                  <FormField id="prof-cp" label="Confirm password" required>
                     <PasswordInput
                       id="prof-cp"
                       value={confirmPassword}
@@ -393,9 +506,9 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                     />
                   </FormField>
                 </div>
-                <SecondaryButton type="submit" size="sm">
-                  Simulate Password Update
-                </SecondaryButton>
+                <PrimaryButton type="submit" size="sm" loading={savingPassword}>
+                  Update Password
+                </PrimaryButton>
               </form>
             </CardContent>
           </Card>
@@ -403,7 +516,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           <Card className="border-[#B91C1C]/30">
             <CardHeader>
               <CardTitle className="text-[#B91C1C]">
-                Account Deletion Request (Simulated)
+                Account Deactivation Request
               </CardTitle>
               <CardDescription>
                 Requests deactivation of this platform account session.
@@ -427,8 +540,8 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           open={deleteConfirmOpen}
           onOpenChange={setDeleteConfirmOpen}
           variant="destructive"
-          title="Simulate account deletion request?"
-          description="here, your session will be signed out and the request recorded in the audit log."
+          title="Confirm account deactivation request?"
+          description="Your session will be signed out and the request will be recorded in the audit log."
           confirmLabel="Confirm request"
           onConfirm={() => {
             if (user) {
@@ -436,12 +549,12 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 userId: user.id,
                 action: "delete",
                 module: "users",
-                description: `Simulated account deletion request submitted for ${user.email}`,
+                description: `Account deactivation request submitted for ${user.email}`,
                 status: "success",
               });
             }
             state.setSession(null);
-            toast.success("Account deletion request simulated locally.");
+            toast.success("Account deactivation request submitted.");
             router.push("/login");
           }}
         />
@@ -451,6 +564,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
 }
 
 export function SharedSettingsPage({ role }: { role: RoleKey }) {
+  const router = useRouter();
   const state = useDemoStore();
   const categories = [
     "Application",
@@ -461,82 +575,338 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
     "Finance",
   ] as const;
 
+  const [loading, setLoading] = React.useState(!siteConfig.demoMode);
+  const [savingKey, setSavingKey] = React.useState<string | null>(null);
+  const [emailDigestEnabled, setEmailDigestEnabled] = React.useState(true);
+  const [updatedAt, setUpdatedAt] = React.useState<string | null>(null);
+  const [activeSessions, setActiveSessions] = React.useState<
+    {
+      id: string;
+      ipAddress: string;
+      userAgent: string;
+      rememberMe: boolean;
+      createdAt: string;
+      expiresAt: string;
+    }[]
+  >([]);
+  const [accountInfo, setAccountInfo] = React.useState<{
+    email: string;
+    role: string;
+    status: string;
+    lastLoginAt: string | null;
+    assignedPrograms: { id: string; name: string }[];
+  } | null>(null);
+  const [logoutAllConfirmOpen, setLogoutAllConfirmOpen] = React.useState(false);
+
+  // Hydrate real settings and active sessions from Neon PostgreSQL
+  React.useEffect(() => {
+    if (siteConfig.demoMode) return;
+    let cancelled = false;
+    liveProfileApi
+      .getSettings()
+      .then((res) => {
+        if (cancelled || !res) return;
+        const prefs = res.preferences;
+        for (const cat of categories) {
+          if (typeof prefs.notificationPreferences[cat] === "boolean") {
+            state.setNotificationPreference(cat, prefs.notificationPreferences[cat]);
+          }
+        }
+        state.setCompactTables(prefs.compactTables);
+        state.setReducedMotionPreference(prefs.reducedMotion);
+        setEmailDigestEnabled(prefs.emailDigestEnabled);
+        setUpdatedAt(prefs.updatedAt);
+        setActiveSessions(res.activeSessions ?? []);
+        setAccountInfo(res.account ?? null);
+      })
+      .catch(() => {
+        // Keep current store preferences if offline
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const persistSetting = async (
+    key: string,
+    patch: Parameters<typeof liveProfileApi.updateSettings>[0],
+    label: string
+  ) => {
+    if (siteConfig.demoMode) return;
+    setSavingKey(key);
+    try {
+      const saved = await liveProfileApi.updateSettings(patch);
+      setUpdatedAt(saved.updatedAt);
+      toast.success(`${label} saved to database.`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save setting to database."
+      );
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
   return (
     <DashboardRouteGuard allowedRole={role}>
       <DashboardShell role={role} pageTitle="Settings">
-        <div className="mx-auto max-w-3xl space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Notification Preferences</CardTitle>
-              <CardDescription>
-                Choose which notification categories appear in your inbox.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {categories.map((cat) => (
-                <div
-                  key={cat}
-                  className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] pb-3 last:border-0 last:pb-0"
-                >
+        {loading ? (
+          <div className="mx-auto max-w-3xl space-y-6" aria-busy="true">
+            {Array.from({ length: 3 }).map((_, idx) => (
+              <Card key={idx}>
+                <CardHeader className="space-y-2">
+                  <Skeleton className="h-5 w-48" />
+                  <Skeleton className="h-3.5 w-72" />
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {Array.from({ length: 3 }).map((__, r) => (
+                    <div key={r} className="flex items-center justify-between gap-4">
+                      <div className="space-y-1.5 flex-1">
+                        <Skeleton className="h-4 w-40" />
+                        <Skeleton className="h-3 w-64" />
+                      </div>
+                      <Skeleton className="h-6 w-11 rounded-full" />
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <div className="mx-auto max-w-3xl space-y-6">
+            {/* Notification Preferences */}
+            <Card className="border-t-4 border-t-[#EF863E]">
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>Notification Preferences</CardTitle>
+                    <CardDescription>
+                      Choose which real-time notification categories appear in your
+                      inbox. Changes save directly to Neon PostgreSQL.
+                    </CardDescription>
+                  </div>
+                  {updatedAt && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
+                      <Clock className="h-3.5 w-3.5 text-[#EF863E]" />
+                      Saved {formatDateTime(updatedAt)}
+                    </span>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {categories.map((cat) => (
+                  <div
+                    key={cat}
+                    className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] pb-3 last:border-0 last:pb-0"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-[#14265B]">
+                        {cat} notifications
+                      </p>
+                      <p className="text-xs text-[#64748B]">
+                        Receive real-time in-app alerts for {cat.toLowerCase()} updates
+                      </p>
+                    </div>
+                    <Switch
+                      disabled={savingKey === `notif-${cat}`}
+                      checked={state.notificationPreferences[cat]}
+                      onCheckedChange={(v) => {
+                        state.setNotificationPreference(cat, v);
+                        void persistSetting(
+                          `notif-${cat}`,
+                          { notificationPreferences: { [cat]: v } },
+                          `${cat} notifications`
+                        );
+                      }}
+                      aria-label={`Toggle ${cat} notifications`}
+                    />
+                  </div>
+                ))}
+
+                <div className="flex items-center justify-between gap-4 border-t border-[#E5E7EB] pt-3">
                   <div>
                     <p className="text-sm font-bold text-[#14265B]">
-                      {cat} notifications
+                      Email summary digest
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Receive in-app simulated alerts for {cat.toLowerCase()} updates
+                      Receive periodic email summaries for unread portal updates
                     </p>
                   </div>
                   <Switch
-                    checked={state.notificationPreferences[cat]}
-                    onCheckedChange={(v) => state.setNotificationPreference(cat, v)}
-                    aria-label={`Toggle ${cat} notifications`}
+                    disabled={savingKey === "emailDigest"}
+                    checked={emailDigestEnabled}
+                    onCheckedChange={(v) => {
+                      setEmailDigestEnabled(v);
+                      void persistSetting(
+                        "emailDigest",
+                        { emailDigestEnabled: v },
+                        "Email summary digest"
+                      );
+                    }}
+                    aria-label="Toggle email summary digest"
                   />
                 </div>
-              ))}
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Display Preferences</CardTitle>
-              <CardDescription>
-                Saved locally in browser preferences for your convenience.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-bold text-[#14265B]">
-                    Compact data tables
-                  </p>
-                  <p className="text-xs text-[#64748B]">
-                    Use tighter vertical row padding across dashboard tables
-                  </p>
+            {/* Display Preferences */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Display Preferences</CardTitle>
+                <CardDescription>
+                  Customize how dashboard tables and transitions appear across your
+                  account.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] pb-3">
+                  <div>
+                    <p className="text-sm font-bold text-[#14265B]">
+                      Compact data tables
+                    </p>
+                    <p className="text-xs text-[#64748B]">
+                      Use tighter vertical row padding across dashboard tables
+                    </p>
+                  </div>
+                  <Switch
+                    disabled={savingKey === "compactTables"}
+                    checked={state.compactTables}
+                    onCheckedChange={(v) => {
+                      state.setCompactTables(v);
+                      void persistSetting(
+                        "compactTables",
+                        { compactTables: v },
+                        "Compact data tables"
+                      );
+                    }}
+                    aria-label="Toggle compact data tables"
+                  />
                 </div>
-                <Switch
-                  checked={state.compactTables}
-                  onCheckedChange={state.setCompactTables}
-                  aria-label="Toggle compact data tables"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-bold text-[#14265B]">
-                    Reduced motion preference
-                  </p>
-                  <p className="text-xs text-[#64748B]">
-                    Minimize non-essential transitions across dashboard panels
-                  </p>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-bold text-[#14265B]">
+                      Reduced motion preference
+                    </p>
+                    <p className="text-xs text-[#64748B]">
+                      Minimize non-essential transitions across dashboard panels
+                    </p>
+                  </div>
+                  <Switch
+                    disabled={savingKey === "reducedMotion"}
+                    checked={state.reducedMotionPreference}
+                    onCheckedChange={(v) => {
+                      state.setReducedMotionPreference(v);
+                      void persistSetting(
+                        "reducedMotion",
+                        { reducedMotion: v },
+                        "Reduced motion preference"
+                      );
+                    }}
+                    aria-label="Toggle reduced motion preference"
+                  />
                 </div>
-                <Switch
-                  checked={state.reducedMotionPreference}
-                  onCheckedChange={state.setReducedMotionPreference}
-                  aria-label="Toggle reduced motion preference"
-                />
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+              </CardContent>
+            </Card>
+
+            {/* Account Scope & Active Sessions from Neon PostgreSQL */}
+            <Card>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <ShieldCheck className="h-5 w-5 text-[#EF863E]" />
+                    <span>Security &amp; Active Sessions</span>
+                  </CardTitle>
+                  <CardDescription>
+                    Real signed-in sessions stored in Neon PostgreSQL for{" "}
+                    <strong className="text-[#14265B]">
+                      {accountInfo?.email || "your account"}
+                    </strong>
+                    .
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setLogoutAllConfirmOpen(true)}
+                  className="gap-1.5"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>Sign Out All Devices</span>
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {accountInfo?.assignedPrograms &&
+                  accountInfo.assignedPrograms.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-xs">
+                      <span className="font-bold text-[#14265B]">
+                        Assigned Program Scope:
+                      </span>
+                      {accountInfo.assignedPrograms.map((p) => (
+                        <Badge key={p.id} variant="orange">
+                          {p.name}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+
+                {activeSessions.length === 0 ? (
+                  <p className="text-xs text-[#64748B]">
+                    No active refresh sessions recorded.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {activeSessions.map((ses) => (
+                      <li
+                        key={ses.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-[#14265B]" />
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#14265B] truncate max-w-md">
+                              {ses.userAgent}
+                            </p>
+                            <p className="text-[#64748B]">
+                              IP: {ses.ipAddress} · Started{" "}
+                              {formatDateTime(ses.createdAt)}
+                            </p>
+                          </div>
+                        </div>
+                        <Badge variant="outline">
+                          {ses.rememberMe ? "30-day session" : "Standard session"}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        <ConfirmationDialog
+          open={logoutAllConfirmOpen}
+          onOpenChange={setLogoutAllConfirmOpen}
+          variant="destructive"
+          title="Sign out from all devices?"
+          description="This revokes every active session token in the database and returns you to the sign-in screen."
+          confirmLabel="Sign out everywhere"
+          onConfirm={async () => {
+            try {
+              await liveAuthApi.logoutAll();
+            } catch {
+              // Ensure local session clears even if token already expired
+            }
+            state.setSession(null);
+            toast.success("Signed out from all active devices.");
+            router.push("/login");
+          }}
+        />
       </DashboardShell>
     </DashboardRouteGuard>
   );

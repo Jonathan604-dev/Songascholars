@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { siteConfig } from "@/lib/config/site.config";
-import { livePublicApi } from "@/lib/api/live-services";
+import { liveCoordinatorApi, livePublicApi } from "@/lib/api/live-services";
 import {
   connectRealtimeSocket,
   subscribeCacheInvalidation,
@@ -43,6 +43,7 @@ function extractList<T>(res: unknown): T[] | null {
 export function RealtimeSyncProvider() {
   const router = useRouter();
   const hasPrefetchedRef = React.useRef(false);
+  const session = useDemoStore((s) => s.session);
 
   // 1. Background idle route prefetching for instant page transitions
   React.useEffect(() => {
@@ -67,7 +68,7 @@ export function RealtimeSyncProvider() {
     return () => clearTimeout(timer);
   }, [router]);
 
-  // 2. Live API SWR sync + Socket.IO real-time invalidation + cross-tab sync
+  // 2. Live Public API SWR sync + Socket.IO real-time invalidation + cross-tab sync
   React.useEffect(() => {
     let cancelled = false;
 
@@ -169,10 +170,8 @@ export function RealtimeSyncProvider() {
       }
     };
 
-    // Hydrate immediately from SWR IndexedDB cache + revalidate with backend ETag
     void syncPublicFromBackend();
 
-    // Connect live Socket.IO for instant real-time updates
     let unsubscribeInvalidate: (() => void) | null = null;
     let unsubscribeNotifications: (() => void) | null = null;
 
@@ -188,14 +187,12 @@ export function RealtimeSyncProvider() {
       });
     }
 
-    // Revalidate on window focus / reconnect for always-fresh data
     const handleFocusOrOnline = () => {
       void syncPublicFromBackend();
     };
     window.addEventListener("focus", handleFocusOrOnline);
     window.addEventListener("online", handleFocusOrOnline);
 
-    // Instant cross-tab sync when admin updates data in another tab
     const handleStorage = (event: StorageEvent) => {
       if (event.key === DEMO_STORAGE_KEY && event.newValue) {
         try {
@@ -216,6 +213,104 @@ export function RealtimeSyncProvider() {
       window.removeEventListener("storage", handleStorage);
     };
   }, []);
+
+  // 3. Authenticated Coordinator / Admin workspace sync from live Neon PostgreSQL
+  React.useEffect(() => {
+    if (siteConfig.demoMode || !session?.userId) return;
+    if (
+      session.role !== "coordinator" &&
+      session.role !== "admin" &&
+      session.role !== "super_admin"
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const syncWorkspace = async (skipCache = false) => {
+      if (cancelled) return;
+      try {
+        const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
+          session.userId,
+          skipCache
+        );
+        if (cancelled || !ws) return;
+
+        useDemoStore.getState().updateDb((prev) => {
+          const incomingUsers = Array.isArray(ws.users)
+            ? (ws.users as typeof prev.users)
+            : [];
+          const mergedUsersMap = new Map(prev.users.map((u) => [u.id, u]));
+          for (const u of incomingUsers) {
+            mergedUsersMap.set(u.id, {
+              ...(mergedUsersMap.get(u.id) ?? {}),
+              ...u,
+            });
+          }
+
+          return {
+            ...prev,
+            users: Array.from(mergedUsersMap.values()),
+            programs: Array.isArray(ws.programs)
+              ? (ws.programs as typeof prev.programs)
+              : prev.programs,
+            activities: Array.isArray(ws.activities)
+              ? (ws.activities as typeof prev.activities)
+              : prev.activities,
+            cohorts: Array.isArray(ws.cohorts)
+              ? (ws.cohorts as typeof prev.cohorts)
+              : prev.cohorts,
+            opportunities: Array.isArray(ws.opportunities)
+              ? (ws.opportunities as typeof prev.opportunities)
+              : prev.opportunities,
+            applications: Array.isArray(ws.applications)
+              ? (ws.applications as typeof prev.applications)
+              : prev.applications,
+            enrollments: Array.isArray(ws.enrollments)
+              ? (ws.enrollments as typeof prev.enrollments)
+              : prev.enrollments,
+            trainingSessions: Array.isArray(ws.trainingSessions)
+              ? (ws.trainingSessions as typeof prev.trainingSessions)
+              : prev.trainingSessions,
+            attendanceRecords: Array.isArray(ws.attendanceRecords)
+              ? (ws.attendanceRecords as typeof prev.attendanceRecords)
+              : prev.attendanceRecords,
+            events: Array.isArray(ws.events)
+              ? (ws.events as typeof prev.events)
+              : prev.events,
+            eventRegistrations: Array.isArray(ws.eventRegistrations)
+              ? (ws.eventRegistrations as typeof prev.eventRegistrations)
+              : prev.eventRegistrations,
+            announcements: Array.isArray(ws.announcements)
+              ? (ws.announcements as typeof prev.announcements)
+              : prev.announcements,
+            notifications: Array.isArray(ws.notifications)
+              ? (ws.notifications as typeof prev.notifications)
+              : prev.notifications,
+            auditLogs: Array.isArray(ws.auditLogs)
+              ? (ws.auditLogs as typeof prev.auditLogs)
+              : prev.auditLogs,
+          };
+        });
+      } catch {
+        // Non-fatal: keep existing cached data if offline
+      }
+    };
+
+    void syncWorkspace(false);
+
+    const unsubInvalidate = subscribeCacheInvalidation(() => {
+      void syncWorkspace(true);
+    });
+    const onFocus = () => void syncWorkspace(false);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      cancelled = true;
+      unsubInvalidate();
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [session?.userId, session?.role]);
 
   return null;
 }

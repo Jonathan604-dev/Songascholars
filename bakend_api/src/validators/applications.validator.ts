@@ -146,11 +146,40 @@ export const updateOwnProfileBodySchema = z
   .object({
     firstName: z.string().trim().min(2).max(120).optional(),
     lastName: z.string().trim().min(2).max(120).optional(),
-    phone: z.string().trim().min(7).max(40).optional(),
+    phone: z.union([z.literal(""), z.string().trim().min(7).max(40)]).optional(),
     country: z.string().trim().min(2).max(100).optional(),
     educationLevel: z.string().trim().max(120).optional(),
     schoolOrInstitution: z.string().trim().max(200).optional(),
     bio: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+
+export const changeOwnPasswordBodySchema = z
+  .object({
+    currentPassword: z.string().min(1).max(200),
+    newPassword: z
+      .string()
+      .min(8, "Password must be at least 8 characters")
+      .max(200),
+  })
+  .strict();
+
+export const updateOwnSettingsBodySchema = z
+  .object({
+    notificationPreferences: z
+      .object({
+        Application: z.boolean().optional(),
+        Training: z.boolean().optional(),
+        Event: z.boolean().optional(),
+        System: z.boolean().optional(),
+        Message: z.boolean().optional(),
+        Finance: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+    compactTables: z.boolean().optional(),
+    reducedMotion: z.boolean().optional(),
+    emailDigestEnabled: z.boolean().optional(),
   })
   .strict();
 

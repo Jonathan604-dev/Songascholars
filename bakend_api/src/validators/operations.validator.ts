@@ -45,35 +45,23 @@ export const createCohortBodySchema = z
 
 export const updateCohortBodySchema = createCohortBodySchema.partial().strict();
 
-export const updateEnrollmentBodySchema = z
-  .object({
-    progressPercent: z.number().int().min(0).max(100).optional(),
-    status: z.enum(["active", "completed", "withdrawn", "paused"]).optional(),
-  })
-  .strict();
-
-export const createMentorBodySchema = z
+export const createCoordinatorMentorBodySchema = z
   .object({
     firstName: z.string().trim().min(2).max(120),
     lastName: z.string().trim().min(2).max(120),
     email: z.string().trim().email().max(255),
-    phone: z.string().trim().min(7).max(40).optional(),
+    phone: z.union([z.literal(""), z.string().trim().min(7).max(40)]).optional(),
     country: z.string().trim().min(2).max(100).default("Rwanda"),
-    password: z.string().min(8).max(128),
+    password: z.string().min(8).max(200),
     cohortId: uuidSchema.optional(),
   })
   .strict();
 
-export const assignMentorBodySchema = z
+export const toggleCohortMentorBodySchema = z
   .object({
+    cohortId: uuidSchema,
     mentorId: uuidSchema,
-  })
-  .strict();
-
-export const cohortMentorParamsSchema = z
-  .object({
-    id: uuidSchema,
-    mentorId: uuidSchema,
+    assign: z.boolean(),
   })
   .strict();
 
@@ -106,19 +94,6 @@ export const createOpportunityBodySchema = z
       .enum(["draft", "open", "closing_soon", "closed", "coming_soon"])
       .default("draft"),
     coverMediaId: uuidSchema.optional(),
-    coverImageUrl: z.string().trim().max(2000).optional(),
-    lessons: z
-      .array(
-        z.object({
-          id: z.string().trim().min(1).max(80),
-          title: z.string().trim().min(2).max(200),
-          duration: z.string().trim().max(60).optional(),
-          content: z.string().trim().min(2).max(20000),
-          resourceUrl: z.string().trim().max(2000).optional(),
-        })
-      )
-      .max(60)
-      .default([]),
   })
   .strict();
 
@@ -193,7 +168,6 @@ export const createEventBodySchema = z
     status: z.enum(["upcoming", "past", "cancelled"]).default("upcoming"),
     programId: uuidSchema.optional(),
     coverMediaId: uuidSchema.optional(),
-    coverImageUrl: z.string().trim().max(2000).optional(),
   })
   .strict();
 

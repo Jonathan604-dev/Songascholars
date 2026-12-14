@@ -9,7 +9,6 @@ import {
   createMaterialController,
   createSessionController,
   deleteMaterialController,
-  deleteSessionController,
   getCohortProgressController,
   getMyCohortsController,
   getSessionAttendanceController,
@@ -76,12 +75,6 @@ learningRoutes.patch(
   authorize("training", "edit"),
   validateRequest({ params: uuidParamSchema, body: updateSessionBodySchema }),
   updateSessionController
-);
-learningRoutes.delete(
-  "/sessions/:id",
-  authorize("training", "edit"),
-  validateRequest({ params: uuidParamSchema }),
-  deleteSessionController
 );
 learningRoutes.get(
   "/sessions/:id/attendance",

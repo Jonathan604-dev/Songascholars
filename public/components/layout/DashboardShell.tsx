@@ -65,7 +65,6 @@ import { Logo } from "@/components/shared/Logo";
 import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
-import { DashboardCommandPalette } from "@/components/dashboard/DashboardCommandPalette";
 import { siteConfig } from "@/lib/config/site.config";
 import { Button } from "@/components/ui/button";
 import {
@@ -293,7 +292,6 @@ export interface DashboardHeaderProps {
   title: string;
   role: RoleKey;
   onOpenMobileMenu: () => void;
-  onOpenSearch?: () => void;
   onLogout: () => void;
 }
 
@@ -301,7 +299,6 @@ export function DashboardHeader({
   title,
   role,
   onOpenMobileMenu,
-  onOpenSearch,
   onLogout,
 }: DashboardHeaderProps) {
   const pathname = usePathname() || "/";
@@ -316,7 +313,7 @@ export function DashboardHeader({
   );
 
   return (
-    <header className="no-print sticky top-0 z-30 border-b border-[#9E4A18] bg-[#C26227] px-4 py-3 text-white shadow-sm sm:px-6">
+    <header className="no-print sticky top-0 z-30 border-b border-[#9E4A18] bg-[#C26227] text-white shadow-sm px-4 py-3 sm:px-6">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Button
@@ -325,7 +322,7 @@ export function DashboardHeader({
             size="icon"
             onClick={onOpenMobileMenu}
             aria-label="Open navigation menu"
-            className="lg:hidden border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            className="lg:hidden border-white/30 bg-white/15 text-white hover:bg-white/25 hover:text-white"
           >
             <Menu className="h-5 w-5" />
           </Button>
@@ -334,64 +331,49 @@ export function DashboardHeader({
               {title}
             </h1>
             {!isDashboardHome && (
-              <Breadcrumbs className="mb-0 hidden sm:block [&_a]:text-white/85 [&_a:hover]:text-white [&_span]:text-white [&_svg]:text-white/70" />
+              <Breadcrumbs className="mb-0 hidden sm:block [&_a]:text-white/85 [&_a:hover]:text-white [&_span]:text-white [&_svg]:text-white/75" />
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {onOpenSearch && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onOpenSearch}
-              className="hidden sm:inline-flex gap-2 border-white/30 bg-white/15 text-white hover:bg-white/25 hover:text-white"
-            >
-              <Search className="h-4 w-4" />
-              <span>Search</span>
-              <kbd className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                ⌘K
-              </kbd>
-            </Button>
-          )}
-
-          <div className="[&_button]:border-white/30 [&_button]:bg-white/15 [&_button]:text-white [&_button:hover]:bg-white/25">
-            <NotificationDropdown
-              notifications={notifications}
-              onMarkRead={(id) =>
-                state.updateDb((db) => ({
-                  ...db,
-                  notifications: db.notifications.map((n) =>
-                    n.id === id ? { ...n, read: true } : n
-                  ),
-                }))
-              }
-              onMarkAllRead={() =>
-                state.updateDb((db) => ({
-                  ...db,
-                  notifications: db.notifications.map((n) =>
-                    n.userId === user?.id ? { ...n, read: true } : n
-                  ),
-                }))
-              }
-              viewAllHref={`${roleDef.baseRoute}/notifications`}
-            />
-          </div>
+          <NotificationDropdown
+            tone="dark"
+            notifications={notifications}
+            onMarkRead={(id) =>
+              state.updateDb((db) => ({
+                ...db,
+                notifications: db.notifications.map((n) =>
+                  n.id === id ? { ...n, read: true } : n
+                ),
+              }))
+            }
+            onMarkAllRead={() =>
+              state.updateDb((db) => ({
+                ...db,
+                notifications: db.notifications.map((n) =>
+                  n.userId === user?.id ? { ...n, read: true } : n
+                ),
+              }))
+            }
+            viewAllHref={`${roleDef.baseRoute}/notifications`}
+          />
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-2 rounded-full px-2 py-1 hover:bg-white/15 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-full p-1 pr-2 hover:bg-white/15 transition-colors cursor-pointer"
                 aria-label="User menu"
               >
-                <UserAvatar
-                  firstName={user?.firstName}
-                  lastName={user?.lastName}
-                  avatarUrl={user?.avatarUrl}
-                  size="sm"
-                />
+                <span className="rounded-full ring-2 ring-white/50">
+                  <UserAvatar
+                    firstName={user?.firstName}
+                    lastName={user?.lastName}
+                    avatarUrl={user?.avatarUrl}
+                    size="sm"
+                  />
+                </span>
                 <span className="hidden md:inline text-sm font-bold text-white">
                   {user ? `${user.firstName} ${user.lastName}` : roleDef.label}
                 </span>
@@ -399,7 +381,7 @@ export function DashboardHeader({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuLabel className="text-xs font-medium text-[#64748B]">
-                {user?.email ?? "Fictional account"}
+                {user?.email ?? "Signed-in account"}
               </DropdownMenuLabel>
               {siteConfig.demoMode && (
                 <>
@@ -434,7 +416,6 @@ export function DashboardShell({
 }) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
-  const [searchOpen, setSearchOpen] = React.useState(false);
   const collapsed = useDemoStore((s) => s.sidebarCollapsed);
   const setCollapsed = useDemoStore((s) => s.setSidebarCollapsed);
   const setSession = useDemoStore((s) => s.setSession);
@@ -476,19 +457,12 @@ export function DashboardShell({
           title={pageTitle}
           role={role}
           onOpenMobileMenu={() => setMobileOpen(true)}
-          onOpenSearch={() => setSearchOpen(true)}
           onLogout={handleLogout}
         />
         <main id="main-content" className="flex-1 p-4 sm:p-6">
           {children}
         </main>
       </div>
-
-      <DashboardCommandPalette
-        role={role}
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-      />
     </div>
   );
 }
