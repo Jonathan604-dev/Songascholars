@@ -17,6 +17,7 @@ import {
   listPrograms,
   toggleCohortMentorAssignment,
   updateActivityStatus,
+  updateCoordinatorEnrollment,
   updateOpportunity,
   updateProgram,
 } from "../services/programs.service.js";
@@ -234,6 +235,25 @@ export async function toggleCohortMentorAssignmentController(
       req.body
     );
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateCoordinatorEnrollmentController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const auth = requireAuth(req);
+    const updated = await updateCoordinatorEnrollment(
+      auth.user!,
+      auth.permissionScope,
+      String(req.params.id),
+      req.body
+    );
+    res.json(updated);
   } catch (err) {
     next(err);
   }

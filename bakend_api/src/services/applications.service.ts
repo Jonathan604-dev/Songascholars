@@ -1085,8 +1085,13 @@ async function ensureUserPreferencesTable(query: QueryExecutor["query"]) {
       compact_tables           BOOLEAN NOT NULL DEFAULT FALSE,
       reduced_motion           BOOLEAN NOT NULL DEFAULT FALSE,
       email_digest_enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+      theme_mode               TEXT NOT NULL DEFAULT 'light',
       updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `);
+  await query(`
+    ALTER TABLE user_preferences
+    ADD COLUMN IF NOT EXISTS theme_mode TEXT NOT NULL DEFAULT 'light'
   `);
 }
 
@@ -1103,9 +1108,10 @@ export async function getOwnSettings(
       compact_tables: boolean;
       reduced_motion: boolean;
       email_digest_enabled: boolean;
+      theme_mode: string | null;
       updated_at: string;
     }>(
-      `SELECT notification_preferences, compact_tables, reduced_motion, email_digest_enabled, updated_at
+      `SELECT notification_preferences, compact_tables, reduced_motion, email_digest_enabled, theme_mode, updated_at
        FROM user_preferences WHERE user_id = $1`,
       [userId]
     ),
@@ -1153,6 +1159,7 @@ export async function getOwnSettings(
       compactTables: Boolean(pref?.compact_tables ?? false),
       reducedMotion: Boolean(pref?.reduced_motion ?? false),
       emailDigestEnabled: Boolean(pref?.email_digest_enabled ?? true),
+      themeMode: pref?.theme_mode === "dark" ? ("dark" as const) : ("light" as const),
       updatedAt: pref?.updated_at ?? null,
     },
     activeSessions: sessionsRes.rows.map((s) => ({
@@ -1180,6 +1187,7 @@ export async function updateOwnSettings(
     compactTables?: boolean;
     reducedMotion?: boolean;
     emailDigestEnabled?: boolean;
+    themeMode?: "light" | "dark";
   }
 ) {
   const { query } = getDeps();
@@ -1190,8 +1198,9 @@ export async function updateOwnSettings(
     compact_tables: boolean;
     reduced_motion: boolean;
     email_digest_enabled: boolean;
+    theme_mode: string | null;
   }>(
-    `SELECT notification_preferences, compact_tables, reduced_motion, email_digest_enabled
+    `SELECT notification_preferences, compact_tables, reduced_motion, email_digest_enabled, theme_mode
      FROM user_preferences WHERE user_id = $1`,
     [userId]
   );
@@ -1214,26 +1223,34 @@ export async function updateOwnSettings(
     patch.emailDigestEnabled !== undefined
       ? patch.emailDigestEnabled
       : Boolean(cur?.email_digest_enabled ?? true);
+  const themeMode: "light" | "dark" =
+    patch.themeMode !== undefined
+      ? patch.themeMode
+      : cur?.theme_mode === "dark"
+        ? "dark"
+        : "light";
 
   const saved = await query<{
     notification_preferences: Record<string, boolean>;
     compact_tables: boolean;
     reduced_motion: boolean;
     email_digest_enabled: boolean;
+    theme_mode: string;
     updated_at: string;
   }>(
     `
       INSERT INTO user_preferences (
-        user_id, notification_preferences, compact_tables, reduced_motion, email_digest_enabled, updated_at
+        user_id, notification_preferences, compact_tables, reduced_motion, email_digest_enabled, theme_mode, updated_at
       )
-      VALUES ($1, $2::jsonb, $3, $4, $5, NOW())
+      VALUES ($1, $2::jsonb, $3, $4, $5, $6, NOW())
       ON CONFLICT (user_id) DO UPDATE SET
         notification_preferences = EXCLUDED.notification_preferences,
         compact_tables = EXCLUDED.compact_tables,
         reduced_motion = EXCLUDED.reduced_motion,
         email_digest_enabled = EXCLUDED.email_digest_enabled,
+        theme_mode = EXCLUDED.theme_mode,
         updated_at = NOW()
-      RETURNING notification_preferences, compact_tables, reduced_motion, email_digest_enabled, updated_at
+      RETURNING notification_preferences, compact_tables, reduced_motion, email_digest_enabled, theme_mode, updated_at
     `,
     [
       userId,
@@ -1241,6 +1258,7 @@ export async function updateOwnSettings(
       compactTables,
       reducedMotion,
       emailDigestEnabled,
+      themeMode,
     ]
   );
 
@@ -1259,6 +1277,7 @@ export async function updateOwnSettings(
     compactTables: Boolean(row?.compact_tables ?? compactTables),
     reducedMotion: Boolean(row?.reduced_motion ?? reducedMotion),
     emailDigestEnabled: Boolean(row?.email_digest_enabled ?? emailDigestEnabled),
+    themeMode: (row?.theme_mode ?? themeMode) === "dark" ? ("dark" as const) : ("light" as const),
     updatedAt: row?.updated_at ?? new Date().toISOString(),
   };
 }

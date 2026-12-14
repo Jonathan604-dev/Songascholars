@@ -180,6 +180,7 @@ export const updateOwnSettingsBodySchema = z
     compactTables: z.boolean().optional(),
     reducedMotion: z.boolean().optional(),
     emailDigestEnabled: z.boolean().optional(),
+    themeMode: z.enum(["light", "dark"]).optional(),
   })
   .strict();
 

@@ -16,6 +16,7 @@ import {
   listProgramsController,
   toggleCohortMentorAssignmentController,
   updateActivityStatusController,
+  updateCoordinatorEnrollmentController,
   updateOpportunityController,
   updateProgramController,
 } from "../controllers/programs.controller.js";
@@ -31,6 +32,7 @@ import {
   createProgramBodySchema,
   toggleCohortMentorBodySchema,
   updateActivityStatusBodySchema,
+  updateEnrollmentBodySchema,
   updateOpportunityBodySchema,
   updateProgramBodySchema,
 } from "../validators/operations.validator.js";
@@ -65,6 +67,12 @@ programsRoutes.post(
   authorize("training", "edit"),
   validateRequest({ body: toggleCohortMentorBodySchema }),
   toggleCohortMentorAssignmentController
+);
+programsRoutes.patch(
+  "/coordinator/enrollments/:id",
+  authorize("training", "edit"),
+  validateRequest({ params: uuidParamSchema, body: updateEnrollmentBodySchema }),
+  updateCoordinatorEnrollmentController
 );
 programsRoutes.get("/cohorts", authorize("programs", "view"), listCohortsController);
 programsRoutes.post(

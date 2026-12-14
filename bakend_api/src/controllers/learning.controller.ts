@@ -3,16 +3,19 @@ import type { NextFunction, Request, Response } from "express";
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.js";
 import {
   approveCertificate,
+  attemptQuiz,
   completeMaterial,
   createAnnouncement,
   createAssessment,
   createAssignment,
   createMaterial,
+  createQuiz,
   createSession,
   deleteMaterial,
   getCohortProgress,
   getMyCohorts,
   getSessionAttendance,
+  getStudentWorkspace,
   gradeSubmission,
   issueCertificate,
   listAnnouncements,
@@ -22,6 +25,7 @@ import {
   listCertificates,
   listDirectMessages,
   listMaterials,
+  listQuizzes,
   listSessionFeedback,
   listSessions,
   markDirectMessageRead,
@@ -31,6 +35,7 @@ import {
   updateSession,
   upsertBatchAttendance,
 } from "../services/learning.service.js";
+import { sendCachedJson } from "../utils/etag.js";
 import { BadRequestError, UnauthorizedError } from "../utils/errors.js";
 
 function requireUser(req: Request) {
@@ -306,6 +311,50 @@ export async function markDirectMessageReadController(req: Request, res: Respons
   try {
     const updated = await markDirectMessageRead(requireUser(req), String(req.params.id));
     res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getStudentWorkspaceController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const payload = await getStudentWorkspace(requireUser(req));
+    sendCachedJson(req, res, payload, "private, no-cache");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listQuizzesController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cohortId =
+      typeof req.query.cohortId === "string" && req.query.cohortId.trim()
+        ? req.query.cohortId.trim()
+        : undefined;
+    const items = await listQuizzes(requireUser(req), cohortId);
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createQuizController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const created = await createQuiz(requireUser(req), req.body);
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function attemptQuizController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await attemptQuiz(
+      requireUser(req),
+      String(req.params.id),
+      req.body.answers
+    );
+    res.status(201).json(result);
   } catch (err) {
     next(err);
   }

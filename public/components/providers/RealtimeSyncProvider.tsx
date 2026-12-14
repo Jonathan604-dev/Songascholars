@@ -11,6 +11,7 @@ import {
   subscribeLiveNotifications,
 } from "@/lib/realtime/socket-client";
 import { DEMO_STORAGE_KEY, useDemoStore } from "@/lib/store/demo-store";
+import { applyThemeMode, getStoredThemeMode } from "@/lib/utils/theme";
 
 const PREFETCH_ROUTES = [
   "/",
@@ -44,6 +45,11 @@ export function RealtimeSyncProvider() {
   const router = useRouter();
   const hasPrefetchedRef = React.useRef(false);
   const session = useDemoStore((s) => s.session);
+
+  // 0. Apply persisted Light / Dark theme mode immediately on mount
+  React.useEffect(() => {
+    applyThemeMode(getStoredThemeMode());
+  }, []);
 
   // 1. Background idle route prefetching for instant page transitions
   React.useEffect(() => {

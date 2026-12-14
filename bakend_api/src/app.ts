@@ -67,9 +67,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
     app.use(createHttpLogger());
   }
 
-  // 6. Compression, JSON body limit (1mb), signed/unsigned cookie parser
+  // 6. Compression, JSON body limit (5mb to support flyer image uploads), signed/unsigned cookie parser
   app.use(compression());
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "5mb" }));
   app.use(cookieParser(cookieSecret));
 
   // 7. Strict Origin / Referer + CSRF protection for state-changing requests

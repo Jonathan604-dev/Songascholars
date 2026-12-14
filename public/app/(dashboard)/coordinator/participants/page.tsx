@@ -2,17 +2,30 @@
 
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Eye, UserPlus } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  GraduationCap,
+  Radio,
+  RefreshCw,
+  TrendingUp,
+  UserPlus,
+  Users,
+  WifiOff,
+} from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import { DataTable } from "@/components/shared/DataTable";
+import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -28,8 +41,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
-import { auditService, operationsService } from "@/lib/services";
+import { liveApplicationsApi, liveCoordinatorApi } from "@/lib/api/live-services";
+import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import {
+  connectRealtimeSocket,
+  subscribeCacheInvalidation,
+} from "@/lib/realtime/socket-client";
+import { auditService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { calculateAge } from "@/lib/utils/formatters";
 import type { Enrollment, User } from "@/types";
@@ -38,12 +58,39 @@ interface CoordParticipantRow {
   id: string;
   user: User;
   fullName: string;
+  email: string;
+  cohortId: string;
   cohortName: string;
   enrollment?: Enrollment;
   attendancePct: number;
   progressPct: number;
   isMinor: boolean;
   guardianConsentReceived: boolean;
+}
+
+function ParticipantsSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy="true" aria-label="Loading participants">
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Card key={i}>
+            <CardContent className="p-4 space-y-2">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-7 w-14" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      <Card>
+        <CardContent className="p-5 space-y-3">
+          <Skeleton className="h-9 w-full max-w-sm" />
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-12 w-full rounded-[8px]" />
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 export default function CoordinatorParticipantsPage() {
@@ -54,6 +101,12 @@ export default function CoordinatorParticipantsPage() {
     [state.db, actor?.id]
   );
 
+  const [isLoading, setIsLoading] = React.useState(scope.programs.length === 0);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [socketConnected, setSocketConnected] = React.useState(false);
+  const [cohortFilter, setCohortFilter] = React.useState<string[]>([]);
+
   const [revealedIds, setRevealedIds] = React.useState<Set<string>>(
     () => new Set()
   );
@@ -63,6 +116,7 @@ export default function CoordinatorParticipantsPage() {
   const [editStatus, setEditStatus] =
     React.useState<Enrollment["status"]>("active");
   const [editProgress, setEditProgress] = React.useState(0);
+  const [savingEdit, setSavingEdit] = React.useState(false);
 
   const [enrollOpen, setEnrollOpen] = React.useState(false);
   const [acceptedAppId, setAcceptedAppId] = React.useState("");
@@ -71,47 +125,169 @@ export default function CoordinatorParticipantsPage() {
   );
   const [confirmEnrollOpen, setConfirmEnrollOpen] = React.useState(false);
 
+  const syncParticipants = React.useCallback(
+    async (opts?: { forceFresh?: boolean; silent?: boolean }) => {
+      if (!actor?.id) {
+        setIsLoading(false);
+        return;
+      }
+      if (!opts?.silent) setIsRefreshing(true);
+      setError(null);
+      try {
+        const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
+          actor.id,
+          Boolean(opts?.forceFresh)
+        );
+        if (ws) {
+          useDemoStore.getState().updateDb((prev) => {
+            const incomingUsers = Array.isArray(ws.users)
+              ? (ws.users as typeof prev.users)
+              : [];
+            const mergedUsersMap = new Map(prev.users.map((u) => [u.id, u]));
+            for (const u of incomingUsers) {
+              mergedUsersMap.set(u.id, {
+                ...(mergedUsersMap.get(u.id) ?? {}),
+                ...u,
+              });
+            }
+            return {
+              ...prev,
+              users: Array.from(mergedUsersMap.values()),
+              programs: Array.isArray(ws.programs)
+                ? (ws.programs as typeof prev.programs)
+                : prev.programs,
+              cohorts: Array.isArray(ws.cohorts)
+                ? (ws.cohorts as typeof prev.cohorts)
+                : prev.cohorts,
+              applications: Array.isArray(ws.applications)
+                ? (ws.applications as typeof prev.applications)
+                : prev.applications,
+              enrollments: Array.isArray(ws.enrollments)
+                ? (ws.enrollments as typeof prev.enrollments)
+                : prev.enrollments,
+              attendanceRecords: Array.isArray(ws.attendanceRecords)
+                ? (ws.attendanceRecords as typeof prev.attendanceRecords)
+                : prev.attendanceRecords,
+            };
+          });
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not load participants from Neon PostgreSQL."
+        );
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [actor?.id]
+  );
+
+  React.useEffect(() => {
+    void syncParticipants({ forceFresh: false, silent: true });
+  }, [syncParticipants]);
+
+  React.useEffect(() => {
+    if (!actor?.id) return;
+    const socket = connectRealtimeSocket();
+    setSocketConnected(socket.connected);
+
+    const onConnect = () => {
+      setSocketConnected(true);
+      void syncParticipants({ forceFresh: true, silent: true });
+    };
+    const onDisconnect = () => setSocketConnected(false);
+
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+
+    const unsub = subscribeCacheInvalidation((event) => {
+      if (
+        event.entity === "learning" ||
+        event.entity === "applications" ||
+        event.entity === "programs"
+      ) {
+        void syncParticipants({ forceFresh: true, silent: true });
+      }
+    });
+
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+      unsub();
+    };
+  }, [actor?.id, syncParticipants]);
+
   const acceptedApps = scope.applications.filter(
     (a) => a.status === "accepted"
   );
 
-  const rows: CoordParticipantRow[] = React.useMemo(() => {
-    return scope.participants.map((u) => {
-      const enrollment = scope.enrollments.find(
-        (e) => e.participantId === u.id
-      );
-      const cohort =
-        scope.cohorts.find((c) => c.id === enrollment?.cohortId) ??
-        scope.cohorts.find((c) => c.participantIds.includes(u.id));
-      const records = state.db.attendanceRecords.filter(
-        (r) => r.participantId === u.id
-      );
-      const present = records.filter(
-        (r) => r.status === "present" || r.status === "late"
-      ).length;
-      const attendancePct =
-        records.length > 0 ? Math.round((present / records.length) * 100) : 100;
-      const age = calculateAge(u.dateOfBirth);
-      const isMinor = age !== null && age < 18;
+  React.useEffect(() => {
+    if (!acceptedAppId && acceptedApps[0]?.id) {
+      setAcceptedAppId(acceptedApps[0].id);
+    }
+    if (!targetCohortId && scope.cohorts[0]?.id) {
+      setTargetCohortId(scope.cohorts[0].id);
+    }
+  }, [acceptedAppId, acceptedApps, targetCohortId, scope.cohorts]);
 
-      return {
-        id: u.id,
-        user: u,
-        fullName: `${u.firstName} ${u.lastName}`,
-        cohortName: cohort?.name ?? "Cohort",
-        enrollment,
-        attendancePct,
-        progressPct: enrollment?.progressPercent ?? 0,
-        isMinor,
-        guardianConsentReceived: Boolean(u.guardian?.consentGiven),
-      };
-    });
+  const rows: CoordParticipantRow[] = React.useMemo(() => {
+    return scope.participants
+      .map((u) => {
+        const enrollment = scope.enrollments.find(
+          (e) => e.participantId === u.id
+        );
+        const cohort =
+          scope.cohorts.find((c) => c.id === enrollment?.cohortId) ??
+          scope.cohorts.find((c) => c.participantIds.includes(u.id));
+        const records = state.db.attendanceRecords.filter(
+          (r) => r.participantId === u.id
+        );
+        const present = records.filter(
+          (r) => r.status === "present" || r.status === "late"
+        ).length;
+        const attendancePct =
+          records.length > 0 ? Math.round((present / records.length) * 100) : 0;
+        const age = calculateAge(u.dateOfBirth);
+        const isMinor = age !== null && age < 18;
+
+        return {
+          id: u.id,
+          user: u,
+          fullName: `${u.firstName} ${u.lastName}`.trim() || u.email,
+          email: u.email,
+          cohortId: cohort?.id ?? "",
+          cohortName: cohort?.name ?? "Cohort",
+          enrollment,
+          attendancePct,
+          progressPct: enrollment?.progressPercent ?? 0,
+          isMinor,
+          guardianConsentReceived: Boolean(u.guardian?.consentGiven),
+        };
+      })
+      .filter(
+        (r) => cohortFilter.length === 0 || cohortFilter.includes(r.cohortId)
+      );
   }, [
     scope.participants,
     scope.enrollments,
     scope.cohorts,
     state.db.attendanceRecords,
+    cohortFilter,
   ]);
+
+  const stats = React.useMemo(() => {
+    const total = rows.length;
+    const active = rows.filter((r) => (r.enrollment?.status ?? "active") === "active").length;
+    const completed = rows.filter((r) => r.enrollment?.status === "completed").length;
+    const avgProgress =
+      total > 0
+        ? Math.round(rows.reduce((sum, r) => sum + r.progressPct, 0) / total)
+        : 0;
+    return { total, active, completed, avgProgress };
+  }, [rows]);
 
   const revealMinorInfo = (participantId: string, fullName: string) => {
     if (!actor) return;
@@ -126,20 +302,55 @@ export default function CoordinatorParticipantsPage() {
     toast.info("Minor contact details revealed and written to audit log.");
   };
 
+  const handleSaveEdit = async () => {
+    if (!editTarget?.enrollment) return;
+    setSavingEdit(true);
+    try {
+      await liveCoordinatorApi.updateEnrollment(editTarget.enrollment.id, {
+        status: editStatus,
+        progressPercent: Math.max(0, Math.min(100, Number(editProgress) || 0)),
+      });
+      await invalidateEntityCache("learning");
+      await invalidateEntityCache("programs");
+      await syncParticipants({ forceFresh: true, silent: true });
+      toast.success(`Updated ${editTarget.fullName} in database.`);
+      setEditTarget(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update participant enrollment."
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const getApplicantDisplayName = (appId: string) => {
+    const app = acceptedApps.find((a) => a.id === appId);
+    if (!app) return "";
+    const u = state.db.users.find((x) => x.id === app.applicantId);
+    const name = `${app.personal?.firstName || u?.firstName || ""} ${
+      app.personal?.lastName || u?.lastName || ""
+    }`.trim();
+    return `${app.reference} · ${name || u?.email || "Applicant"}`;
+  };
+
   const columns: ColumnDef<CoordParticipantRow, unknown>[] = [
     {
       accessorKey: "fullName",
       header: "Participant",
       cell: ({ row }) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-bold text-[#14265B]">
-            {row.original.fullName}
-          </span>
-          {row.original.isMinor && (
-            <Badge variant="warning" className="text-[10px]">
-              Minor
-            </Badge>
-          )}
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-bold text-[#14265B]">
+              {row.original.fullName}
+            </span>
+            {row.original.isMinor && (
+              <Badge variant="warning" className="text-[10px]">
+                Minor
+              </Badge>
+            )}
+          </div>
+          <p className="text-[11px] text-[#64748B]">{row.original.email}</p>
         </div>
       ),
     },
@@ -159,87 +370,223 @@ export default function CoordinatorParticipantsPage() {
     {
       accessorKey: "progressPct",
       header: "Progress",
-      cell: ({ row }) => `${row.original.progressPct}%`,
+      cell: ({ row }) => (
+        <div className="flex items-center gap-2 min-w-[90px]">
+          <div className="h-1.5 flex-1 rounded-full bg-[#E2E8F0] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#EF863E]"
+              style={{ width: `${row.original.progressPct}%` }}
+            />
+          </div>
+          <span className="text-xs font-bold text-[#14265B] tabular-nums">
+            {row.original.progressPct}%
+          </span>
+        </div>
+      ),
     },
     {
-      id: "contact",
-      header: "Contact / Minor Safeguard",
+      id: "safeguarding",
+      header: "Contact / Safeguarding",
       cell: ({ row }) => {
         const r = row.original;
         if (!r.isMinor) {
-          return <span className="text-xs">{r.user.phone ?? "—"}</span>;
-        }
-        if (revealedIds.has(r.id)) {
           return (
-            <div className="text-xs">
-              <p>{r.user.phone ?? "—"}</p>
-              <p className="text-[#64748B]">DOB: {r.user.dateOfBirth}</p>
-            </div>
+            <span className="text-xs text-[#64748B]">
+              {r.user.phone || "No phone"}
+            </span>
           );
         }
-        return (
+        const revealed = revealedIds.has(r.id);
+        return revealed ? (
+          <span className="text-xs text-[#1E293B]">
+            {r.user.phone || "No phone"} · DOB {r.user.dateOfBirth}
+          </span>
+        ) : (
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => revealMinorInfo(r.id, r.fullName)}
+            className="h-7 text-xs gap-1"
           >
             <Eye className="h-3.5 w-3.5" />
-            <span>Reveal (Audited)</span>
+            <span>Reveal Minor Info</span>
           </Button>
         );
       },
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: ({ row }) => (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!row.original.enrollment}
+          onClick={() => {
+            setEditTarget(row.original);
+            setEditStatus(row.original.enrollment?.status ?? "active");
+            setEditProgress(row.original.progressPct);
+          }}
+          className="h-7 text-xs"
+        >
+          Update Progress
+        </Button>
+      ),
     },
   ];
 
   return (
     <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Program Participants">
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-[#64748B]">
-              Monitor participants across assigned cohorts. Revealing minor
-              DOB/phone writes an audit log entry.
-            </p>
-            <PrimaryButton
-              size="sm"
-              disabled={acceptedApps.length === 0}
-              onClick={() => {
-                setAcceptedAppId(acceptedApps[0]?.id ?? "");
-                setTargetCohortId(scope.cohorts[0]?.id ?? "");
-                setEnrollOpen(true);
-              }}
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>Enroll Accepted Applicant ({acceptedApps.length})</span>
-            </PrimaryButton>
-          </div>
-
-          <DataTable
-            data={rows}
-            columns={columns}
-            compact={state.compactTables}
-            searchPlaceholder="Search participants or cohorts..."
-            rowActions={(r) =>
-              r.enrollment ? (
+      <DashboardShell role="coordinator" pageTitle="Participants">
+        {isLoading && scope.programs.length === 0 ? (
+          <ParticipantsSkeleton />
+        ) : (
+          <div className="space-y-6">
+            {error && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+              >
+                <span className="inline-flex items-center gap-2 font-semibold">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {error}
+                </span>
                 <Button
                   type="button"
-                  variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setEditTarget(r);
-                    setEditStatus(r.enrollment!.status);
-                    setEditProgress(r.enrollment!.progressPercent);
-                  }}
+                  variant="outline"
+                  onClick={() => void syncParticipants({ forceFresh: true })}
                 >
-                  Update
+                  Retry
                 </Button>
-              ) : null
-            }
-          />
-        </div>
+              </div>
+            )}
 
-        {/* Update Enrollment */}
+            {/* Top Action & Real-Time Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-[#64748B]">
+                Live enrolled scholars from Neon PostgreSQL ({acceptedApps.length}{" "}
+                accepted applicant{acceptedApps.length === 1 ? "" : "s"} ready to
+                enroll).
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <PrimaryButton
+                  type="button"
+                  size="sm"
+                  disabled={acceptedApps.length === 0 || scope.cohorts.length === 0}
+                  onClick={() => setEnrollOpen(true)}
+                  className="gap-1.5"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>Enroll Accepted Applicant ({acceptedApps.length})</span>
+                </PrimaryButton>
+              </div>
+            </div>
+
+            {/* Real Counting-Number KPI Strip */}
+            <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+              <Card className="border-t-4 border-t-[#14265B]">
+                <CardContent className="p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Total Participants
+                    </p>
+                    <p className="mt-1 text-2xl font-bold text-[#14265B]">
+                      {stats.total}
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
+                    <Users className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card className="border-t-4 border-t-[#047857]">
+                <CardContent className="p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Active Scholars
+                    </p>
+                    <p className="mt-1 text-2xl font-bold text-[#047857]">
+                      {stats.active}
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
+                    <GraduationCap className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card className="border-t-4 border-t-[#2563EB]">
+                <CardContent className="p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Completed
+                    </p>
+                    <p className="mt-1 text-2xl font-bold text-[#1D4ED8]">
+                      {stats.completed}
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EFF6FF] text-[#1D4ED8]">
+                    <CheckCircle2 className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card className="border-t-4 border-t-[#EF863E]">
+                <CardContent className="p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Avg Progress
+                    </p>
+                    <p className="mt-1 text-2xl font-bold text-[#C26227]">
+                      {stats.avgProgress}%
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
+                    <TrendingUp className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+            </div>
+
+            <DataTable
+              data={rows}
+              columns={columns}
+              compact={state.compactTables}
+              searchPlaceholder="Search participant name or email..."
+              toolbarExtra={
+                <FilterDropdown
+                  label="Cohort"
+                  options={scope.cohorts.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                  }))}
+                  selected={cohortFilter}
+                  onChange={setCohortFilter}
+                />
+              }
+              csvExport={{
+                moduleName: "coordinator-participants",
+                columns: [
+                  { header: "Participant", accessor: (r) => r.fullName },
+                  { header: "Email", accessor: (r) => r.email },
+                  { header: "Cohort", accessor: (r) => r.cohortName },
+                  {
+                    header: "Status",
+                    accessor: (r) => r.enrollment?.status ?? "active",
+                  },
+                  { header: "Attendance %", accessor: (r) => r.attendancePct },
+                  { header: "Progress %", accessor: (r) => r.progressPct },
+                ],
+              }}
+            />
+          </div>
+        )}
+
+        {/* Edit Enrollment Status & Progress Modal */}
         <Dialog
           open={Boolean(editTarget)}
           onOpenChange={(open) => !open && setEditTarget(null)}
@@ -247,95 +594,86 @@ export default function CoordinatorParticipantsPage() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Update {editTarget?.fullName}</DialogTitle>
-              <DialogDescription>{editTarget?.cohortName}</DialogDescription>
+              <DialogDescription>
+                Saves enrollment status and progress directly to Neon PostgreSQL.
+              </DialogDescription>
             </DialogHeader>
-            <div className="space-y-3">
-              <FormField id="ce-status" label="Enrollment status">
+            <div className="space-y-4">
+              <FormField id="ed-st" label="Enrollment status">
                 <Select
                   value={editStatus}
                   onValueChange={(v) =>
                     setEditStatus(v as Enrollment["status"])
                   }
                 >
-                  <SelectTrigger id="ce-status">
+                  <SelectTrigger id="ed-st">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="active">Active</SelectItem>
                     <SelectItem value="completed">Completed</SelectItem>
+                    <SelectItem value="deferred">Deferred</SelectItem>
                     <SelectItem value="withdrawn">Withdrawn</SelectItem>
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField id="ce-prog" label="Progress %">
+
+              <FormField id="ed-prog" label="Progress (%)">
                 <Input
-                  id="ce-prog"
+                  id="ed-prog"
                   type="number"
                   min={0}
                   max={100}
                   value={editProgress}
-                  onChange={(e) => setEditProgress(Number(e.target.value) || 0)}
+                  onChange={(e) => setEditProgress(Number(e.target.value))}
                 />
               </FormField>
+
               <div className="flex justify-end gap-2 pt-2">
-                <SecondaryButton
-                  size="sm"
-                  onClick={() => setEditTarget(null)}
-                >
+                <SecondaryButton size="sm" onClick={() => setEditTarget(null)}>
                   Cancel
                 </SecondaryButton>
                 <PrimaryButton
                   size="sm"
-                  onClick={async () => {
-                    if (!actor || !editTarget?.enrollment) return;
-                    await operationsService.updateEnrollment(
-                      editTarget.enrollment.id,
-                      { status: editStatus, progressPercent: editProgress },
-                      actor.id
-                    );
-                    toast.success("Participant enrollment updated.");
-                    setEditTarget(null);
-                  }}
+                  loading={savingEdit}
+                  onClick={() => void handleSaveEdit()}
                 >
-                  Save
+                  Save Changes
                 </PrimaryButton>
               </div>
             </div>
           </DialogContent>
         </Dialog>
 
-        {/* Enroll Accepted Applicant */}
+        {/* Enroll Accepted Applicant Modal */}
         <Dialog open={enrollOpen} onOpenChange={setEnrollOpen}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Enroll Accepted Applicant</DialogTitle>
               <DialogDescription>
-                Select an accepted applicant and target cohort.
+                Promotes the accepted applicant to Participant and enrolls them
+                in the selected cohort in Neon PostgreSQL.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-3">
+            <div className="space-y-4">
               <FormField id="enr-app" label="Accepted applicant">
                 <Select value={acceptedAppId} onValueChange={setAcceptedAppId}>
                   <SelectTrigger id="enr-app">
-                    <SelectValue />
+                    <SelectValue placeholder="Choose applicant" />
                   </SelectTrigger>
                   <SelectContent>
                     {acceptedApps.map((a) => (
                       <SelectItem key={a.id} value={a.id}>
-                        {a.reference} · {a.personal.firstName}{" "}
-                        {a.personal.lastName}
+                        {getApplicantDisplayName(a.id)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </FormField>
               <FormField id="enr-c" label="Target cohort">
-                <Select
-                  value={targetCohortId}
-                  onValueChange={setTargetCohortId}
-                >
+                <Select value={targetCohortId} onValueChange={setTargetCohortId}>
                   <SelectTrigger id="enr-c">
-                    <SelectValue />
+                    <SelectValue placeholder="Choose cohort" />
                   </SelectTrigger>
                   <SelectContent>
                     {scope.cohorts.map((c) => (
@@ -365,17 +703,22 @@ export default function CoordinatorParticipantsPage() {
           open={confirmEnrollOpen}
           onOpenChange={setConfirmEnrollOpen}
           title="Confirm cohort enrollment?"
-          description="This upgrades the applicant role to Participant and adds them to the cohort."
+          description="This upgrades the applicant role to Participant and adds them to the cohort in Neon PostgreSQL."
           confirmLabel="Confirm Enrollment"
           onConfirm={async () => {
             if (!actor || !acceptedAppId || !targetCohortId) return;
-            await operationsService.enrollApplicantIntoCohort({
-              applicationId: acceptedAppId,
-              cohortId: targetCohortId,
-              actorId: actor.id,
-            });
-            setEnrollOpen(false);
-            toast.success("Applicant enrolled into cohort.");
+            try {
+              await liveApplicationsApi.enroll(acceptedAppId, targetCohortId);
+              await invalidateEntityCache("applications");
+              await invalidateEntityCache("programs");
+              await syncParticipants({ forceFresh: true, silent: true });
+              setEnrollOpen(false);
+              toast.success("Applicant enrolled into cohort in database.");
+            } catch (err) {
+              toast.error(
+                err instanceof Error ? err.message : "Could not enroll applicant."
+              );
+            }
           }}
         />
       </DashboardShell>

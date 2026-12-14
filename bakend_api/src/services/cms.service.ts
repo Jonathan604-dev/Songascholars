@@ -209,8 +209,62 @@ export async function listCmsEvents() {
   return res.rows;
 }
 
-export async function createCmsEvent(input: Record<string, unknown>) {
+async function resolveEventCoverMediaId(
+  query: QueryExecutor["query"],
+  userId: string,
+  title: string,
+  coverMediaId: unknown,
+  coverImageUrl: unknown
+): Promise<string | null> {
+  if (typeof coverMediaId === "string" && coverMediaId.trim()) {
+    return coverMediaId.trim();
+  }
+  if (typeof coverImageUrl === "string" && coverImageUrl.trim()) {
+    const url = coverImageUrl.trim();
+    const mimeMatch = /^data:(image\/[a-zA-Z0-9.+-]+);base64,/.exec(url);
+    const mimeType = mimeMatch?.[1] ?? "image/jpeg";
+    const key = `events/flyer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const mediaRes = await query<{ id: string }>(
+      `
+        INSERT INTO media_items (
+          file_name, s3_bucket, s3_key, url, alt, category, size_bytes, mime_type,
+          source, uploaded_by
+        )
+        VALUES ($1, $2, $3, $4, $5, 'events', $6, $7, 'songa', $8)
+        RETURNING id
+      `,
+      [
+        `${title.slice(0, 80) || "event-flyer"}.jpg`,
+        "inline-media",
+        key,
+        url,
+        title.trim() || "Event cover flyer",
+        url.length,
+        mimeType,
+        userId,
+      ]
+    );
+    return mediaRes.rows[0]?.id ?? null;
+  }
+  return null;
+}
+
+export async function createCmsEvent(
+  user: AuthenticatedRequestUser,
+  input: Record<string, unknown>
+) {
   const query = getQuery();
+  const coverMediaId = await resolveEventCoverMediaId(
+    query,
+    user.id,
+    String(input.title ?? "Event flyer"),
+    input.coverMediaId,
+    input.coverImageUrl
+  );
+  const resolvedProgramId =
+    input.programId ??
+    (user.role === "coordinator" ? user.assignedProgramIds[0] ?? null : null);
+
   const res = await query<{ id: string }>(
     `
       INSERT INTO events (
@@ -232,12 +286,13 @@ export async function createCmsEvent(input: Record<string, unknown>) {
       input.mode ?? "in_person",
       input.capacity ?? null,
       input.status ?? "upcoming",
-      input.programId ?? null,
-      input.coverMediaId ?? null,
+      resolvedProgramId,
+      coverMediaId,
     ]
   );
 
   cacheService.invalidatePrefix("public:");
+  cacheService.invalidatePrefix("coordinator:");
   realtimeService.broadcastInvalidation({
     rooms: ["public", "role:content_editor", "role:coordinator", "role:admin"],
     entity: "events",
@@ -249,36 +304,59 @@ export async function createCmsEvent(input: Record<string, unknown>) {
   return res.rows[0];
 }
 
-export async function updateCmsEvent(eventId: string, patch: Record<string, unknown>) {
+export async function updateCmsEvent(
+  user: AuthenticatedRequestUser,
+  eventId: string,
+  patch: Record<string, unknown>
+) {
   const query = getQuery();
+  const coverMediaId = await resolveEventCoverMediaId(
+    query,
+    user.id,
+    String(patch.title ?? "Event flyer"),
+    patch.coverMediaId,
+    patch.coverImageUrl
+  );
+
   const res = await query(
     `
       UPDATE events
       SET title = COALESCE($1, title),
-          description = COALESCE($2, description),
-          date = COALESCE($3, date),
-          location = COALESCE($4, location),
-          capacity = COALESCE($5, capacity),
-          status = COALESCE($6, status),
-          cover_media_id = COALESCE($7, cover_media_id),
+          category = COALESCE($2, category),
+          description = COALESCE($3, description),
+          date = COALESCE($4, date),
+          start_time = COALESCE($5, start_time),
+          end_time = COALESCE($6, end_time),
+          location = COALESCE($7, location),
+          mode = COALESCE($8, mode),
+          capacity = COALESCE($9, capacity),
+          status = COALESCE($10, status),
+          program_id = COALESCE($11, program_id),
+          cover_media_id = COALESCE($12, cover_media_id),
           updated_at = NOW()
-      WHERE id = $8
+      WHERE id = $13
       RETURNING *
     `,
     [
       patch.title ?? null,
+      patch.category ?? null,
       patch.description ?? null,
       patch.date ?? null,
+      patch.startTime ?? null,
+      patch.endTime ?? null,
       patch.location ?? null,
+      patch.mode ?? null,
       patch.capacity ?? null,
       patch.status ?? null,
-      patch.coverMediaId ?? null,
+      patch.programId ?? null,
+      coverMediaId,
       eventId,
     ]
   );
   if (res.rows.length === 0) throw new NotFoundError("Event not found");
 
   cacheService.invalidatePrefix("public:");
+  cacheService.invalidatePrefix("coordinator:");
   realtimeService.broadcastInvalidation({
     rooms: ["public", "role:content_editor", "role:coordinator", "role:admin"],
     entity: "events",
@@ -295,6 +373,14 @@ export async function deleteCmsEvent(eventId: string) {
   const res = await query("DELETE FROM events WHERE id = $1 RETURNING id", [eventId]);
   if (res.rows.length === 0) throw new NotFoundError("Event not found");
   cacheService.invalidatePrefix("public:");
+  cacheService.invalidatePrefix("coordinator:");
+  realtimeService.broadcastInvalidation({
+    rooms: ["public", "role:content_editor", "role:coordinator", "role:admin"],
+    entity: "events",
+    scope: "public",
+    ids: [eventId],
+    domainEvent: SOCKET_EVENTS.EVENT_UPDATED,
+  });
   return { deleted: true };
 }
 

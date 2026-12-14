@@ -50,7 +50,7 @@ export async function assertCohortAccess(
     return;
   }
 
-  if (user.role === "participant") {
+  if (user.role === "participant" || user.role === "applicant") {
     const res = await query<{ id: string }>(
       "SELECT id FROM enrollments WHERE participant_id = $1 AND cohort_id = $2",
       [user.id, cohortId]
@@ -514,15 +514,23 @@ export async function createMaterial(
     category: string;
     url?: string;
     mediaId?: string;
+    moduleName?: string;
+    lessonOrder?: number;
+    description?: string;
+    durationMinutes?: number;
   }
 ) {
   await assertCohortAccess(user, input.cohortId);
   const { query } = getDeps();
+  await ensureELearningSchema(query);
 
   const res = await query<{ id: string }>(
     `
-      INSERT INTO learning_materials (cohort_id, title, type, category, url, media_id, added_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      INSERT INTO learning_materials (
+        cohort_id, title, type, category, url, media_id, added_by,
+        module_name, lesson_order, description, duration_minutes
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       RETURNING *
     `,
     [
@@ -533,11 +541,15 @@ export async function createMaterial(
       input.url ?? null,
       input.mediaId ?? null,
       user.id,
+      input.moduleName?.trim() || "Module 1",
+      input.lessonOrder ?? 1,
+      input.description?.trim() || null,
+      input.durationMinutes ?? null,
     ]
   );
 
   realtimeService.broadcastInvalidation({
-    rooms: [`cohort:${input.cohortId}`],
+    rooms: [`cohort:${input.cohortId}`, "role:applicant", "role:participant"],
     entity: "learning",
     scope: "cohort",
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
@@ -586,6 +598,13 @@ export async function completeMaterial(
       [mat.id, user.id]
     );
     return recomputeParticipantProgress(tx, user.id, mat.cohort_id);
+  });
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${user.id}`, `cohort:${mat.cohort_id}`],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
 
   return { materialId: mat.id, completed: true, progressPercent };
@@ -1172,4 +1191,672 @@ export async function markDirectMessageRead(
     [msg.id]
   );
   return updated.rows[0];
+}
+
+// ============================================================================
+// E-LEARNING SCHEMA, STUDENT WORKSPACE & AUTO-GRADED QUIZZES
+// ============================================================================
+
+let eLearningSchemaReady = false;
+
+async function ensureELearningSchema(query: QueryExecutor["query"]): Promise<void> {
+  if (eLearningSchemaReady) return;
+  await query(`
+    ALTER TABLE learning_materials
+    ADD COLUMN IF NOT EXISTS module_name TEXT NOT NULL DEFAULT 'Module 1',
+    ADD COLUMN IF NOT EXISTS lesson_order INT NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS description TEXT,
+    ADD COLUMN IF NOT EXISTS duration_minutes INT
+  `);
+  await query(`
+    CREATE TABLE IF NOT EXISTS course_quizzes (
+      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      cohort_id      UUID NOT NULL REFERENCES cohorts(id) ON DELETE CASCADE,
+      title          TEXT NOT NULL,
+      description    TEXT,
+      questions_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+      passing_score  INT NOT NULL DEFAULT 70,
+      created_by     UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await query(`
+    CREATE TABLE IF NOT EXISTS quiz_attempts (
+      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      quiz_id        UUID NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE,
+      participant_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      answers_json   JSONB NOT NULL DEFAULT '{}'::jsonb,
+      score          INT NOT NULL DEFAULT 0,
+      max_score      INT NOT NULL DEFAULT 0,
+      passed         BOOLEAN NOT NULL DEFAULT FALSE,
+      submitted_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  eLearningSchemaReady = true;
+}
+
+interface QuizQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+}
+
+export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  // Batch 1: Programs, open catalog opportunities, student applications, student enrollments
+  const [programsRes, oppsRes, appsRes, enrollsRes] = await Promise.all([
+    query<Record<string, unknown>>(
+      `SELECT id, slug, name, short_name, audience, description, mission, status::text AS status
+       FROM programs
+       WHERE status = 'active'
+       ORDER BY name ASC`
+    ),
+    query<Record<string, unknown>>(
+      `SELECT o.id, o.slug, o.title, o.program_id, o.activity_id, o.category,
+              o.summary, o.description, o.eligibility, o.benefits, o.requirements,
+              o.age_min, o.age_max, o.gender_focus::text AS gender_focus,
+              o.location, o.mode::text AS mode, o.deadline, o.status::text AS status,
+              p.name AS program_name, p.short_name AS program_short_name, p.slug AS program_slug,
+              m.url AS cover_image_url
+       FROM opportunities o
+       INNER JOIN programs p ON p.id = o.program_id
+       LEFT JOIN media_items m ON m.id = o.cover_media_id
+       WHERE o.status != 'draft'
+       ORDER BY o.deadline ASC NULLS LAST, o.created_at DESC
+       LIMIT 100`
+    ),
+    query<Record<string, unknown>>(
+      `SELECT a.id, a.reference, a.opportunity_id, a.program_id, a.status::text AS status,
+              a.current_step, a.personal_info, a.education_info, a.motivation,
+              a.submitted_at, a.created_at, a.updated_at,
+              o.title AS opportunity_title, o.category AS opportunity_category,
+              o.mode::text AS opportunity_mode, o.location AS opportunity_location,
+              p.name AS program_name, p.short_name AS program_short_name,
+              m.url AS cover_image_url
+       FROM applications a
+       LEFT JOIN opportunities o ON o.id = a.opportunity_id
+       LEFT JOIN programs p ON p.id = a.program_id
+       LEFT JOIN media_items m ON m.id = o.cover_media_id
+       WHERE a.applicant_id = $1
+       ORDER BY a.updated_at DESC
+       LIMIT 100`,
+      [user.id]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT e.id AS enrollment_id, e.cohort_id, e.status::text AS enrollment_status,
+              e.progress_percent, e.created_at AS enrolled_at,
+              c.name AS cohort_name, c.start_date::text AS start_date, c.end_date::text AS end_date,
+              c.location AS cohort_location, c.status::text AS cohort_status,
+              pa.name AS activity_name, pa.description AS activity_description,
+              p.id AS program_id, p.name AS program_name, p.short_name AS program_short_name, p.slug AS program_slug
+       FROM enrollments e
+       INNER JOIN cohorts c ON c.id = e.cohort_id
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       INNER JOIN programs p ON p.id = pa.program_id
+       WHERE e.participant_id = $1
+       ORDER BY e.created_at DESC`,
+      [user.id]
+    ),
+  ]);
+
+  const cohortIds = enrollsRes.rows.map((r) => String(r.cohort_id));
+  const enrolledProgramIds = Array.from(
+    new Set(enrollsRes.rows.map((r) => String(r.program_id)))
+  );
+
+  // Batch 2: Cohort mentors, sessions, materials + completions, assignments + submissions, quizzes + attempts, attendance, certificates, announcements, messages
+  const [
+    mentorsRes,
+    sessionsRes,
+    materialsRes,
+    completionsRes,
+    assignmentsRes,
+    submissionsRes,
+    quizzesRes,
+    attemptsRes,
+    attendanceRes,
+    certsRes,
+    announcementsRes,
+    messagesRes,
+  ] = await Promise.all([
+    cohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT cm.cohort_id, u.id, u.first_name, u.last_name, u.email, u.phone
+           FROM cohort_mentors cm
+           INNER JOIN users u ON u.id = cm.mentor_id
+           WHERE cm.cohort_id = ANY($1::uuid[])
+           ORDER BY u.first_name ASC`,
+          [cohortIds]
+        )
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    cohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT ts.id, ts.cohort_id, ts.title, ts.date::text AS date,
+                  ts.start_time, ts.end_time, ts.location, ts.meeting_link,
+                  ts.status::text AS status, ts.reschedule_reason,
+                  c.name AS cohort_name,
+                  CONCAT(u.first_name, ' ', u.last_name) AS trainer_name
+           FROM training_sessions ts
+           INNER JOIN cohorts c ON c.id = ts.cohort_id
+           LEFT JOIN users u ON u.id = ts.trainer_id
+           WHERE ts.cohort_id = ANY($1::uuid[])
+           ORDER BY ts.date ASC, ts.start_time ASC`,
+          [cohortIds]
+        )
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    cohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT lm.id, lm.cohort_id, lm.title, lm.type::text AS type, lm.category,
+                  lm.url, lm.module_name, lm.lesson_order, lm.description,
+                  lm.duration_minutes, lm.added_at, m.url AS media_url
+           FROM learning_materials lm
+           LEFT JOIN media_items m ON m.id = lm.media_id
+           WHERE lm.cohort_id = ANY($1::uuid[])
+           ORDER BY lm.module_name ASC, lm.lesson_order ASC, lm.added_at ASC`,
+          [cohortIds]
+        )
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    query<{ material_id: string; completed_at: string }>(
+      `SELECT material_id, completed_at
+       FROM material_completions
+       WHERE participant_id = $1`,
+      [user.id]
+    ),
+    cohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT a.id, a.cohort_id, a.title, a.description, a.due_date, a.max_score,
+                  a.created_at, c.name AS cohort_name
+           FROM assignments a
+           INNER JOIN cohorts c ON c.id = a.cohort_id
+           WHERE a.cohort_id = ANY($1::uuid[])
+           ORDER BY a.due_date ASC`,
+          [cohortIds]
+        )
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    query<Record<string, unknown>>(
+      `SELECT id, assignment_id, text_response, score, feedback, status::text AS status,
+              submitted_at, graded_at
+       FROM submissions
+       WHERE participant_id = $1`,
+      [user.id]
+    ),
+    cohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT q.id, q.cohort_id, q.title, q.description, q.questions_json,
+                  q.passing_score, q.created_at, c.name AS cohort_name
+           FROM course_quizzes q
+           INNER JOIN cohorts c ON c.id = q.cohort_id
+           WHERE q.cohort_id = ANY($1::uuid[])
+           ORDER BY q.created_at ASC`,
+          [cohortIds]
+        )
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    query<Record<string, unknown>>(
+      `SELECT id, quiz_id, answers_json, score, max_score, passed, submitted_at
+       FROM quiz_attempts
+       WHERE participant_id = $1
+       ORDER BY submitted_at DESC`,
+      [user.id]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT ar.id, ar.session_id, ar.status::text AS status, ar.note, ar.updated_at,
+              ts.title AS session_title, ts.date::text AS session_date,
+              ts.cohort_id, c.name AS cohort_name
+       FROM attendance_records ar
+       INNER JOIN training_sessions ts ON ts.id = ar.session_id
+       INNER JOIN cohorts c ON c.id = ts.cohort_id
+       WHERE ar.participant_id = $1
+       ORDER BY ts.date DESC`,
+      [user.id]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT cert.id, cert.cohort_id, cert.verification_code, cert.status::text AS status,
+              cert.issued_at, cert.created_at,
+              c.name AS cohort_name, p.name AS program_name
+       FROM certificates cert
+       INNER JOIN cohorts c ON c.id = cert.cohort_id
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       INNER JOIN programs p ON p.id = pa.program_id
+       WHERE cert.participant_id = $1
+       ORDER BY cert.issued_at DESC NULLS LAST, cert.created_at DESC`,
+      [user.id]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT an.id, an.program_id, an.cohort_id, an.title, an.body,
+              an.audience::text AS audience, an.published_at,
+              c.name AS cohort_name, p.name AS program_name,
+              CONCAT(u.first_name, ' ', u.last_name) AS author_name
+       FROM announcements an
+       LEFT JOIN cohorts c ON c.id = an.cohort_id
+       LEFT JOIN programs p ON p.id = an.program_id
+       LEFT JOIN users u ON u.id = an.author_id
+       WHERE an.audience = 'all_participants'
+          OR (an.cohort_id IS NOT NULL AND an.cohort_id = ANY($1::uuid[]))
+          OR (an.program_id IS NOT NULL AND an.program_id = ANY($2::uuid[]) AND an.audience != 'staff')
+       ORDER BY an.published_at DESC
+       LIMIT 60`,
+      [cohortIds, enrolledProgramIds]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT dm.id, dm.sender_id, dm.recipient_id, dm.subject, dm.body, dm.read_at, dm.created_at,
+              CONCAT(s.first_name, ' ', s.last_name) AS sender_name,
+              CONCAT(r.first_name, ' ', r.last_name) AS recipient_name
+       FROM direct_messages dm
+       LEFT JOIN users s ON s.id = dm.sender_id
+       LEFT JOIN users r ON r.id = dm.recipient_id
+       WHERE dm.sender_id = $1 OR dm.recipient_id = $1
+       ORDER BY dm.created_at DESC
+       LIMIT 100`,
+      [user.id]
+    ),
+  ]);
+
+  const completedMaterialIds = new Set(completionsRes.rows.map((c) => c.material_id));
+  const submissionByAssignment = new Map(
+    submissionsRes.rows.map((s) => [String(s.assignment_id), s])
+  );
+  const attemptsByQuiz = new Map<string, Record<string, unknown>[]>();
+  for (const att of attemptsRes.rows) {
+    const qid = String(att.quiz_id);
+    const list = attemptsByQuiz.get(qid) ?? [];
+    list.push(att);
+    attemptsByQuiz.set(qid, list);
+  }
+  const mentorsByCohort = new Map<
+    string,
+    { id: string; name: string; email: string; phone: string }[]
+  >();
+  for (const m of mentorsRes.rows) {
+    const cid = String(m.cohort_id);
+    const list = mentorsByCohort.get(cid) ?? [];
+    list.push({
+      id: String(m.id),
+      name: `${String(m.first_name ?? "")} ${String(m.last_name ?? "")}`.trim(),
+      email: String(m.email ?? ""),
+      phone: m.phone ? String(m.phone) : "",
+    });
+    mentorsByCohort.set(cid, list);
+  }
+
+  const materials = materialsRes.rows.map((m) => ({
+    id: String(m.id),
+    cohortId: String(m.cohort_id),
+    title: String(m.title),
+    type: String(m.type),
+    category: String(m.category),
+    url: m.url ? String(m.url) : m.media_url ? String(m.media_url) : null,
+    moduleName: String(m.module_name ?? "Module 1"),
+    lessonOrder: Number(m.lesson_order ?? 1),
+    description: m.description ? String(m.description) : "",
+    durationMinutes: m.duration_minutes ? Number(m.duration_minutes) : null,
+    completed: completedMaterialIds.has(String(m.id)),
+    addedAt: String(m.added_at),
+  }));
+
+  const assignments = assignmentsRes.rows.map((a) => {
+    const sub = submissionByAssignment.get(String(a.id));
+    return {
+      id: String(a.id),
+      cohortId: String(a.cohort_id),
+      cohortName: String(a.cohort_name ?? ""),
+      title: String(a.title),
+      description: String(a.description),
+      dueDate: String(a.due_date),
+      maxScore: Number(a.max_score ?? 100),
+      submission: sub
+        ? {
+            id: String(sub.id),
+            textResponse: sub.text_response ? String(sub.text_response) : "",
+            score: sub.score !== null && sub.score !== undefined ? Number(sub.score) : null,
+            feedback: sub.feedback ? String(sub.feedback) : null,
+            status: String(sub.status),
+            submittedAt: String(sub.submitted_at),
+            gradedAt: sub.graded_at ? String(sub.graded_at) : null,
+          }
+        : null,
+    };
+  });
+
+  const quizzes = quizzesRes.rows.map((q) => {
+    const rawQs = Array.isArray(q.questions_json)
+      ? (q.questions_json as QuizQuestion[])
+      : [];
+    const attempts = attemptsByQuiz.get(String(q.id)) ?? [];
+    const latest = attempts[0] ?? null;
+    return {
+      id: String(q.id),
+      cohortId: String(q.cohort_id),
+      cohortName: String(q.cohort_name ?? ""),
+      title: String(q.title),
+      description: q.description ? String(q.description) : "",
+      passingScore: Number(q.passing_score ?? 70),
+      questionCount: rawQs.length,
+      questions: rawQs.map((item) => ({
+        id: item.id,
+        prompt: item.prompt,
+        options: item.options,
+        ...(latest ? { correctIndex: item.correctIndex } : {}),
+      })),
+      latestAttempt: latest
+        ? {
+            id: String(latest.id),
+            score: Number(latest.score ?? 0),
+            maxScore: Number(latest.max_score ?? rawQs.length),
+            passed: Boolean(latest.passed),
+            answers: (latest.answers_json as Record<string, number>) ?? {},
+            submittedAt: String(latest.submitted_at),
+          }
+        : null,
+      attemptsCount: attempts.length,
+    };
+  });
+
+  const enrolledCourses = enrollsRes.rows.map((e) => {
+    const cid = String(e.cohort_id);
+    const cohortMats = materials.filter((m) => m.cohortId === cid);
+    const completedCount = cohortMats.filter((m) => m.completed).length;
+    return {
+      enrollmentId: String(e.enrollment_id),
+      cohortId: cid,
+      cohortName: String(e.cohort_name),
+      cohortStatus: String(e.cohort_status),
+      enrollmentStatus: String(e.enrollment_status),
+      progressPercent: Number(e.progress_percent ?? 0),
+      enrolledAt: String(e.enrolled_at),
+      startDate: String(e.start_date),
+      endDate: String(e.end_date),
+      location: String(e.cohort_location ?? ""),
+      activityName: String(e.activity_name ?? ""),
+      activityDescription: String(e.activity_description ?? ""),
+      programId: String(e.program_id),
+      programName: String(e.program_name),
+      programShortName: String(e.program_short_name),
+      programSlug: String(e.program_slug),
+      mentors: mentorsByCohort.get(cid) ?? [],
+      totalLessons: cohortMats.length,
+      completedLessons: completedCount,
+    };
+  });
+
+  const sessions = sessionsRes.rows.map((s) => ({
+    id: String(s.id),
+    cohortId: String(s.cohort_id),
+    cohortName: String(s.cohort_name ?? ""),
+    title: String(s.title),
+    date: String(s.date),
+    startTime: String(s.start_time),
+    endTime: String(s.end_time),
+    location: s.location ? String(s.location) : "",
+    meetingLink: s.meeting_link ? String(s.meeting_link) : null,
+    trainerName: s.trainer_name ? String(s.trainer_name).trim() : "",
+    status: String(s.status),
+    rescheduleReason: s.reschedule_reason ? String(s.reschedule_reason) : null,
+  }));
+
+  const attendanceRecords = attendanceRes.rows.map((ar) => ({
+    id: String(ar.id),
+    sessionId: String(ar.session_id),
+    cohortId: String(ar.cohort_id),
+    cohortName: String(ar.cohort_name ?? ""),
+    sessionTitle: String(ar.session_title ?? ""),
+    date: String(ar.session_date ?? ""),
+    status: String(ar.status),
+    note: ar.note ? String(ar.note) : "",
+    updatedAt: String(ar.updated_at),
+  }));
+
+  const attPresentOrLate = attendanceRecords.filter(
+    (r) => r.status === "present" || r.status === "late"
+  ).length;
+  const attendanceRatePercent =
+    attendanceRecords.length > 0
+      ? Math.round((attPresentOrLate / attendanceRecords.length) * 100)
+      : 0;
+
+  const avgProgress =
+    enrolledCourses.length > 0
+      ? Math.round(
+          enrolledCourses.reduce((sum, c) => sum + c.progressPercent, 0) /
+            enrolledCourses.length
+        )
+      : 0;
+
+  const upcomingSessionsCount = sessions.filter(
+    (s) => s.status === "scheduled" || s.status === "rescheduled"
+  ).length;
+  const pendingAssignmentsCount = assignments.filter((a) => !a.submission).length;
+  const submittedAssignmentsCount = assignments.filter((a) => Boolean(a.submission)).length;
+
+  return {
+    stats: {
+      enrolledCoursesCount: enrolledCourses.length,
+      completedLessonsCount: materials.filter((m) => m.completed).length,
+      totalLessonsCount: materials.length,
+      averageProgressPercent: avgProgress,
+      upcomingSessionsCount,
+      pendingAssignmentsCount,
+      submittedAssignmentsCount,
+      attendanceRatePercent,
+      certificatesCount: certsRes.rows.filter(
+        (c) => c.status === "issued" || c.status === "approved"
+      ).length,
+      applicationsCount: appsRes.rows.length,
+      openCoursesCount: oppsRes.rows.filter(
+        (o) => o.status === "open" || o.status === "closing_soon"
+      ).length,
+    },
+    programs: programsRes.rows.map((p) => ({
+      id: String(p.id),
+      slug: String(p.slug),
+      name: String(p.name),
+      shortName: String(p.short_name),
+      audience: String(p.audience),
+      description: String(p.description),
+      mission: String(p.mission),
+      status: String(p.status),
+    })),
+    catalogCourses: oppsRes.rows.map((o) => ({
+      id: String(o.id),
+      slug: String(o.slug),
+      title: String(o.title),
+      programId: String(o.program_id),
+      programName: String(o.program_name),
+      programShortName: String(o.program_short_name),
+      programSlug: String(o.program_slug),
+      activityId: String(o.activity_id),
+      category: String(o.category),
+      summary: String(o.summary),
+      description: String(o.description),
+      eligibility: Array.isArray(o.eligibility) ? o.eligibility : [],
+      benefits: Array.isArray(o.benefits) ? o.benefits : [],
+      requirements: Array.isArray(o.requirements) ? o.requirements : [],
+      ageMin: Number(o.age_min ?? 15),
+      ageMax: Number(o.age_max ?? 35),
+      genderFocus: String(o.gender_focus ?? "all"),
+      location: String(o.location ?? ""),
+      mode: String(o.mode ?? "in_person"),
+      deadline: o.deadline ? String(o.deadline) : "",
+      status: String(o.status),
+      coverImage: o.cover_image_url ? String(o.cover_image_url) : null,
+    })),
+    enrolledCourses,
+    applications: appsRes.rows.map((a) => ({
+      id: String(a.id),
+      reference: String(a.reference),
+      opportunityId: String(a.opportunity_id),
+      opportunityTitle: String(a.opportunity_title ?? "Course Application"),
+      opportunityCategory: String(a.opportunity_category ?? ""),
+      opportunityMode: String(a.opportunity_mode ?? "in_person"),
+      opportunityLocation: String(a.opportunity_location ?? ""),
+      programId: String(a.program_id),
+      programName: String(a.program_name ?? ""),
+      programShortName: String(a.program_short_name ?? ""),
+      coverImage: a.cover_image_url ? String(a.cover_image_url) : null,
+      status: String(a.status),
+      currentStep: Number(a.current_step ?? 1),
+      submittedAt: a.submitted_at ? String(a.submitted_at) : null,
+      createdAt: String(a.created_at),
+      updatedAt: String(a.updated_at),
+    })),
+    sessions,
+    materials,
+    assignments,
+    quizzes,
+    attendanceRecords,
+    certificates: certsRes.rows.map((c) => ({
+      id: String(c.id),
+      cohortId: String(c.cohort_id),
+      cohortName: String(c.cohort_name ?? ""),
+      programName: String(c.program_name ?? ""),
+      verificationCode: String(c.verification_code),
+      status: String(c.status),
+      issuedAt: c.issued_at ? String(c.issued_at) : null,
+      createdAt: String(c.created_at),
+    })),
+    announcements: announcementsRes.rows.map((an) => ({
+      id: String(an.id),
+      programId: an.program_id ? String(an.program_id) : null,
+      cohortId: an.cohort_id ? String(an.cohort_id) : null,
+      programName: an.program_name ? String(an.program_name) : null,
+      cohortName: an.cohort_name ? String(an.cohort_name) : null,
+      authorName: an.author_name ? String(an.author_name).trim() : "Songa Team",
+      title: String(an.title),
+      body: String(an.body),
+      audience: String(an.audience),
+      publishedAt: String(an.published_at),
+    })),
+    messages: messagesRes.rows.map((m) => ({
+      id: String(m.id),
+      senderId: String(m.sender_id),
+      recipientId: String(m.recipient_id),
+      senderName: m.sender_name ? String(m.sender_name).trim() : "",
+      recipientName: m.recipient_name ? String(m.recipient_name).trim() : "",
+      subject: String(m.subject),
+      body: String(m.body),
+      readAt: m.read_at ? String(m.read_at) : null,
+      createdAt: String(m.created_at),
+    })),
+  };
+}
+
+export async function listQuizzes(
+  user: AuthenticatedRequestUser,
+  cohortId?: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+  if (cohortId) {
+    await assertCohortAccess(user, cohortId);
+  }
+  const res = cohortId
+    ? await query(
+        "SELECT * FROM course_quizzes WHERE cohort_id = $1 ORDER BY created_at ASC",
+        [cohortId]
+      )
+    : await query("SELECT * FROM course_quizzes ORDER BY created_at DESC LIMIT 100");
+  return res.rows;
+}
+
+export async function createQuiz(
+  user: AuthenticatedRequestUser,
+  input: {
+    cohortId: string;
+    title: string;
+    description?: string;
+    passingScore: number;
+    questions: QuizQuestion[];
+  }
+) {
+  await assertCohortAccess(user, input.cohortId);
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const res = await query<{ id: string }>(
+    `INSERT INTO course_quizzes (cohort_id, title, description, questions_json, passing_score, created_by)
+     VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+     RETURNING *`,
+    [
+      input.cohortId,
+      input.title.trim(),
+      input.description?.trim() || null,
+      JSON.stringify(input.questions),
+      input.passingScore,
+      user.id,
+    ]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${input.cohortId}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return res.rows[0];
+}
+
+export async function attemptQuiz(
+  user: AuthenticatedRequestUser,
+  quizId: string,
+  answers: Record<string, number>
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const qRes = await query<{
+    id: string;
+    cohort_id: string;
+    questions_json: QuizQuestion[];
+    passing_score: number;
+  }>(
+    "SELECT id, cohort_id, questions_json, passing_score FROM course_quizzes WHERE id = $1",
+    [quizId]
+  );
+  const quiz = qRes.rows[0];
+  if (!quiz) throw new NotFoundError("Quiz not found");
+  await assertCohortAccess(user, quiz.cohort_id);
+
+  const questions = Array.isArray(quiz.questions_json) ? quiz.questions_json : [];
+  const maxScore = questions.length;
+  let score = 0;
+  const review = questions.map((q) => {
+    const selected = answers[q.id];
+    const correct = selected === q.correctIndex;
+    if (correct) score += 1;
+    return {
+      questionId: q.id,
+      selectedIndex: selected ?? null,
+      correctIndex: q.correctIndex,
+      correct,
+    };
+  });
+
+  const pct = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+  const passed = pct >= Number(quiz.passing_score ?? 70);
+
+  const saved = await query(
+    `INSERT INTO quiz_attempts (quiz_id, participant_id, answers_json, score, max_score, passed)
+     VALUES ($1, $2, $3::jsonb, $4, $5, $6)
+     RETURNING *`,
+    [quiz.id, user.id, JSON.stringify(answers), score, maxScore, passed]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${user.id}`, `cohort:${quiz.cohort_id}`],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return {
+    attempt: saved.rows[0],
+    score,
+    maxScore,
+    percent: pct,
+    passed,
+    review,
+  };
 }

@@ -293,3 +293,115 @@ export function downloadAttendancePdf(
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export interface CertificatePdfOptions {
+  studentName: string;
+  programName: string;
+  cohortName: string;
+  issuedDate: string;
+  verificationCode: string;
+}
+
+export function downloadCertificatePdf(options: CertificatePdfOptions): void {
+  // Landscape A4: 842 x 595
+  const w = 842;
+  const h = 595;
+  const cmds: string[] = [];
+
+  // Outer Navy frame + inner Burnt Orange frame
+  cmds.push(`0.078 0.149 0.357 rg 0 0 ${w} ${h} re f`);
+  cmds.push(`1 1 1 rg 26 26 ${w - 52} ${h - 52} re f`);
+  cmds.push(`0.761 0.384 0.153 RG 3 w 38 38 ${w - 76} ${h - 76} re S`);
+  cmds.push(`0.078 0.149 0.357 RG 1 w 46 46 ${w - 92} ${h - 92} re S`);
+
+  // Top Header Band
+  cmds.push(`0.078 0.149 0.357 rg 46 ${h - 126} ${w - 92} 80 re f`);
+  cmds.push("1 1 1 rg");
+  cmds.push(`BT /F2 22 Tf 190 ${h - 82} Td (${escapePdfText("SONGA SCHOLARS FOUNDATION")}) Tj ET`);
+  cmds.push("0.937 0.525 0.243 rg");
+  cmds.push(`BT /F2 11 Tf 295 ${h - 106} Td (${escapePdfText("PREPARATION BEFORE OPPORTUNITY")}) Tj ET`);
+
+  // Certificate Heading
+  cmds.push("0.078 0.149 0.357 rg");
+  cmds.push(`BT /F2 28 Tf 215 ${h - 185} Td (${escapePdfText("CERTIFICATE OF COMPLETION")}) Tj ET`);
+
+  cmds.push("0.392 0.455 0.545 rg");
+  cmds.push(`BT /F1 13 Tf 310 ${h - 225} Td (${escapePdfText("THIS CERTIFIES THAT")}) Tj ET`);
+
+  // Student Name
+  cmds.push("0.078 0.149 0.357 rg");
+  const safeName = truncateText(options.studentName.toUpperCase(), 42);
+  const nameX = Math.max(80, Math.round((w - safeName.length * 14) / 2));
+  cmds.push(`BT /F2 26 Tf ${nameX} ${h - 270} Td (${escapePdfText(safeName)}) Tj ET`);
+  cmds.push(`0.761 0.384 0.153 RG 2 w 220 ${h - 282} m ${w - 220} ${h - 282} l S`);
+
+  // Course / Program Body
+  cmds.push("0.118 0.161 0.231 rg");
+  cmds.push(`BT /F1 13 Tf 235 ${h - 320} Td (${escapePdfText("has successfully completed all requirements for")}) Tj ET`);
+
+  const safeCohort = truncateText(options.cohortName, 58);
+  const cohortX = Math.max(80, Math.round((w - safeCohort.length * 10) / 2));
+  cmds.push("0.761 0.384 0.153 rg");
+  cmds.push(`BT /F2 18 Tf ${cohortX} ${h - 355} Td (${escapePdfText(safeCohort)}) Tj ET`);
+
+  const safeProg = truncateText(options.programName, 64);
+  const progX = Math.max(80, Math.round((w - safeProg.length * 7.5) / 2));
+  cmds.push("0.078 0.149 0.357 rg");
+  cmds.push(`BT /F2 13 Tf ${progX} ${h - 385} Td (${escapePdfText(safeProg)}) Tj ET`);
+
+  // Footer: Issue Date & Verification Code
+  cmds.push(`0.886 0.910 0.941 RG 1 w 90 120 m ${w - 90} 120 l S`);
+  cmds.push("0.392 0.455 0.545 rg");
+  cmds.push(`BT /F2 10 Tf 100 95 Td (${escapePdfText(`ISSUED: ${options.issuedDate}`)}) Tj ET`);
+  cmds.push(`BT /F2 10 Tf 520 95 Td (${escapePdfText(`VERIFICATION CODE: ${options.verificationCode}`)}) Tj ET`);
+  cmds.push("0.078 0.149 0.357 rg");
+  cmds.push(`BT /F1 9 Tf 100 72 Td (${escapePdfText("Songa Scholars Foundation - Kigali, Rwanda | Official E-Learning Credential")}) Tj ET`);
+
+  const stream = cmds.join("\n");
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [5 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",
+    `5 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
+    `6 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`,
+  ];
+
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [0];
+  let byteOffset = 0;
+  const pushStr = (s: string) => {
+    const b = encoder.encode(s);
+    chunks.push(b);
+    byteOffset += b.length;
+  };
+  pushStr("%PDF-1.4\n");
+  for (const obj of objects) {
+    offsets.push(byteOffset);
+    pushStr(obj);
+  }
+  const xrefOffset = byteOffset;
+  pushStr(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`);
+  for (let i = 1; i < offsets.length; i++) {
+    pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+  }
+  pushStr(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+
+  const output = new Uint8Array(byteOffset);
+  let pos = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, pos);
+    pos += chunk.length;
+  }
+
+  const blob = new Blob([output.buffer as ArrayBuffer], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `songa-certificate-${options.verificationCode.toLowerCase()}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

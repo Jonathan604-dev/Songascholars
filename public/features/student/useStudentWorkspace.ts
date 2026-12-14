@@ -1,0 +1,292 @@
+"use client";
+
+import * as React from "react";
+import { liveLearningApi } from "@/lib/api/live-services";
+import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
+import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+
+export interface StudentWorkspaceStats {
+  enrolledCoursesCount: number;
+  completedLessonsCount: number;
+  totalLessonsCount: number;
+  averageProgressPercent: number;
+  upcomingSessionsCount: number;
+  pendingAssignmentsCount: number;
+  submittedAssignmentsCount: number;
+  attendanceRatePercent: number;
+  certificatesCount: number;
+  applicationsCount: number;
+  openCoursesCount: number;
+}
+
+export interface StudentCatalogCourse {
+  id: string;
+  slug: string;
+  title: string;
+  programId: string;
+  programName: string;
+  programShortName: string;
+  programSlug: string;
+  activityId: string;
+  category: string;
+  summary: string;
+  description: string;
+  eligibility: string[];
+  benefits: string[];
+  requirements: string[];
+  ageMin: number;
+  ageMax: number;
+  genderFocus: string;
+  location: string;
+  mode: string;
+  deadline: string;
+  status: string;
+  coverImage: string | null;
+}
+
+export interface StudentEnrolledCourse {
+  enrollmentId: string;
+  cohortId: string;
+  cohortName: string;
+  cohortStatus: string;
+  enrollmentStatus: string;
+  progressPercent: number;
+  enrolledAt: string;
+  startDate: string;
+  endDate: string;
+  location: string;
+  activityName: string;
+  activityDescription: string;
+  programId: string;
+  programName: string;
+  programShortName: string;
+  programSlug: string;
+  mentors: { id: string; name: string; email: string; phone: string }[];
+  totalLessons: number;
+  completedLessons: number;
+}
+
+export interface StudentApplicationItem {
+  id: string;
+  reference: string;
+  opportunityId: string;
+  opportunityTitle: string;
+  opportunityCategory: string;
+  opportunityMode: string;
+  opportunityLocation: string;
+  programId: string;
+  programName: string;
+  programShortName: string;
+  coverImage: string | null;
+  status: string;
+  currentStep: number;
+  submittedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudentSessionItem {
+  id: string;
+  cohortId: string;
+  cohortName: string;
+  title: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  meetingLink: string | null;
+  trainerName: string;
+  status: string;
+  rescheduleReason: string | null;
+}
+
+export interface StudentMaterialItem {
+  id: string;
+  cohortId: string;
+  title: string;
+  type: string;
+  category: string;
+  url: string | null;
+  moduleName: string;
+  lessonOrder: number;
+  description: string;
+  durationMinutes: number | null;
+  completed: boolean;
+  addedAt: string;
+}
+
+export interface StudentAssignmentItem {
+  id: string;
+  cohortId: string;
+  cohortName: string;
+  title: string;
+  description: string;
+  dueDate: string;
+  maxScore: number;
+  submission: {
+    id: string;
+    textResponse: string;
+    score: number | null;
+    feedback: string | null;
+    status: string;
+    submittedAt: string;
+    gradedAt: string | null;
+  } | null;
+}
+
+export interface StudentQuizItem {
+  id: string;
+  cohortId: string;
+  cohortName: string;
+  title: string;
+  description: string;
+  passingScore: number;
+  questionCount: number;
+  questions: {
+    id: string;
+    prompt: string;
+    options: string[];
+    correctIndex?: number;
+  }[];
+  latestAttempt: {
+    id: string;
+    score: number;
+    maxScore: number;
+    passed: boolean;
+    answers: Record<string, number>;
+    submittedAt: string;
+  } | null;
+  attemptsCount: number;
+}
+
+export interface StudentAttendanceItem {
+  id: string;
+  sessionId: string;
+  cohortId: string;
+  cohortName: string;
+  sessionTitle: string;
+  date: string;
+  status: string;
+  note: string;
+  updatedAt: string;
+}
+
+export interface StudentCertificateItem {
+  id: string;
+  cohortId: string;
+  cohortName: string;
+  programName: string;
+  verificationCode: string;
+  status: string;
+  issuedAt: string | null;
+  createdAt: string;
+}
+
+export interface StudentAnnouncementItem {
+  id: string;
+  programId: string | null;
+  cohortId: string | null;
+  programName: string | null;
+  cohortName: string | null;
+  authorName: string;
+  title: string;
+  body: string;
+  audience: string;
+  publishedAt: string;
+}
+
+export interface StudentMessageItem {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  senderName: string;
+  recipientName: string;
+  subject: string;
+  body: string;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface StudentWorkspaceData {
+  stats: StudentWorkspaceStats;
+  programs: {
+    id: string;
+    slug: string;
+    name: string;
+    shortName: string;
+    audience: string;
+    description: string;
+    mission: string;
+    status: string;
+  }[];
+  catalogCourses: StudentCatalogCourse[];
+  enrolledCourses: StudentEnrolledCourse[];
+  applications: StudentApplicationItem[];
+  sessions: StudentSessionItem[];
+  materials: StudentMaterialItem[];
+  assignments: StudentAssignmentItem[];
+  quizzes: StudentQuizItem[];
+  attendanceRecords: StudentAttendanceItem[];
+  certificates: StudentCertificateItem[];
+  announcements: StudentAnnouncementItem[];
+  messages: StudentMessageItem[];
+}
+
+export function useStudentWorkspace() {
+  const state = useDemoStore();
+  const user = getActiveDemoUser(state);
+  const [data, setData] = React.useState<StudentWorkspaceData | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const reload = React.useCallback(
+    async (forceFresh = false) => {
+      if (!user?.id) {
+        setLoading(false);
+        return;
+      }
+      setError(null);
+      try {
+        if (forceFresh) {
+          await invalidateEntityCache("learning");
+        }
+        const res =
+          await liveLearningApi.getStudentWorkspace<StudentWorkspaceData>(
+            user.id,
+            forceFresh
+          );
+        setData(res);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not load your E-Learning workspace."
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [user?.id]
+  );
+
+  React.useEffect(() => {
+    void reload(false);
+  }, [reload]);
+
+  React.useEffect(() => {
+    const unsub = subscribeCacheInvalidation((payload) => {
+      if (
+        payload.entity === "learning" ||
+        payload.entity === "applications" ||
+        payload.entity === "programs" ||
+        payload.entity === "opportunities"
+      ) {
+        void reload(true);
+      }
+    });
+    return unsub;
+  }, [reload]);
+
+  return { user, data, loading, error, reload };
+}

@@ -25,12 +25,11 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
+import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
+import { liveApplicationsApi, liveCoordinatorApi } from "@/lib/api/live-services";
+import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { usePermission } from "@/lib/permissions/use-permission";
-import {
-  applicationsService,
-  auditService,
-  operationsService,
-} from "@/lib/services";
+import { auditService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { calculateAge, formatBytes, formatDateTime } from "@/lib/utils/formatters";
 import type { Application } from "@/types";
@@ -46,6 +45,27 @@ export default function CoordinatorApplicationDetailPage() {
   );
 
   const application = scope.applications.find((a) => a.id === params.id);
+  const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
+
+  const syncWorkspaceAfterMutation = React.useCallback(async () => {
+    await invalidateEntityCache("applications");
+    await invalidateEntityCache("programs");
+    if (!user?.id) return;
+    const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(user.id, true);
+    if (!ws) return;
+    useDemoStore.getState().updateDb((prev) => ({
+      ...prev,
+      applications: Array.isArray(ws.applications)
+        ? (ws.applications as typeof prev.applications)
+        : prev.applications,
+      enrollments: Array.isArray(ws.enrollments)
+        ? (ws.enrollments as typeof prev.enrollments)
+        : prev.enrollments,
+      cohorts: Array.isArray(ws.cohorts)
+        ? (ws.cohorts as typeof prev.cohorts)
+        : prev.cohorts,
+    }));
+  }, [user?.id]);
 
   const [revealedMinor, setRevealedMinor] = React.useState(false);
   const [recommendation, setRecommendation] =
@@ -69,7 +89,7 @@ export default function CoordinatorApplicationDetailPage() {
             description="Check your assigned programs or return to the applications list."
             action={
               <SecondaryButton asChild>
-                <Link href="/coordinator/applications">Back to Applications</Link>
+                <Link href={`${portalBase}/applications`}>Back to Applications</Link>
               </SecondaryButton>
             }
           />
@@ -106,17 +126,18 @@ export default function CoordinatorApplicationDetailPage() {
     }
     setBusy(true);
     try {
-      await operationsService.recommendApplication({
-        applicationId: application.id,
+      await liveApplicationsApi.recommend(
+        application.id,
         recommendation,
-        reason: recommendReason,
-        actorId: user.id,
-        actorRole: user.role,
-      });
+        recommendReason.trim()
+      );
+      await syncWorkspaceAfterMutation();
       setRecommendReason("");
       toast.success(
-        `Recommended "${recommendation}" and forwarded to decision-maker.`
+        `Recommended "${recommendation}" and saved to database.`
       );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save recommendation.");
     } finally {
       setBusy(false);
     }
@@ -130,20 +151,17 @@ export default function CoordinatorApplicationDetailPage() {
     }
     setBusy(true);
     try {
-      await operationsService.addApplicationReviewNote({
-        applicationId: application.id,
-        authorId: user.id,
-        authorRole: user.role,
-        note: infoMessage.trim(),
-        visibleToApplicant: true,
-      });
-      await applicationsService.changeStatus(
+      await liveApplicationsApi.addNote(application.id, infoMessage.trim(), true);
+      await liveApplicationsApi.decide(
         application.id,
         "information_required",
         infoMessage.trim()
       );
+      await syncWorkspaceAfterMutation();
       setInfoMessage("");
       toast.success("Requested information and notified applicant.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not request information.");
     } finally {
       setBusy(false);
     }
@@ -154,15 +172,16 @@ export default function CoordinatorApplicationDetailPage() {
     if (!user || !noteText.trim()) return;
     setBusy(true);
     try {
-      await operationsService.addApplicationReviewNote({
-        applicationId: application.id,
-        authorId: user.id,
-        authorRole: user.role,
-        note: noteText.trim(),
-        visibleToApplicant: noteVisible,
-      });
+      await liveApplicationsApi.addNote(
+        application.id,
+        noteText.trim(),
+        noteVisible
+      );
+      await syncWorkspaceAfterMutation();
       setNoteText("");
-      toast.success("Review note saved.");
+      toast.success("Review note saved to database.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save note.");
     } finally {
       setBusy(false);
     }
@@ -203,12 +222,15 @@ export default function CoordinatorApplicationDetailPage() {
                     onClick={async () => {
                       setBusy(true);
                       try {
-                        await applicationsService.changeStatus(
+                        await liveApplicationsApi.decide(
                           application.id,
                           "under_review",
                           "Moved to coordinator review"
                         );
+                        await syncWorkspaceAfterMutation();
                         toast.success("Application moved to Under Review.");
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not update status.");
                       } finally {
                         setBusy(false);
                       }
@@ -427,12 +449,21 @@ export default function CoordinatorApplicationDetailPage() {
                             variant={st === "rejected" ? "destructive" : "outline"}
                             size="sm"
                             onClick={async () => {
-                              await applicationsService.changeStatus(
-                                application.id,
-                                st,
-                                "Approved by coordinator under setting"
-                              );
-                              toast.success(`Application marked ${st}.`);
+                              try {
+                                await liveApplicationsApi.decide(
+                                  application.id,
+                                  st,
+                                  "Decision recorded by coordinator"
+                                );
+                                await syncWorkspaceAfterMutation();
+                                toast.success(`Application marked ${st} in database.`);
+                              } catch (err) {
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Could not record decision."
+                                );
+                              }
                             }}
                           >
                             {st}
@@ -526,12 +557,13 @@ export default function CoordinatorApplicationDetailPage() {
           confirmLabel="Confirm Enrollment"
           onConfirm={async () => {
             if (!user || !enrollCohortId) return;
-            await operationsService.enrollApplicantIntoCohort({
-              applicationId: application.id,
-              cohortId: enrollCohortId,
-              actorId: user.id,
-            });
-            toast.success("Applicant enrolled and transitioned to Participant.");
+            try {
+              await liveApplicationsApi.enroll(application.id, enrollCohortId);
+              await syncWorkspaceAfterMutation();
+              toast.success("Applicant enrolled and transitioned to Participant in database.");
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Could not enroll applicant.");
+            }
           }}
         />
       </DashboardShell>

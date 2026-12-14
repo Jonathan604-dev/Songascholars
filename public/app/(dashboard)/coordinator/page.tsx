@@ -279,39 +279,6 @@ export default function CoordinatorDashboardPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-                        socketConnected
-                          ? "bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]"
-                          : "bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]"
-                      }`}
-                    >
-                      {socketConnected ? (
-                        <Radio className="h-3.5 w-3.5" />
-                      ) : (
-                        <WifiOff className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {socketConnected ? "Live · Real-time" : "Syncing"}
-                      </span>
-                    </span>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void refresh()}
-                      disabled={isRefreshing}
-                      className="gap-1.5 border-[#CBD5E1] text-[#14265B]"
-                    >
-                      <RefreshCw
-                        className={`h-3.5 w-3.5 ${
-                          isRefreshing ? "animate-spin" : ""
-                        }`}
-                      />
-                      <span>{isRefreshing ? "Syncing..." : "Refresh"}</span>
-                    </Button>
-
                     <PrimaryButton
                       type="button"
                       size="sm"
@@ -325,20 +292,6 @@ export default function CoordinatorDashboardPage() {
                   </div>
                 </div>
               </CardHeader>
-              {lastSyncedAt && (
-                <CardContent className="pt-0 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 text-[#EF863E]" />
-                    <span>
-                      Last synced from database:{" "}
-                      {new Date(lastSyncedAt).toLocaleTimeString()}
-                    </span>
-                  </span>
-                  <span>
-                    Cached via IndexedDB SWR &amp; ETag · Real-time Socket.IO
-                  </span>
-                </CardContent>
-              )}
             </Card>
 
             {/* Primary Real-Data KPIs */}
@@ -453,6 +406,33 @@ export default function CoordinatorDashboardPage() {
                   </div>
                 </CardContent>
               </Card>
+            </div>
+
+            {/* Complete Real-Data Breakdown Strip (Applications + Attendance) */}
+            <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+              {[
+                { label: "Pending Review", value: stats?.pendingReviews ?? 0, accent: "text-[#C26227]" },
+                { label: "Accepted", value: stats?.acceptedCount ?? 0, accent: "text-[#047857]" },
+                { label: "Enrolled", value: stats?.enrolledApplicationsCount ?? 0, accent: "text-[#14265B]" },
+                { label: "Waitlisted", value: stats?.waitlistedCount ?? 0, accent: "text-[#B45309]" },
+                { label: "Rejected", value: stats?.rejectedCount ?? 0, accent: "text-[#B91C1C]" },
+                {
+                  label: "Attendance",
+                  value: `${stats?.attendancePresentCount ?? 0}/${stats?.attendanceTotalRecords ?? 0}`,
+                  accent: "text-[#1D4ED8]",
+                },
+              ].map((item) => (
+                <Card key={item.label}>
+                  <CardContent className="p-3.5 text-center">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                      {item.label}
+                    </p>
+                    <p className={`mt-1 text-xl font-bold tabular-nums ${item.accent}`}>
+                      {item.value}
+                    </p>
+                  </CardContent>
+                </Card>
+              ))}
             </div>
 
             {/* Working Quick Actions */}

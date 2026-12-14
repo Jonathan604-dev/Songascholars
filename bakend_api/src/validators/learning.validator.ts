@@ -64,6 +64,38 @@ export const createMaterialBodySchema = z
     category: z.string().trim().min(2).max(80),
     url: z.string().trim().url().max(1000).optional(),
     mediaId: uuidSchema.optional(),
+    moduleName: z.string().trim().min(1).max(120).optional(),
+    lessonOrder: z.number().int().min(1).max(500).optional(),
+    description: z.string().trim().max(2000).optional(),
+    durationMinutes: z.number().int().min(1).max(600).optional(),
+  })
+  .strict();
+
+export const createQuizBodySchema = z
+  .object({
+    cohortId: uuidSchema,
+    title: z.string().trim().min(3).max(240),
+    description: z.string().trim().max(2000).optional(),
+    passingScore: z.number().int().min(1).max(100).default(70),
+    questions: z
+      .array(
+        z
+          .object({
+            id: z.string().trim().min(1).max(64),
+            prompt: z.string().trim().min(3).max(1000),
+            options: z.array(z.string().trim().min(1).max(400)).min(2).max(6),
+            correctIndex: z.number().int().min(0).max(5),
+          })
+          .strict()
+      )
+      .min(1)
+      .max(50),
+  })
+  .strict();
+
+export const attemptQuizBodySchema = z
+  .object({
+    answers: z.record(z.string(), z.number().int().min(0).max(5)),
   })
   .strict();
 

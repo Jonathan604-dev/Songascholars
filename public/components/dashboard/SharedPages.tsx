@@ -4,11 +4,17 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Bell,
+  BellRing,
   CheckCheck,
+  CheckCircle2,
   Clock,
   LogOut,
-  Monitor,
+  Moon,
+  Radio,
+  RefreshCw,
   ShieldCheck,
+  Sun,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -41,8 +47,16 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { auditService, notificationsService, usersService } from "@/lib/services";
-import { liveAuthApi, liveProfileApi } from "@/lib/api/live-services";
+import {
+  liveAuthApi,
+  liveNotificationsApi,
+  liveProfileApi,
+} from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import {
+  subscribeCacheInvalidation,
+  subscribeLiveNotifications,
+} from "@/lib/realtime/socket-client";
 import { ROLES_CONFIG } from "@/lib/config/roles.config";
 import { siteConfig } from "@/lib/config/site.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -50,6 +64,11 @@ import { ALL_COUNTRIES } from "@/lib/utils/countries";
 import { formatDateTime } from "@/lib/utils/formatters";
 import { passwordSchema } from "@/lib/validations";
 import { cn } from "@/lib/utils/cn";
+import {
+  applyThemeMode,
+  getStoredThemeMode,
+  type ThemeMode,
+} from "@/lib/utils/theme";
 import type { Notification, RoleKey } from "@/types";
 
 const NOTIFICATION_CATEGORIES: ("All" | Notification["category"])[] = [
@@ -62,117 +81,331 @@ const NOTIFICATION_CATEGORIES: ("All" | Notification["category"])[] = [
   "Finance",
 ];
 
+function NotificationsSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Card key={i}>
+            <CardContent className="space-y-2 p-4">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-8 w-14" />
+              <Skeleton className="h-3 w-32" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      <div className="space-y-3">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Card key={i}>
+            <CardContent className="space-y-2 pt-5">
+              <Skeleton className="h-5 w-44" />
+              <Skeleton className="h-5 w-72" />
+              <Skeleton className="h-4 w-full" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function SharedNotificationsPage({ role }: { role: RoleKey }) {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const [category, setCategory] = React.useState<"All" | Notification["category"]>("All");
+  const [unreadOnly, setUnreadOnly] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
+  const [refreshing, setRefreshing] = React.useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = React.useState<Date | null>(null);
+  const [markingAll, setMarkingAll] = React.useState(false);
+  const [markingId, setMarkingId] = React.useState<string | null>(null);
+
+  const syncNotifications = React.useCallback(
+    async (skipCache = false) => {
+      if (!user?.id || siteConfig.demoMode) {
+        setLoading(false);
+        return;
+      }
+      if (skipCache) setRefreshing(true);
+      try {
+        const res = await liveNotificationsApi.list<{
+          items?: Array<Record<string, unknown>>;
+        }>(user.id, skipCache);
+        const rows = Array.isArray(res?.items) ? res.items : [];
+        const mapped: Notification[] = rows.map((n) => ({
+          id: String(n.id),
+          userId: String(n.user_id ?? n.userId ?? user.id),
+          title: String(n.title ?? "Notification"),
+          body: String(n.body ?? ""),
+          category: (n.category as Notification["category"]) ?? "System",
+          read: Boolean(n.read_at ?? n.read),
+          link: n.link ? String(n.link) : undefined,
+          createdAt: String(n.created_at ?? n.createdAt ?? new Date().toISOString()),
+        }));
+        useDemoStore.getState().updateDb((prev) => ({
+          ...prev,
+          notifications: mapped,
+        }));
+        setLastSyncedAt(new Date());
+      } catch (err) {
+        if (skipCache) {
+          toast.error(
+            err instanceof Error ? err.message : "Failed to refresh notifications."
+          );
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user?.id]
+  );
+
+  React.useEffect(() => {
+    void syncNotifications(false);
+  }, [syncNotifications]);
+
+  React.useEffect(() => {
+    const unsubNotif = subscribeLiveNotifications(() => {
+      void syncNotifications(true);
+    });
+    const unsubCache = subscribeCacheInvalidation((payload) => {
+      if (payload.entity === "notifications") {
+        void syncNotifications(true);
+      }
+    });
+    return () => {
+      unsubNotif();
+      unsubCache();
+    };
+  }, [syncNotifications]);
+
+  const userNotifications = React.useMemo(() => {
+    return state.db.notifications.filter(
+      (n) =>
+        n.userId === user?.id &&
+        (state.notificationPreferences[n.category] ?? true)
+    );
+  }, [state.db.notifications, state.notificationPreferences, user?.id]);
 
   const items = React.useMemo(() => {
-    return state.db.notifications
-      .filter(
-        (n) =>
-          n.userId === user?.id &&
-          (state.notificationPreferences[n.category] ?? true)
-      )
+    return userNotifications
       .filter((n) => category === "All" || n.category === category)
+      .filter((n) => (!unreadOnly ? true : !n.read))
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
-  }, [state.db.notifications, state.notificationPreferences, user?.id, category]);
+  }, [userNotifications, category, unreadOnly]);
 
+  const totalCount = userNotifications.length;
+  const totalUnreadCount = userNotifications.filter((n) => !n.read).length;
+  const totalReadCount = totalCount - totalUnreadCount;
   const unreadCount = items.filter((n) => !n.read).length;
 
   return (
     <DashboardRouteGuard allowedRole={role}>
       <DashboardShell role={role} pageTitle="Notifications">
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
-              {NOTIFICATION_CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategory(cat)}
-                  className={cn(
-                    "rounded-full border px-3 py-1 text-xs font-bold transition-colors cursor-pointer",
-                    category === cat
-                      ? "border-[#14265B] bg-[#14265B] text-white"
-                      : "border-[#E5E7EB] bg-white text-[#1E293B] hover:bg-[#E6EAF4]"
-                  )}
+        {loading && totalCount === 0 ? (
+          <NotificationsSkeleton />
+        ) : (
+          <div className="space-y-6">
+            {user && totalUnreadCount > 0 && (
+              <div className="flex justify-end">
+                <PrimaryButton
+                  size="sm"
+                  loading={markingAll}
+                  onClick={async () => {
+                    setMarkingAll(true);
+                    try {
+                      if (!siteConfig.demoMode) {
+                        await liveNotificationsApi.markAllRead();
+                        await invalidateEntityCache("notifications");
+                      }
+                      await notificationsService.markAllRead(user.id);
+                      toast.success("All notifications marked as read.");
+                    } catch (err) {
+                      toast.error(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not mark all notifications as read."
+                      );
+                    } finally {
+                      setMarkingAll(false);
+                    }
+                  }}
                 >
-                  {cat}
-                </button>
-              ))}
+                  <CheckCheck className="h-4 w-4" />
+                  <span>Mark all read ({totalUnreadCount})</span>
+                </PrimaryButton>
+              </div>
+            )}
+
+            {/* 3 Counting-Number KPI Cards */}
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Card className="border-t-4 border-t-[#14265B]">
+                <CardContent className="flex items-start justify-between p-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Total Notifications
+                    </p>
+                    <p className="mt-1 font-serif text-3xl font-bold text-[#14265B]">
+                      {totalCount}
+                    </p>
+                    <p className="mt-1 text-xs text-[#64748B]">
+                      All active categories
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
+                    <Bell className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card className="border-t-4 border-t-[#EF863E]">
+                <CardContent className="flex items-start justify-between p-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Unread
+                    </p>
+                    <p className="mt-1 font-serif text-3xl font-bold text-[#C26227]">
+                      {totalUnreadCount}
+                    </p>
+                    <p className="mt-1 text-xs text-[#64748B]">
+                      Requiring your attention
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
+                    <BellRing className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card className="border-t-4 border-t-[#047857]">
+                <CardContent className="flex items-start justify-between p-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Read
+                    </p>
+                    <p className="mt-1 font-serif text-3xl font-bold text-[#047857]">
+                      {totalReadCount}
+                    </p>
+                    <p className="mt-1 text-xs text-[#64748B]">
+                      Reviewed alerts
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
+                    <CheckCircle2 className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
             </div>
-            {user && unreadCount > 0 && (
-              <SecondaryButton
-                size="sm"
-                onClick={() => {
-                  void notificationsService.markAllRead(user.id);
-                  toast.success("All notifications marked as read.");
-                }}
+
+            {/* Category & Unread Filters */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {NOTIFICATION_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategory(cat)}
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-xs font-bold transition-colors cursor-pointer",
+                      category === cat
+                        ? "border-[#14265B] bg-[#14265B] text-white"
+                        : "border-[#E5E7EB] bg-white text-[#1E293B] hover:bg-[#E6EAF4]"
+                    )}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setUnreadOnly((prev) => !prev)}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs font-bold transition-colors cursor-pointer",
+                  unreadOnly
+                    ? "border-[#EF863E] bg-[#EF863E] text-white"
+                    : "border-[#E5E7EB] bg-white text-[#1E293B] hover:bg-[#FFF3EB]"
+                )}
               >
-                <CheckCheck className="h-4 w-4" />
-                <span>Mark all read ({unreadCount})</span>
-              </SecondaryButton>
+                Unread only ({unreadCount})
+              </button>
+            </div>
+
+            {items.length === 0 ? (
+              <EmptyState
+                title="No notifications in this view"
+                description="Updates from applications, sessions, and system events will appear here in real time."
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {items.map((item) => (
+                  <Card
+                    key={item.id}
+                    className={cn(
+                      "transition-colors",
+                      !item.read && "border-l-4 border-l-[#EF863E] bg-[#FDEEE3]/25"
+                    )}
+                  >
+                    <CardContent className="flex flex-col justify-between gap-3 pt-5 sm:flex-row sm:items-center">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="orange">{item.category}</Badge>
+                          {!item.read && <Badge variant="info">Unread</Badge>}
+                          <span className="text-xs text-[#64748B]">
+                            {formatDateTime(item.createdAt)}
+                          </span>
+                        </div>
+                        <p className="font-serif text-base font-bold text-[#14265B]">
+                          {item.title}
+                        </p>
+                        <p className="text-sm text-[#1E293B]">{item.body}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {item.link && (
+                          <SecondaryButton size="sm" asChild>
+                            <Link href={item.link}>Open</Link>
+                          </SecondaryButton>
+                        )}
+                        {!item.read && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={markingId === item.id}
+                            onClick={async () => {
+                              setMarkingId(item.id);
+                              try {
+                                if (!siteConfig.demoMode) {
+                                  await liveNotificationsApi.markRead(item.id);
+                                  await invalidateEntityCache("notifications");
+                                }
+                                await notificationsService.markRead(item.id);
+                              } catch (err) {
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Could not mark notification as read."
+                                );
+                              } finally {
+                                setMarkingId(null);
+                              }
+                            }}
+                          >
+                            Mark read
+                          </Button>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
             )}
           </div>
-
-          {items.length === 0 ? (
-            <EmptyState
-              title="No notifications in this category"
-              description="Updates from applications, sessions, and system events will appear here."
-            />
-          ) : (
-            <div className="space-y-2.5">
-              {items.map((item) => (
-                <Card
-                  key={item.id}
-                  className={cn(
-                    "transition-colors",
-                    !item.read && "border-l-4 border-l-[#EF863E] bg-[#FDEEE3]/25"
-                  )}
-                >
-                  <CardContent className="flex flex-col justify-between gap-3 pt-5 sm:flex-row sm:items-center">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="orange">{item.category}</Badge>
-                        {!item.read && <Badge variant="info">Unread</Badge>}
-                        <span className="text-xs text-[#64748B]">
-                          {formatDateTime(item.createdAt)}
-                        </span>
-                      </div>
-                      <p className="font-serif text-base font-bold text-[#14265B]">
-                        {item.title}
-                      </p>
-                      <p className="text-sm text-[#1E293B]">{item.body}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {item.link && (
-                        <SecondaryButton size="sm" asChild>
-                          <Link href={item.link}>Open</Link>
-                        </SecondaryButton>
-                      )}
-                      {!item.read && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            void notificationsService.markRead(item.id)
-                          }
-                        >
-                          Mark read
-                        </Button>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
       </DashboardShell>
     </DashboardRouteGuard>
   );
@@ -193,6 +426,9 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
   const [school, setSchool] = React.useState(user?.schoolOrInstitution ?? "");
   const [avatarPreview, setAvatarPreview] = React.useState(user?.avatarUrl ?? "");
   const [saving, setSaving] = React.useState(false);
+  const [loadingProfile, setLoadingProfile] = React.useState(true);
+  const [refreshingProfile, setRefreshingProfile] = React.useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = React.useState<Date | null>(null);
 
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
@@ -202,20 +438,23 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  // Hydrate real profile directly from Neon PostgreSQL on mount
-  React.useEffect(() => {
-    if (siteConfig.demoMode || !user?.id) return;
-    let cancelled = false;
-    liveProfileApi
-      .getProfile()
-      .then((p) => {
-        if (cancelled || !p) return;
+  const syncProfile = React.useCallback(
+    async (manual = false) => {
+      if (siteConfig.demoMode || !user?.id) {
+        setLoadingProfile(false);
+        return;
+      }
+      if (manual) setRefreshingProfile(true);
+      try {
+        const p = await liveProfileApi.getProfile();
+        if (!p) return;
         setFirstName(p.first_name ?? "");
         setLastName(p.last_name ?? "");
         setPhone(p.phone ?? "");
         setCountry(p.country ?? "Rwanda");
         setEducationLevel(p.education_level ?? "");
         setSchool(p.school_or_institution ?? "");
+        setLastSyncedAt(new Date());
         useDemoStore.getState().updateDb((prev) => ({
           ...prev,
           users: prev.users.map((u) =>
@@ -232,14 +471,24 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
               : u
           ),
         }));
-      })
-      .catch(() => {
-        // Keep current form values if offline
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id]);
+      } catch (err) {
+        if (manual) {
+          toast.error(
+            err instanceof Error ? err.message : "Could not refresh profile."
+          );
+        }
+      } finally {
+        setLoadingProfile(false);
+        setRefreshingProfile(false);
+      }
+    },
+    [user?.id]
+  );
+
+  // Hydrate real profile directly from Neon PostgreSQL on mount
+  React.useEffect(() => {
+    void syncProfile(false);
+  }, [syncProfile]);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -350,6 +599,21 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
   return (
     <DashboardRouteGuard allowedRole={role}>
       <DashboardShell role={role} pageTitle="My Profile">
+        {loadingProfile && !firstName ? (
+          <div className="mx-auto max-w-4xl space-y-6">
+            <Card>
+              <CardContent className="space-y-4 pt-6">
+                <Skeleton className="h-14 w-64" />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-full" />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        ) : (
         <div className="mx-auto max-w-4xl space-y-6">
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
@@ -535,16 +799,23 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
             </CardContent>
           </Card>
         </div>
+        )}
 
         <ConfirmationDialog
           open={deleteConfirmOpen}
           onOpenChange={setDeleteConfirmOpen}
           variant="destructive"
           title="Confirm account deactivation request?"
-          description="Your session will be signed out and the request will be recorded in the audit log."
+          description="Your session will be signed out and the request will be recorded."
           confirmLabel="Confirm request"
-          onConfirm={() => {
-            if (user) {
+          onConfirm={async () => {
+            if (!siteConfig.demoMode) {
+              try {
+                await liveAuthApi.logout();
+              } catch {
+                // Proceed to local sign-out
+              }
+            } else if (user) {
               auditService.log({
                 userId: user.id,
                 action: "delete",
@@ -576,19 +847,13 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
   ] as const;
 
   const [loading, setLoading] = React.useState(!siteConfig.demoMode);
+  const [refreshing, setRefreshing] = React.useState(false);
   const [savingKey, setSavingKey] = React.useState<string | null>(null);
   const [emailDigestEnabled, setEmailDigestEnabled] = React.useState(true);
+  const [themeMode, setThemeMode] = React.useState<ThemeMode>(() =>
+    getStoredThemeMode()
+  );
   const [updatedAt, setUpdatedAt] = React.useState<string | null>(null);
-  const [activeSessions, setActiveSessions] = React.useState<
-    {
-      id: string;
-      ipAddress: string;
-      userAgent: string;
-      rememberMe: boolean;
-      createdAt: string;
-      expiresAt: string;
-    }[]
-  >([]);
   const [accountInfo, setAccountInfo] = React.useState<{
     email: string;
     role: string;
@@ -598,38 +863,46 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
   } | null>(null);
   const [logoutAllConfirmOpen, setLogoutAllConfirmOpen] = React.useState(false);
 
-  // Hydrate real settings and active sessions from Neon PostgreSQL
-  React.useEffect(() => {
-    if (siteConfig.demoMode) return;
-    let cancelled = false;
-    liveProfileApi
-      .getSettings()
-      .then((res) => {
-        if (cancelled || !res) return;
-        const prefs = res.preferences;
-        for (const cat of categories) {
-          if (typeof prefs.notificationPreferences[cat] === "boolean") {
-            state.setNotificationPreference(cat, prefs.notificationPreferences[cat]);
-          }
+  const syncSettings = React.useCallback(async (manual = false) => {
+    if (siteConfig.demoMode) {
+      setLoading(false);
+      return;
+    }
+    if (manual) setRefreshing(true);
+    try {
+      const res = await liveProfileApi.getSettings();
+      if (!res) return;
+      const prefs = res.preferences;
+      for (const cat of categories) {
+        if (typeof prefs.notificationPreferences[cat] === "boolean") {
+          state.setNotificationPreference(cat, prefs.notificationPreferences[cat]);
         }
-        state.setCompactTables(prefs.compactTables);
-        state.setReducedMotionPreference(prefs.reducedMotion);
-        setEmailDigestEnabled(prefs.emailDigestEnabled);
-        setUpdatedAt(prefs.updatedAt);
-        setActiveSessions(res.activeSessions ?? []);
-        setAccountInfo(res.account ?? null);
-      })
-      .catch(() => {
-        // Keep current store preferences if offline
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+      }
+      state.setCompactTables(prefs.compactTables);
+      state.setReducedMotionPreference(prefs.reducedMotion);
+      setEmailDigestEnabled(prefs.emailDigestEnabled);
+      const nextTheme: ThemeMode = prefs.themeMode === "dark" ? "dark" : "light";
+      setThemeMode(nextTheme);
+      applyThemeMode(nextTheme);
+      setUpdatedAt(prefs.updatedAt);
+      setAccountInfo(res.account ?? null);
+    } catch (err) {
+      if (manual) {
+        toast.error(
+          err instanceof Error ? err.message : "Could not refresh settings."
+        );
+      }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Hydrate real settings and active sessions from Neon PostgreSQL
+  React.useEffect(() => {
+    void syncSettings(false);
+  }, [syncSettings]);
 
   const persistSetting = async (
     key: string,
@@ -763,6 +1036,57 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-4">
+                  <div>
+                    <p className="text-sm font-bold text-[#14265B]">
+                      Appearance Mode
+                    </p>
+                    <p className="text-xs text-[#64748B]">
+                      Switch between Light Mode and Dark Mode across the platform
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-[8px] border border-[#E5E7EB] bg-[#F5F6FA] p-0.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingKey === "themeMode"}
+                      variant={themeMode === "light" ? "primaryDark" : "ghost"}
+                      onClick={() => {
+                        setThemeMode("light");
+                        applyThemeMode("light");
+                        void persistSetting(
+                          "themeMode",
+                          { themeMode: "light" },
+                          "Light Mode"
+                        );
+                      }}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Sun className="h-3.5 w-3.5" />
+                      <span>Light</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingKey === "themeMode"}
+                      variant={themeMode === "dark" ? "primaryDark" : "ghost"}
+                      onClick={() => {
+                        setThemeMode("dark");
+                        applyThemeMode("dark");
+                        void persistSetting(
+                          "themeMode",
+                          { themeMode: "dark" },
+                          "Dark Mode"
+                        );
+                      }}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Moon className="h-3.5 w-3.5" />
+                      <span>Dark</span>
+                    </Button>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] pb-3">
                   <div>
                     <p className="text-sm font-bold text-[#14265B]">
@@ -812,16 +1136,16 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
               </CardContent>
             </Card>
 
-            {/* Account Scope & Active Sessions from Neon PostgreSQL */}
+            {/* Account Scope & Sign Out */}
             <Card>
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-[#EF863E]" />
-                    <span>Security &amp; Active Sessions</span>
+                    <span>Account Security</span>
                   </CardTitle>
                   <CardDescription>
-                    Real signed-in sessions stored in Neon PostgreSQL for{" "}
+                    Signed in as{" "}
                     <strong className="text-[#14265B]">
                       {accountInfo?.email || "your account"}
                     </strong>
@@ -839,9 +1163,9 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                   <span>Sign Out All Devices</span>
                 </Button>
               </CardHeader>
-              <CardContent className="space-y-4">
-                {accountInfo?.assignedPrograms &&
-                  accountInfo.assignedPrograms.length > 0 && (
+              {accountInfo?.assignedPrograms &&
+                accountInfo.assignedPrograms.length > 0 && (
+                  <CardContent>
                     <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-xs">
                       <span className="font-bold text-[#14265B]">
                         Assigned Program Scope:
@@ -852,39 +1176,8 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                         </Badge>
                       ))}
                     </div>
-                  )}
-
-                {activeSessions.length === 0 ? (
-                  <p className="text-xs text-[#64748B]">
-                    No active refresh sessions recorded.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {activeSessions.map((ses) => (
-                      <li
-                        key={ses.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs"
-                      >
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-[#14265B]" />
-                          <div className="min-w-0">
-                            <p className="font-bold text-[#14265B] truncate max-w-md">
-                              {ses.userAgent}
-                            </p>
-                            <p className="text-[#64748B]">
-                              IP: {ses.ipAddress} · Started{" "}
-                              {formatDateTime(ses.createdAt)}
-                            </p>
-                          </div>
-                        </div>
-                        <Badge variant="outline">
-                          {ses.rememberMe ? "30-day session" : "Standard session"}
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
+                  </CardContent>
                 )}
-              </CardContent>
             </Card>
           </div>
         )}

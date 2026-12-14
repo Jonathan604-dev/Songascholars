@@ -313,35 +313,6 @@ export default function CoordinatorMentorsPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-                    socketConnected
-                      ? "bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]"
-                      : "bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]"
-                  }`}
-                >
-                  {socketConnected ? (
-                    <Radio className="h-3.5 w-3.5" />
-                  ) : (
-                    <WifiOff className="h-3.5 w-3.5" />
-                  )}
-                  <span>{socketConnected ? "Live · Real-time" : "Syncing"}</span>
-                </span>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={isRefreshing}
-                  onClick={() => void fetchMentors({ forceFresh: true })}
-                  className="gap-1.5"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`}
-                  />
-                  <span>Refresh</span>
-                </Button>
-
                 <PrimaryButton
                   type="button"
                   size="sm"

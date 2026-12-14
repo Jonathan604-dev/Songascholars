@@ -118,11 +118,29 @@ export const liveApplicationsApi = {
       entity: "applications",
       body: { declarationAccepted: true },
     }),
+  withdraw: (id: string, reason?: string) =>
+    apiFetch(`/applications/${id}/withdraw`, {
+      method: "POST",
+      entity: "applications",
+      body: reason ? { reason } : {},
+    }),
   decide: (id: string, status: string, note?: string) =>
     apiFetch(`/applications/${id}/decision`, {
       method: "POST",
       entity: "applications",
       body: { status, ...(note ? { note } : {}) },
+    }),
+  recommend: (id: string, recommendation: "accept" | "reject" | "waitlist", reason: string) =>
+    apiFetch(`/applications/${id}/recommend`, {
+      method: "POST",
+      entity: "applications",
+      body: { recommendation, reason },
+    }),
+  addNote: (id: string, note: string, visibleToApplicant = false) =>
+    apiFetch(`/applications/${id}/notes`, {
+      method: "POST",
+      entity: "applications",
+      body: { note, visibleToApplicant },
     }),
   enroll: (id: string, cohortId: string) =>
     apiFetch(`/applications/${id}/enroll`, {
@@ -132,7 +150,84 @@ export const liveApplicationsApi = {
     }),
 };
 
+export const liveNotificationsApi = {
+  list: <T = { items: Array<Record<string, unknown>> }>(
+    userId: string,
+    skipCache = false
+  ) =>
+    apiFetch<T>("/notifications", {
+      entity: "notifications",
+      userScope: userId,
+      skipCache,
+    }),
+  markRead: (id: string) =>
+    apiFetch(`/notifications/${id}/read`, {
+      method: "PATCH",
+      entity: "notifications",
+    }),
+  markAllRead: () =>
+    apiFetch("/notifications/read-all", {
+      method: "POST",
+      entity: "notifications",
+    }),
+};
+
 export const liveLearningApi = {
+  getStudentWorkspace: <T = Record<string, unknown>>(
+    userId: string,
+    skipCache = false
+  ) =>
+    apiFetch<T>("/learning/student/workspace", {
+      entity: "learning",
+      userScope: userId,
+      skipCache,
+    }),
+  completeMaterial: (materialId: string) =>
+    apiFetch<{ materialId: string; completed: boolean; progressPercent: number }>(
+      `/learning/materials/${materialId}/complete`,
+      {
+        method: "POST",
+        entity: "learning",
+      }
+    ),
+  submitAssignment: (assignmentId: string, textResponse: string) =>
+    apiFetch(`/learning/assignments/${assignmentId}/submit`, {
+      method: "POST",
+      entity: "learning",
+      body: { textResponse },
+    }),
+  attemptQuiz: (quizId: string, answers: Record<string, number>) =>
+    apiFetch<{
+      score: number;
+      maxScore: number;
+      percent: number;
+      passed: boolean;
+      review: Array<{
+        questionId: string;
+        selectedIndex: number | null;
+        correctIndex: number;
+        correct: boolean;
+      }>;
+    }>(`/learning/quizzes/${quizId}/attempt`, {
+      method: "POST",
+      entity: "learning",
+      body: { answers },
+    }),
+  sendDirectMessage: (payload: {
+    recipientId: string;
+    subject: string;
+    body: string;
+  }) =>
+    apiFetch("/learning/messages", {
+      method: "POST",
+      entity: "learning",
+      body: payload,
+    }),
+  markDirectMessageRead: (messageId: string) =>
+    apiFetch(`/learning/messages/${messageId}/read`, {
+      method: "PATCH",
+      entity: "learning",
+    }),
   listMyCohorts: (userId: string) =>
     apiFetch("/learning/cohorts/mine", { entity: "learning", userScope: userId }),
   listSessions: (userId: string, cohortId: string) =>
@@ -214,6 +309,15 @@ export const liveCoordinatorApi = {
       entity: "learning",
       body: payload,
     }),
+  updateEnrollment: (
+    enrollmentId: string,
+    patch: { status?: string; progressPercent?: number }
+  ) =>
+    apiFetch(`/programs/coordinator/enrollments/${enrollmentId}`, {
+      method: "PATCH",
+      entity: "learning",
+      body: patch,
+    }),
   createCohort: (payload: Record<string, unknown>) =>
     apiFetch("/programs/cohorts", {
       method: "POST",
@@ -224,6 +328,21 @@ export const liveCoordinatorApi = {
     apiFetch("/programs/opportunities", {
       method: "POST",
       entity: "opportunities",
+      body: payload,
+    }),
+  updateOpportunity: (id: string, payload: Record<string, unknown>) =>
+    apiFetch(`/programs/opportunities/${id}`, {
+      method: "PATCH",
+      entity: "opportunities",
+      body: payload,
+    }),
+  updateActivityStatus: (
+    id: string,
+    payload: { status: "active" | "planned" | "completed"; plannedYear?: number | null }
+  ) =>
+    apiFetch(`/programs/activities/${id}/status`, {
+      method: "PATCH",
+      entity: "programs",
       body: payload,
     }),
   createEvent: (payload: Record<string, unknown>) =>
@@ -238,6 +357,16 @@ export const liveCoordinatorApi = {
       entity: "events",
       body: payload,
     }),
+  deleteEvent: (id: string) =>
+    apiFetch(`/cms/events/${id}`, {
+      method: "DELETE",
+      entity: "events",
+    }),
+  getEventRegistrations: <T = { items: Array<Record<string, unknown>> }>(id: string) =>
+    apiFetch<T>(`/cms/events/${id}/registrations`, {
+      entity: "events",
+      skipCache: true,
+    }),
   createSession: (payload: Record<string, unknown>) =>
     apiFetch("/learning/sessions", {
       method: "POST",
@@ -249,6 +378,19 @@ export const liveCoordinatorApi = {
       method: "PATCH",
       entity: "learning",
       body: payload,
+    }),
+  upsertBatchAttendance: (
+    sessionId: string,
+    records: Array<{
+      participantId: string;
+      status: "present" | "absent" | "late" | "excused";
+      note?: string;
+    }>
+  ) =>
+    apiFetch(`/learning/sessions/${sessionId}/attendance/batch`, {
+      method: "PUT",
+      entity: "learning",
+      body: { records },
     }),
   createAnnouncement: (payload: Record<string, unknown>) =>
     apiFetch("/learning/announcements", {
@@ -311,6 +453,7 @@ export const liveProfileApi = {
         compactTables: boolean;
         reducedMotion: boolean;
         emailDigestEnabled: boolean;
+        themeMode?: "light" | "dark";
         updatedAt: string | null;
       };
       activeSessions: {
@@ -339,6 +482,7 @@ export const liveProfileApi = {
     compactTables?: boolean;
     reducedMotion?: boolean;
     emailDigestEnabled?: boolean;
+    themeMode?: "light" | "dark";
   }) =>
     apiFetch<{
       notificationPreferences: Record<
@@ -348,6 +492,7 @@ export const liveProfileApi = {
       compactTables: boolean;
       reducedMotion: boolean;
       emailDigestEnabled: boolean;
+      themeMode?: "light" | "dark";
       updatedAt: string;
     }>("/users/me/settings", {
       method: "PATCH",

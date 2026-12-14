@@ -65,6 +65,13 @@ export const toggleCohortMentorBodySchema = z
   })
   .strict();
 
+export const updateEnrollmentBodySchema = z
+  .object({
+    status: z.enum(["active", "completed", "withdrawn", "deferred"]).optional(),
+    progressPercent: z.number().int().min(0).max(100).optional(),
+  })
+  .strict();
+
 export const createOpportunityBodySchema = z
   .object({
     slug: z
@@ -164,10 +171,11 @@ export const createEventBodySchema = z
     endTime: z.string().trim().min(4).max(16),
     location: z.string().trim().min(2).max(200),
     mode: z.enum(["in_person", "online"]).default("in_person"),
-    capacity: z.number().int().min(1).max(10000).optional(),
+    capacity: z.number().int().min(1).max(10000).nullable().optional(),
     status: z.enum(["upcoming", "past", "cancelled"]).default("upcoming"),
     programId: uuidSchema.optional(),
     coverMediaId: uuidSchema.optional(),
+    coverImageUrl: z.string().trim().max(3_000_000).optional(),
   })
   .strict();
 

@@ -2,16 +2,19 @@
 import { Router } from "express";
 import {
   approveCertificateController,
+  attemptQuizController,
   completeMaterialController,
   createAnnouncementController,
   createAssessmentController,
   createAssignmentController,
   createMaterialController,
+  createQuizController,
   createSessionController,
   deleteMaterialController,
   getCohortProgressController,
   getMyCohortsController,
   getSessionAttendanceController,
+  getStudentWorkspaceController,
   gradeSubmissionController,
   issueCertificateController,
   listAnnouncementsController,
@@ -21,6 +24,7 @@ import {
   listDirectMessagesController,
   listFeedbackController,
   listMaterialsController,
+  listQuizzesController,
   listSessionsController,
   listSubmissionsController,
   markDirectMessageReadController,
@@ -35,6 +39,7 @@ import { authorize } from "../middlewares/rbac.middleware.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import { uuidParamSchema } from "../validators/common.validator.js";
 import {
+  attemptQuizBodySchema,
   batchAttendanceBodySchema,
   cohortIdParamSchema,
   createAnnouncementBodySchema,
@@ -42,6 +47,7 @@ import {
   createAssignmentBodySchema,
   createFeedbackBodySchema,
   createMaterialBodySchema,
+  createQuizBodySchema,
   createSessionBodySchema,
   gradeSubmissionBodySchema,
   sendDirectMessageBodySchema,
@@ -54,7 +60,8 @@ export const learningRoutes = Router();
 // SECURITY: Every route under /api/v1/learning requires authentication
 learningRoutes.use(authenticate);
 
-// 1. Cohorts & Progress
+// 1. Cohorts, Progress & Unified Student E-Learning Workspace
+learningRoutes.get("/student/workspace", getStudentWorkspaceController);
 learningRoutes.get("/cohorts/mine", getMyCohortsController);
 learningRoutes.get(
   "/cohorts/:cohortId/progress",
@@ -105,7 +112,6 @@ learningRoutes.delete(
 );
 learningRoutes.post(
   "/materials/:id/complete",
-  authorize("materials", "view"),
   validateRequest({ params: uuidParamSchema }),
   completeMaterialController
 );
@@ -126,7 +132,6 @@ learningRoutes.get(
 );
 learningRoutes.post(
   "/assignments/:id/submit",
-  authorize("assignments", "create"),
   validateRequest({ params: uuidParamSchema, body: submitAssignmentBodySchema }),
   submitAssignmentController
 );
@@ -135,6 +140,20 @@ learningRoutes.patch(
   authorize("assessments", "edit"),
   validateRequest({ params: uuidParamSchema, body: gradeSubmissionBodySchema }),
   gradeSubmissionController
+);
+
+// 4b. Auto-Graded Course Quizzes
+learningRoutes.get("/quizzes", listQuizzesController);
+learningRoutes.post(
+  "/quizzes",
+  authorize("assignments", "create"),
+  validateRequest({ body: createQuizBodySchema }),
+  createQuizController
+);
+learningRoutes.post(
+  "/quizzes/:id/attempt",
+  validateRequest({ params: uuidParamSchema, body: attemptQuizBodySchema }),
+  attemptQuizController
 );
 
 // 5. Assessments, Certificates, Feedback, Announcements & Direct Messages

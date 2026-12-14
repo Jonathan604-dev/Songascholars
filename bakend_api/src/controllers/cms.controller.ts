@@ -89,7 +89,7 @@ export async function listEventsController(_req: Request, res: Response, next: N
 
 export async function createEventController(req: Request, res: Response, next: NextFunction) {
   try {
-    res.status(201).json(await createCmsEvent(req.body));
+    res.status(201).json(await createCmsEvent(requireUser(req), req.body));
   } catch (err) {
     next(err);
   }
@@ -97,7 +97,7 @@ export async function createEventController(req: Request, res: Response, next: N
 
 export async function updateEventController(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await updateCmsEvent(String(req.params.id), req.body));
+    res.json(await updateCmsEvent(requireUser(req), String(req.params.id), req.body));
   } catch (err) {
     next(err);
   }

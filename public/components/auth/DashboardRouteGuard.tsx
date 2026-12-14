@@ -39,7 +39,11 @@ export function DashboardRouteGuard({
       return;
     }
 
-    if (active.role !== allowedRole) {
+    const isStudentAllowed =
+      allowedRole === "applicant" &&
+      (active.role === "applicant" || active.role === "participant");
+
+    if (active.role !== allowedRole && !isStudentAllowed) {
       router.replace("/access-denied");
       return;
     }
@@ -68,7 +72,11 @@ export function DashboardRouteGuard({
     router,
   ]);
 
-  if (!session || session.role !== allowedRole) {
+  const isStudentRoleOk =
+    allowedRole === "applicant" &&
+    (session?.role === "applicant" || session?.role === "participant");
+
+  if (!session || (session.role !== allowedRole && !isStudentRoleOk)) {
     return (
       <div className="mx-auto max-w-5xl p-6">
         <LoadingState variant="cards" rows={3} />

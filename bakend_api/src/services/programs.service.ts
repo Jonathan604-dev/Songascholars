@@ -884,7 +884,9 @@ export async function getCoordinatorOverview(
       activitiesCount: activitiesRes.rows.length,
       activeActivitiesCount: activitiesRes.rows.filter((a) => a.status === "active").length,
       totalCohorts: cohortsRes.rows.length,
-      activeCohorts: cohortsRes.rows.filter((c) => c.status === "active").length,
+      activeCohorts: cohortsRes.rows.filter(
+        (c) => c.status === "in_progress" || c.status === "active"
+      ).length,
       upcomingCohorts: cohortsRes.rows.filter((c) => c.status === "upcoming").length,
       completedCohorts: cohortsRes.rows.filter((c) => c.status === "completed").length,
       totalOpportunities: opportunitiesRes.rows.length,
@@ -1336,6 +1338,74 @@ export async function toggleCohortMentorAssignment(
   };
 }
 
+export async function updateCoordinatorEnrollment(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  enrollmentId: string,
+  patch: {
+    status?: "active" | "completed" | "withdrawn" | "deferred";
+    progressPercent?: number;
+  }
+) {
+  const { query } = getDeps();
+  const enrRes = await query<{
+    id: string;
+    cohort_id: string;
+    participant_id: string;
+    program_id: string;
+  }>(
+    `SELECT e.id, e.cohort_id, e.participant_id, pa.program_id
+     FROM enrollments e
+     INNER JOIN cohorts c ON c.id = e.cohort_id
+     INNER JOIN program_activities pa ON pa.id = c.activity_id
+     WHERE e.id = $1`,
+    [enrollmentId]
+  );
+  const enr = enrRes.rows[0];
+  if (!enr) throw new NotFoundError("Enrollment not found");
+  assertProgramAccess(user, scope, enr.program_id);
+
+  const updated = await query<{
+    id: string;
+    status: string;
+    progress_percent: number;
+    updated_at: string;
+  }>(
+    `UPDATE enrollments
+     SET status = COALESCE($1, status),
+         progress_percent = COALESCE($2, progress_percent),
+         updated_at = NOW()
+     WHERE id = $3
+     RETURNING id, status::text AS status, progress_percent, updated_at`,
+    [patch.status ?? null, patch.progressPercent ?? null, enrollmentId]
+  );
+
+  await query(
+    `INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+     VALUES ($1::uuid, 'enrollment_updated', 'learning', $2, $3, 'success')`,
+    [
+      user.id,
+      enrollmentId,
+      `Updated enrollment status=${patch.status ?? "unchanged"}, progress=${patch.progressPercent ?? "unchanged"}%`,
+    ]
+  );
+
+  cacheService.invalidatePrefix("coordinator:");
+  realtimeService.broadcastInvalidation({
+    rooms: [
+      `program:${enr.program_id}`,
+      `cohort:${enr.cohort_id}`,
+      `user:${enr.participant_id}`,
+      "role:coordinator",
+    ],
+    entity: "learning",
+    scope: "cohort",
+    ids: [enrollmentId],
+  });
+
+  return updated.rows[0];
+}
+
 export async function getCoordinatorWorkspace(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined
@@ -1471,11 +1541,16 @@ export async function getCoordinatorWorkspace(
       [programIds]
     ),
     query<Record<string, unknown>>(
-      `SELECT id, slug, title, category, description, date::text AS date,
-              start_time, end_time, location, mode::text AS mode, capacity, status::text AS status, program_id
-       FROM events
-       WHERE program_id = ANY($1::uuid[])
-       ORDER BY date ASC
+      `SELECT e.id, e.slug, e.title, e.category, e.description, e.date::text AS date,
+              e.start_time, e.end_time, e.location, e.mode::text AS mode, e.capacity,
+              e.status::text AS status, e.program_id, m.url AS cover_image_url,
+              COUNT(r.id)::int AS registrations_count
+       FROM events e
+       LEFT JOIN media_items m ON m.id = e.cover_media_id
+       LEFT JOIN event_registrations r ON r.event_id = e.id
+       WHERE e.program_id = ANY($1::uuid[])
+       GROUP BY e.id, m.url
+       ORDER BY e.date DESC
        LIMIT 100`,
       [programIds]
     ),
@@ -1663,9 +1738,11 @@ export async function getCoordinatorWorkspace(
       endTime: String(ev.end_time),
       location: String(ev.location),
       mode: String(ev.mode),
-      capacity: ev.capacity ? Number(ev.capacity) : undefined,
+      capacity: ev.capacity !== null && ev.capacity !== undefined ? Number(ev.capacity) : undefined,
+      registrations: Number(ev.registrations_count ?? 0),
       status: String(ev.status),
       programId: ev.program_id ? String(ev.program_id) : undefined,
+      coverImage: ev.cover_image_url ? String(ev.cover_image_url) : undefined,
     })),
     eventRegistrations: eventRegsRes.rows.map((er) => ({
       id: String(er.id),

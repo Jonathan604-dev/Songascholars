@@ -26,6 +26,60 @@
   --foreground: #1e293b;
 }
 
+html.dark {
+  --background: #0b1220;
+  --foreground: #e2e8f0;
+  --bg-light: #0f172a;
+  --brand-white: #131f35;
+  --border: #233554;
+  --text-main: #e2e8f0;
+  --text-muted: #94a3b8;
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0b1220;
+  color: #e2e8f0;
+}
+
+html.dark .bg-white,
+html.dark .bg-\[\#FFFFFF\],
+html.dark .bg-\[\#ffffff\] {
+  background-color: #131f35 !important;
+}
+
+html.dark .bg-\[\#F5F6FA\],
+html.dark .bg-\[\#F8FAFC\],
+html.dark .bg-\[\#F1F5F9\] {
+  background-color: #0f172a !important;
+}
+
+html.dark .border-\[\#E5E7EB\],
+html.dark .border-\[\#E2E8F0\],
+html.dark .border-\[\#CBD5E1\] {
+  border-color: #233554 !important;
+}
+
+html.dark .text-\[\#14265B\],
+html.dark .text-\[\#1E293B\],
+html.dark .text-\[\#0F172A\] {
+  color: #f1f5f9 !important;
+}
+
+html.dark .text-\[\#475569\],
+html.dark .text-\[\#64748B\] {
+  color: #94a3b8 !important;
+}
+
+html.dark input,
+html.dark textarea,
+html.dark select,
+html.dark [role="combobox"] {
+  background-color: #0f172a;
+  color: #f1f5f9;
+  border-color: #2c4063;
+}
+
 @theme inline {
   --color-brand-blue: var(--brand-blue);
   --color-brand-blue-900: var(--brand-blue-900);
