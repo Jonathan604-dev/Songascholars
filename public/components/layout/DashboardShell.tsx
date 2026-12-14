@@ -82,7 +82,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import {
+  getCoordinatorPortalBaseRoute,
+  ROLES_CONFIG,
+} from "@/lib/config/roles.config";
+import { liveAuthApi } from "@/lib/api/live-services";
+import { clearPrivateIndexedDbCache } from "@/lib/cache/idb-cache";
+import { createEmptyLiveDatabase } from "@/lib/mock-data/seed";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 import type { RoleKey } from "@/types";
@@ -155,9 +161,41 @@ export function DashboardSidebar({
   onNavigate,
 }: DashboardSidebarProps) {
   const pathname = usePathname() || "/";
+  const state = useDemoStore();
+  const activeUser = getActiveDemoUser(state);
   const roleDef = ROLES_CONFIG[role];
 
-  const navItems = roleDef.navItems;
+  const portalProgram = React.useMemo(() => {
+    if (role !== "coordinator") return null;
+    const assignedIds = activeUser?.assignedProgramIds ?? [];
+    if (assignedIds.length > 0) {
+      const match = state.db.programs.find((p) => assignedIds.includes(p.id));
+      if (match) return match;
+    }
+    const email = (activeUser?.email ?? "").toLowerCase();
+    if (email.includes("girls")) {
+      return { name: "Songa Girls Initiative", shortName: "Girls' Initiative", slug: "girls-initiative" };
+    }
+    if (email.includes("leadership")) {
+      return { name: "Songa Leadership Academy", shortName: "Leadership Academy", slug: "leadership-academy" };
+    }
+    return null;
+  }, [role, activeUser?.assignedProgramIds, activeUser?.email, state.db.programs]);
+
+  const effectiveBaseRoute = React.useMemo(() => {
+    if (role !== "coordinator") return roleDef.baseRoute;
+    return getCoordinatorPortalBaseRoute(activeUser, state.db.programs);
+  }, [role, roleDef.baseRoute, activeUser, state.db.programs]);
+
+  const navItems = React.useMemo(() => {
+    if (role !== "coordinator" || effectiveBaseRoute === "/coordinator") {
+      return roleDef.navItems;
+    }
+    return roleDef.navItems.map((item) => ({
+      ...item,
+      href: item.href.replace(/^\/coordinator/, effectiveBaseRoute),
+    }));
+  }, [role, roleDef.navItems, effectiveBaseRoute]);
   const groupedSections = React.useMemo(() => {
     const groups: { section: string; items: typeof navItems }[] = [];
     navItems.forEach((item) => {
@@ -185,7 +223,7 @@ export function DashboardSidebar({
           <Logo
             variant={collapsed ? "mark" : "full"}
             tone="light"
-            href={roleDef.baseRoute}
+            href={effectiveBaseRoute}
           />
           {onToggleCollapse && (
             <button
@@ -206,10 +244,12 @@ export function DashboardSidebar({
         {!collapsed && (
           <div className="border-b border-white/10 px-4 py-3">
             <p className="text-[11px] font-bold tracking-wider text-[#EF863E] uppercase">
-              {roleDef.label}
+              {portalProgram ? portalProgram.name : roleDef.label}
             </p>
             <p className="mt-0.5 text-xs text-white/75">
-              {roleDef.programScopeLabel}
+              {portalProgram
+                ? `${portalProgram.shortName} Portal`
+                : roleDef.programScopeLabel}
             </p>
           </div>
         )}
@@ -227,7 +267,7 @@ export function DashboardSidebar({
               {group.items.map((item) => {
                 const Icon = ICON_MAP[item.icon] ?? LayoutDashboard;
                 const isActive =
-                  item.href === roleDef.baseRoute
+                  item.href === effectiveBaseRoute
                     ? pathname === item.href
                     : pathname.startsWith(item.href);
 
@@ -305,7 +345,31 @@ export function DashboardHeader({
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const roleDef = ROLES_CONFIG[role];
-  const isDashboardHome = pathname === roleDef.baseRoute;
+  const effectiveBaseRoute =
+    role === "coordinator"
+      ? getCoordinatorPortalBaseRoute(user, state.db.programs)
+      : roleDef.baseRoute;
+  const isDashboardHome = pathname === effectiveBaseRoute;
+
+  const portalHeading = React.useMemo(() => {
+    if (role !== "coordinator") return title;
+    const assignedIds = user?.assignedProgramIds ?? [];
+    const matchedProgram =
+      assignedIds.length > 0
+        ? state.db.programs.find((p) => assignedIds.includes(p.id))
+        : undefined;
+    const email = (user?.email ?? "").toLowerCase();
+    const programLabel =
+      matchedProgram?.name ??
+      (email.includes("girls")
+        ? "Songa Girls Initiative"
+        : email.includes("leadership")
+          ? "Songa Leadership Academy"
+          : null);
+    if (!programLabel) return title;
+    if (isDashboardHome) return `${programLabel} Portal`;
+    return `${programLabel} · ${title}`;
+  }, [role, title, isDashboardHome, user?.assignedProgramIds, user?.email, state.db.programs]);
   const notifications = state.db.notifications.filter(
     (n) =>
       n.userId === user?.id &&
@@ -328,7 +392,7 @@ export function DashboardHeader({
           </Button>
           <div className="min-w-0">
             <h1 className="truncate font-serif text-lg font-bold text-white sm:text-xl">
-              {title}
+              {portalHeading}
             </h1>
             {!isDashboardHome && (
               <Breadcrumbs className="mb-0 hidden sm:block [&_a]:text-white/85 [&_a:hover]:text-white [&_span]:text-white [&_svg]:text-white/75" />
@@ -356,7 +420,7 @@ export function DashboardHeader({
                 ),
               }))
             }
-            viewAllHref={`${roleDef.baseRoute}/notifications`}
+            viewAllHref={`${effectiveBaseRoute}/notifications`}
           />
 
           <DropdownMenu>
@@ -420,7 +484,16 @@ export function DashboardShell({
   const setCollapsed = useDemoStore((s) => s.setSidebarCollapsed);
   const setSession = useDemoStore((s) => s.setSession);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (!siteConfig.demoMode) {
+      try {
+        await liveAuthApi.logout();
+      } catch {
+        // Proceed with local cleanup even if cookie already expired
+      }
+      await clearPrivateIndexedDbCache();
+      useDemoStore.getState().importDatabase(createEmptyLiveDatabase());
+    }
     setSession(null);
     toast.success("Logged out of session.");
     router.push("/login");

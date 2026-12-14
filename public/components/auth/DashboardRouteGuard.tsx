@@ -3,7 +3,12 @@
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LoadingState } from "@/components/shared/States";
-import { readSessionFromBrowser, useDemoStore } from "@/lib/store/demo-store";
+import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
+import {
+  getActiveDemoUser,
+  readSessionFromBrowser,
+  useDemoStore,
+} from "@/lib/store/demo-store";
 import type { RoleKey } from "@/types";
 
 export function DashboardRouteGuard({
@@ -15,9 +20,11 @@ export function DashboardRouteGuard({
 }) {
   const router = useRouter();
   const pathname = usePathname() || "/";
-  const session = useDemoStore((s) => s.session);
-  const hydrateSession = useDemoStore((s) => s.hydrateSession);
-  const setSession = useDemoStore((s) => s.setSession);
+  const state = useDemoStore();
+  const session = state.session;
+  const user = getActiveDemoUser(state);
+  const hydrateSession = state.hydrateSession;
+  const setSession = state.setSession;
 
   React.useEffect(() => {
     const active = session ?? readSessionFromBrowser();
@@ -34,8 +41,32 @@ export function DashboardRouteGuard({
 
     if (active.role !== allowedRole) {
       router.replace("/access-denied");
+      return;
     }
-  }, [session, hydrateSession, setSession, allowedRole, pathname, router]);
+
+    // Enforce dedicated URL separation between Leadership Academy & Girls Initiative
+    if (allowedRole === "coordinator" && user) {
+      const targetBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
+      if (targetBase !== "/coordinator") {
+        const prefixMatch = pathname.match(
+          /^\/(coordinator|girls-initiative|leadership-academy)(\/.*)?$/
+        );
+        if (prefixMatch && `/${prefixMatch[1]}` !== targetBase) {
+          const rest = prefixMatch[2] ?? "";
+          router.replace(`${targetBase}${rest}`);
+        }
+      }
+    }
+  }, [
+    session,
+    user,
+    state.db.programs,
+    hydrateSession,
+    setSession,
+    allowedRole,
+    pathname,
+    router,
+  ]);
 
   if (!session || session.role !== allowedRole) {
     return (

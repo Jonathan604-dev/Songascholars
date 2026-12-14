@@ -763,14 +763,16 @@ export async function getCoordinatorOverview(
           e.capacity, e.status::text AS status,
           COALESCE((SELECT COUNT(*)::int FROM event_registrations er WHERE er.event_id = e.id), 0) AS rsvp_count
         FROM events e
+        WHERE e.program_id = ANY($1::uuid[])
         ORDER BY e.date ASC
         LIMIT 20
-      `
+      `,
+      [programIds]
     ),
     query<{ announcements_count: number; unread_notifications: number }>(
       `
         SELECT
-          (SELECT COUNT(*)::int FROM announcements WHERE program_id = ANY($1::uuid[]) OR program_id IS NULL) AS announcements_count,
+          (SELECT COUNT(*)::int FROM announcements WHERE program_id = ANY($1::uuid[])) AS announcements_count,
           (SELECT COUNT(*)::int FROM notifications WHERE user_id = $2 AND read_at IS NULL) AS unread_notifications
       `,
       [programIds, user.id]
@@ -1023,10 +1025,27 @@ export async function listCoordinatorMentors(
       status: string;
       created_at: string;
     }>(
-      `SELECT id, first_name, last_name, email, phone, country, status::text AS status, created_at
-       FROM users
-       WHERE role = 'mentor'
-       ORDER BY first_name ASC, last_name ASC`
+      programIds.length > 0 && !isAllScope
+        ? `SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.country, u.status::text AS status, u.created_at
+           FROM users u
+           WHERE u.role = 'mentor'
+             AND (
+               EXISTS (
+                 SELECT 1 FROM cohort_mentors cm
+                 INNER JOIN cohorts c ON c.id = cm.cohort_id
+                 INNER JOIN program_activities pa ON pa.id = c.activity_id
+                 WHERE cm.mentor_id = u.id AND pa.program_id = ANY($1::uuid[])
+               )
+               OR NOT EXISTS (
+                 SELECT 1 FROM cohort_mentors cm WHERE cm.mentor_id = u.id
+               )
+             )
+           ORDER BY u.first_name ASC, u.last_name ASC`
+        : `SELECT id, first_name, last_name, email, phone, country, status::text AS status, created_at
+           FROM users
+           WHERE role = 'mentor'
+           ORDER BY first_name ASC, last_name ASC`,
+      programIds.length > 0 && !isAllScope ? [programIds] : undefined
     ),
     programIds.length > 0
       ? query<{
@@ -1453,21 +1472,26 @@ export async function getCoordinatorWorkspace(
     ),
     query<Record<string, unknown>>(
       `SELECT id, slug, title, category, description, date::text AS date,
-              start_time, end_time, location, mode::text AS mode, capacity, status::text AS status
+              start_time, end_time, location, mode::text AS mode, capacity, status::text AS status, program_id
        FROM events
+       WHERE program_id = ANY($1::uuid[])
        ORDER BY date ASC
-       LIMIT 100`
+       LIMIT 100`,
+      [programIds]
     ),
     query<Record<string, unknown>>(
-      `SELECT id, event_id, user_id, name, email, phone, created_at
-       FROM event_registrations
-       ORDER BY created_at DESC
-       LIMIT 300`
+      `SELECT er.id, er.event_id, er.user_id, er.name, er.email, er.phone, er.created_at
+       FROM event_registrations er
+       INNER JOIN events e ON e.id = er.event_id
+       WHERE e.program_id = ANY($1::uuid[])
+       ORDER BY er.created_at DESC
+       LIMIT 300`,
+      [programIds]
     ),
     query<Record<string, unknown>>(
       `SELECT id, program_id, cohort_id, title, body, author_id, audience::text AS audience, published_at
        FROM announcements
-       WHERE program_id = ANY($1::uuid[]) OR program_id IS NULL
+       WHERE program_id = ANY($1::uuid[])
        ORDER BY published_at DESC
        LIMIT 100`,
       [programIds]
@@ -1641,6 +1665,7 @@ export async function getCoordinatorWorkspace(
       mode: String(ev.mode),
       capacity: ev.capacity ? Number(ev.capacity) : undefined,
       status: String(ev.status),
+      programId: ev.program_id ? String(ev.program_id) : undefined,
     })),
     eventRegistrations: eventRegsRes.rows.map((er) => ({
       id: String(er.id),

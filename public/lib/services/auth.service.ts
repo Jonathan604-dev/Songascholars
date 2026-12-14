@@ -1,5 +1,8 @@
 import type { AuthSession, GuardianConsent, RoleKey, User } from "@/types";
 import { liveAuthApi } from "@/lib/api/live-services";
+import { clearPrivateIndexedDbCache } from "@/lib/cache/idb-cache";
+import { siteConfig } from "@/lib/config/site.config";
+import { createEmptyLiveDatabase } from "@/lib/mock-data/seed";
 import { DEMO_PASSWORD } from "@/lib/mock-data/users";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { simulateLatency } from "./service-utils";
@@ -113,13 +116,26 @@ export const mockAuthService: AuthService = {
           rememberMe,
         };
 
-        store.updateDb((db) => ({
-          ...db,
-          users: [
-            syncedUser,
-            ...db.users.filter((u) => u.id !== syncedUser.id && u.email.toLowerCase() !== normalized),
-          ],
-        }));
+        await clearPrivateIndexedDbCache();
+        if (!siteConfig.demoMode) {
+          const freshDb = createEmptyLiveDatabase();
+          store.importDatabase({
+            ...freshDb,
+            users: [syncedUser],
+          });
+        } else {
+          store.updateDb((db) => ({
+            ...db,
+            users: [
+              syncedUser,
+              ...db.users.filter(
+                (u) =>
+                  u.id !== syncedUser.id &&
+                  u.email.toLowerCase() !== normalized
+              ),
+            ],
+          }));
+        }
         store.setSession(session, rememberMe);
         return session;
       } catch (err) {

@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
+import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { calculateAge, formatDate } from "@/lib/utils/formatters";
 import type { Application } from "@/types";
@@ -23,6 +24,7 @@ export default function CoordinatorApplicationsPage() {
     () => getCoordinatorScope(state.db, user?.id),
     [state.db, user?.id]
   );
+  const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
 
   const [statusFilters, setStatusFilters] = React.useState<string[]>([]);
   const [oppFilters, setOppFilters] = React.useState<string[]>([]);
@@ -72,7 +74,7 @@ export default function CoordinatorApplicationsPage() {
       header: "Reference",
       cell: ({ row }) => (
         <Link
-          href={`/coordinator/applications/${row.original.id}`}
+          href={`${portalBase}/applications/${row.original.id}`}
           className="font-bold text-[#14265B] underline decoration-[#EF863E] underline-offset-4"
         >
           {row.original.reference}

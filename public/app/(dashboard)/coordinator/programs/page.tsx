@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
+import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -43,6 +44,7 @@ export default function CoordinatorProgramsPage() {
     () => getCoordinatorScope(state.db, user?.id),
     [state.db, user?.id]
   );
+  const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
 
   const [courseModalOpen, setCourseModalOpen] = React.useState(false);
   const [targetProgram, setTargetProgram] = React.useState<Program | null>(null);
@@ -304,17 +306,17 @@ export default function CoordinatorProgramsPage() {
 
                     <div className="flex flex-wrap gap-2">
                       <SecondaryButton size="sm" asChild>
-                        <Link href="/coordinator/applications">
+                        <Link href={`${portalBase}/applications`}>
                           Applications
                         </Link>
                       </SecondaryButton>
                       <SecondaryButton size="sm" asChild>
-                        <Link href="/coordinator/participants">
+                        <Link href={`${portalBase}/participants`}>
                           Participants
                         </Link>
                       </SecondaryButton>
                       <SecondaryButton size="sm" asChild>
-                        <Link href="/coordinator/reports">Program Reports</Link>
+                        <Link href={`${portalBase}/reports`}>Program Reports</Link>
                       </SecondaryButton>
                       <SecondaryButton size="sm" asChild>
                         <Link

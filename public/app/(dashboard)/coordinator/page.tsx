@@ -61,6 +61,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCoordinatorOverview } from "@/features/coordinators/useCoordinatorOverview";
+import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 
 function CoordinatorDashboardSkeleton() {
@@ -231,6 +232,7 @@ export default function CoordinatorDashboardPage() {
   const stats = data?.stats;
   const programNames =
     data?.programs.map((p) => p.name).join(", ") || "Assigned Program";
+  const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
 
   return (
     <DashboardRouteGuard allowedRole="coordinator">
@@ -456,12 +458,12 @@ export default function CoordinatorDashboardPage() {
             {/* Working Quick Actions */}
             <QuickActions
               actions={[
-                { label: "Assigned Programs", href: "/coordinator/programs" },
-                { label: "Review Applications", href: "/coordinator/applications" },
-                { label: "Manage Participants", href: "/coordinator/participants" },
-                { label: "Training Sessions", href: "/coordinator/sessions" },
-                { label: "Mentors & Trainers", href: "/coordinator/mentors" },
-                { label: "Events", href: "/coordinator/events" },
+                { label: "Assigned Programs", href: `${portalBase}/programs` },
+                { label: "Review Applications", href: `${portalBase}/applications` },
+                { label: "Manage Participants", href: `${portalBase}/participants` },
+                { label: "Training Sessions", href: `${portalBase}/sessions` },
+                { label: "Mentors & Trainers", href: `${portalBase}/mentors` },
+                { label: "Events", href: `${portalBase}/events` },
               ]}
             />
 
@@ -492,7 +494,7 @@ export default function CoordinatorDashboardPage() {
                     </p>
                   </div>
                   <SecondaryButton size="sm" asChild>
-                    <Link href="/coordinator/applications">View all</Link>
+                    <Link href={`${portalBase}/applications`}>View all</Link>
                   </SecondaryButton>
                 </CardHeader>
                 <CardContent>
@@ -510,7 +512,7 @@ export default function CoordinatorDashboardPage() {
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
                               <Link
-                                href={`/coordinator/applications/${app.id}`}
+                                href={`${portalBase}/applications/${app.id}`}
                                 className="text-sm font-bold text-[#14265B] hover:text-[#C26227] transition-colors"
                               >
                                 {app.reference} · {app.applicantName}
@@ -564,7 +566,7 @@ export default function CoordinatorDashboardPage() {
                               Waitlist
                             </Button>
                             <Link
-                              href={`/coordinator/applications/${app.id}`}
+                              href={`${portalBase}/applications/${app.id}`}
                               className="ml-auto text-xs font-bold text-[#14265B] hover:text-[#C26227]"
                             >
                               Inspect →
@@ -662,7 +664,7 @@ export default function CoordinatorDashboardPage() {
                     </p>
                   </div>
                   <SecondaryButton size="sm" asChild>
-                    <Link href="/coordinator/programs">Manage</Link>
+                    <Link href={`${portalBase}/programs`}>Manage</Link>
                   </SecondaryButton>
                 </CardHeader>
                 <CardContent className="space-y-4">

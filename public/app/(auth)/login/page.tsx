@@ -43,7 +43,11 @@ function LoginPageContent() {
   // Redirect if already authenticated
   React.useEffect(() => {
     if (session?.role) {
-      router.replace(getDashboardBaseRoute(session.role));
+      const store = useDemoStore.getState();
+      const activeUser = store.db.users.find((u) => u.id === session.userId);
+      router.replace(
+        getDashboardBaseRoute(session.role, activeUser, store.db.programs)
+      );
     }
   }, [session, router]);
 
@@ -81,7 +85,15 @@ function LoginPageContent() {
         Boolean(values.rememberMe)
       );
       toast.success("Signed in successfully.");
-      const base = getDashboardBaseRoute(createdSession.role);
+      const store = useDemoStore.getState();
+      const activeUser = store.db.users.find(
+        (u) => u.id === createdSession.userId
+      );
+      const base = getDashboardBaseRoute(
+        createdSession.role,
+        activeUser,
+        store.db.programs
+      );
       const safeNext =
         nextPath && nextPath.startsWith(base) ? nextPath : base;
       router.push(safeNext);

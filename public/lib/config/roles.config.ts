@@ -231,6 +231,29 @@ export function getRoleDefinition(role: RoleKey): RoleDefinition {
   return ROLES_CONFIG[role];
 }
 
-export function getDashboardBaseRoute(role: RoleKey): string {
+export function getCoordinatorPortalBaseRoute(
+  user?: { email?: string; assignedProgramIds?: string[] } | null,
+  programs?: { id: string; slug: string }[]
+): "/girls-initiative" | "/leadership-academy" | "/coordinator" {
+  const assignedIds = user?.assignedProgramIds ?? [];
+  if (assignedIds.length > 0 && programs && programs.length > 0) {
+    const matched = programs.find((p) => assignedIds.includes(p.id));
+    if (matched?.slug === "girls-initiative") return "/girls-initiative";
+    if (matched?.slug === "leadership-academy") return "/leadership-academy";
+  }
+  const email = (user?.email ?? "").toLowerCase();
+  if (email.includes("girls")) return "/girls-initiative";
+  if (email.includes("leadership")) return "/leadership-academy";
+  return "/coordinator";
+}
+
+export function getDashboardBaseRoute(
+  role: RoleKey,
+  user?: { email?: string; assignedProgramIds?: string[] } | null,
+  programs?: { id: string; slug: string }[]
+): string {
+  if (role === "coordinator") {
+    return getCoordinatorPortalBaseRoute(user, programs);
+  }
   return ROLES_CONFIG[role].baseRoute;
 }
