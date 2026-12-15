@@ -2,29 +2,37 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  BookmarkCheck,
   BookOpen,
   Calendar,
   CheckCircle2,
-  ClipboardList,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
   Clock,
+  Code2,
+  Download,
   ExternalLink,
+  FileCheck2,
   FileText,
-  HelpCircle,
-  MapPin,
-  Megaphone,
+  Lock,
+  Paperclip,
   PlayCircle,
-  Send,
-  UserCheck,
+  Save,
+  StickyNote,
+  Video,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,23 +40,17 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useStudentWorkspace,
   type StudentAssignmentItem,
+  type StudentLessonResource,
   type StudentMaterialItem,
   type StudentQuizItem,
 } from "@/features/student/useStudentWorkspace";
@@ -56,131 +58,246 @@ import { liveLearningApi } from "@/lib/api/live-services";
 import { formatDate } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
 
-type ClassroomTab =
-  | "lessons"
-  | "sessions"
-  | "assignments"
-  | "quizzes"
-  | "announcements";
-
-function getEmbedUrl(url: string | null): string | null {
-  if (!url) return null;
+function resolveMediaPlayer(url: string | null): {
+  kind: "iframe" | "video" | "link" | "none";
+  src: string;
+} {
+  if (!url) return { kind: "none", src: "" };
+  const trimmed = url.trim();
+  if (!trimmed) return { kind: "none", src: "" };
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes("youtube.com")) {
+      const vid = parsed.searchParams.get("v");
+      if (vid) return { kind: "iframe", src: `https://www.youtube.com/embed/${vid}` };
+      if (parsed.pathname.startsWith("/embed/")) {
+        return { kind: "iframe", src: trimmed };
+      }
+    }
+    if (host === "youtu.be") {
+      const vid = parsed.pathname.replace(/^\/+/, "");
+      if (vid) return { kind: "iframe", src: `https://www.youtube.com/embed/${vid}` };
+    }
+    if (host.includes("vimeo.com")) {
+      const id = parsed.pathname.split("/").filter(Boolean).pop();
+      if (id && /^\d+$/.test(id)) {
+        return { kind: "iframe", src: `https://player.vimeo.com/video/${id}` };
+      }
+    }
     if (
-      parsed.hostname.includes("youtube.com") &&
-      parsed.searchParams.get("v")
+      /\.(mp4|webm|ogv|ogg)(\?.*)?$/i.test(parsed.pathname) ||
+      trimmed.includes("/public_media/")
     ) {
-      return `https://www.youtube.com/embed/${parsed.searchParams.get("v")}`;
+      return { kind: "video", src: trimmed };
     }
-    if (parsed.hostname === "youtu.be") {
-      const id = parsed.pathname.replace(/^\//, "");
-      if (id) return `https://www.youtube.com/embed/${id}`;
-    }
-    if (parsed.hostname.includes("vimeo.com")) {
-      const id = parsed.pathname.split("/").filter(Boolean)[0];
-      if (id) return `https://player.vimeo.com/video/${id}`;
-    }
+    return { kind: "link", src: trimmed };
   } catch {
-    return null;
+    return { kind: "none", src: "" };
   }
-  return null;
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "External";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export default function CourseClassroomPage() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const cohortId = String(params?.cohortId ?? "");
+  const requestedLessonId = searchParams?.get("lesson") ?? null;
+
   const { data, loading, reload } = useStudentWorkspace();
 
-  const [tab, setTab] = React.useState<ClassroomTab>("lessons");
-  const [activeLesson, setActiveLesson] =
-    React.useState<StudentMaterialItem | null>(null);
-  const [completingId, setCompletingId] = React.useState<string | null>(null);
+  const [selectedLessonId, setSelectedLessonId] = React.useState<string | null>(null);
+  const [expandedChapters, setExpandedChapters] = React.useState<Record<string, boolean>>({});
+  const [rightTab, setRightTab] = React.useState<"notes" | "files" | "tasks">("notes");
+  const [showTranscript, setShowTranscript] = React.useState(false);
 
-  // Assignment submission modal
-  const [submitTarget, setSubmitTarget] =
-    React.useState<StudentAssignmentItem | null>(null);
+  // Completion & Bookmark states
+  const [completingId, setCompletingId] = React.useState<string | null>(null);
+  const [bookmarkingId, setBookmarkingId] = React.useState<string | null>(null);
+
+  // Personal Notes auto-save state
+  const [noteDraft, setNoteDraft] = React.useState("");
+  const [noteStatus, setNoteStatus] = React.useState<"idle" | "saving" | "saved">("idle");
+
+  // Quiz Modal state
+  const [activeQuiz, setActiveQuiz] = React.useState<StudentQuizItem | null>(null);
+  const [quizAnswers, setQuizAnswers] = React.useState<Record<string, number>>({});
+  const [submittingQuiz, setSubmittingQuiz] = React.useState(false);
+
+  // Assignment Submission Modal state
+  const [submitTarget, setSubmitTarget] = React.useState<StudentAssignmentItem | null>(null);
   const [submissionText, setSubmissionText] = React.useState("");
   const [submittingAssignment, setSubmittingAssignment] = React.useState(false);
 
-  // Quiz runner modal
-  const [activeQuiz, setActiveQuiz] = React.useState<StudentQuizItem | null>(
-    null
-  );
-  const [quizAnswers, setQuizAnswers] = React.useState<Record<string, number>>(
-    {}
-  );
-  const [submittingQuiz, setSubmittingQuiz] = React.useState(false);
-
-  // Mentor Q&A composer
-  const [mentorRecipientId, setMentorRecipientId] = React.useState("");
-  const [msgSubject, setMsgSubject] = React.useState("");
-  const [msgBody, setMsgBody] = React.useState("");
-  const [sendingMsg, setSendingMsg] = React.useState(false);
-
   const course = React.useMemo(
-    () => (data?.enrolledCourses ?? []).find((c) => c.cohortId === cohortId),
+    () => (data?.enrolledCourses ?? []).find((c) => c.cohortId === cohortId) ?? null,
     [data?.enrolledCourses, cohortId]
   );
 
-  const lessons = React.useMemo(
-    () => (data?.materials ?? []).filter((m) => m.cohortId === cohortId),
+  const cohortChapters = React.useMemo(
+    () =>
+      (data?.chapters ?? [])
+        .filter((c) => c.cohortId === cohortId)
+        .sort((a, b) => a.chapterOrder - b.chapterOrder),
+    [data?.chapters, cohortId]
+  );
+
+  const cohortLessons = React.useMemo(
+    () =>
+      (data?.materials ?? [])
+        .filter((m) => m.cohortId === cohortId)
+        .sort((a, b) => a.lessonOrder - b.lessonOrder),
     [data?.materials, cohortId]
   );
 
-  const lessonsByModule = React.useMemo(() => {
-    const map = new Map<string, StudentMaterialItem[]>();
-    for (const item of lessons) {
-      const mod = item.moduleName || "Module 1";
-      const list = map.get(mod) ?? [];
-      list.push(item);
-      map.set(mod, list);
-    }
-    return Array.from(map.entries());
-  }, [lessons]);
-
-  const sessions = React.useMemo(
-    () => (data?.sessions ?? []).filter((s) => s.cohortId === cohortId),
-    [data?.sessions, cohortId]
-  );
-
-  const assignments = React.useMemo(
-    () => (data?.assignments ?? []).filter((a) => a.cohortId === cohortId),
-    [data?.assignments, cohortId]
-  );
-
-  const quizzes = React.useMemo(
+  const cohortQuizzes = React.useMemo(
     () => (data?.quizzes ?? []).filter((q) => q.cohortId === cohortId),
     [data?.quizzes, cohortId]
   );
 
-  const announcements = React.useMemo(
-    () =>
-      (data?.announcements ?? []).filter(
-        (an) =>
-          an.cohortId === cohortId ||
-          an.audience === "all_participants" ||
-          (course && an.programId === course.programId)
-      ),
-    [data?.announcements, cohortId, course]
+  const cohortAssignments = React.useMemo(
+    () => (data?.assignments ?? []).filter((a) => a.cohortId === cohortId),
+    [data?.assignments, cohortId]
   );
 
-  React.useEffect(() => {
-    if (!activeLesson && lessons[0]) {
-      setActiveLesson(lessons[0]);
-    }
-  }, [activeLesson, lessons]);
+  const cohortSessions = React.useMemo(
+    () => (data?.sessions ?? []).filter((s) => s.cohortId === cohortId),
+    [data?.sessions, cohortId]
+  );
 
-  React.useEffect(() => {
-    if (!mentorRecipientId && course?.mentors[0]?.id) {
-      setMentorRecipientId(course.mentors[0].id);
-    }
-  }, [mentorRecipientId, course?.mentors]);
+  // Build ordered chapter groups (official chapters first, then any legacy moduleName groups)
+  const chapterGroups = React.useMemo(() => {
+    const groups: Array<{
+      key: string;
+      title: string;
+      lessons: StudentMaterialItem[];
+    }> = [];
+    const assignedIds = new Set<string>();
 
-  const handleMarkComplete = async (material: StudentMaterialItem) => {
-    setCompletingId(material.id);
+    for (const ch of cohortChapters) {
+      const chLessons = cohortLessons.filter(
+        (l) => l.chapterId === ch.id || (!l.chapterId && l.moduleName === ch.title)
+      );
+      chLessons.forEach((l) => assignedIds.add(l.id));
+      groups.push({ key: ch.id, title: ch.title, lessons: chLessons });
+    }
+
+    const legacyMap = new Map<string, StudentMaterialItem[]>();
+    for (const l of cohortLessons) {
+      if (assignedIds.has(l.id)) continue;
+      const key = l.moduleName || "Course Lessons";
+      const list = legacyMap.get(key) ?? [];
+      list.push(l);
+      legacyMap.set(key, list);
+    }
+    for (const [title, items] of legacyMap.entries()) {
+      groups.push({ key: `legacy-${title}`, title, lessons: items });
+    }
+    return groups;
+  }, [cohortChapters, cohortLessons]);
+
+  const orderedFlatLessons = React.useMemo(
+    () => chapterGroups.flatMap((g) => g.lessons),
+    [chapterGroups]
+  );
+
+  // Initialize selected lesson (respecting ?lesson= query param or first incomplete lesson)
+  React.useEffect(() => {
+    if (orderedFlatLessons.length === 0) return;
+    if (
+      selectedLessonId &&
+      orderedFlatLessons.some((l) => l.id === selectedLessonId)
+    ) {
+      return;
+    }
+    if (
+      requestedLessonId &&
+      orderedFlatLessons.some((l) => l.id === requestedLessonId)
+    ) {
+      setSelectedLessonId(requestedLessonId);
+      return;
+    }
+    const firstIncomplete = orderedFlatLessons.find((l) => !l.completed);
+    setSelectedLessonId((firstIncomplete ?? orderedFlatLessons[0]).id);
+  }, [orderedFlatLessons, requestedLessonId, selectedLessonId]);
+
+  // Expand all chapters by default
+  React.useEffect(() => {
+    if (chapterGroups.length === 0) return;
+    setExpandedChapters((prev) => {
+      const next = { ...prev };
+      for (const g of chapterGroups) {
+        if (next[g.key] === undefined) next[g.key] = true;
+      }
+      return next;
+    });
+  }, [chapterGroups]);
+
+  const activeLessonIndex = orderedFlatLessons.findIndex(
+    (l) => l.id === selectedLessonId
+  );
+  const activeLesson =
+    activeLessonIndex >= 0 ? orderedFlatLessons[activeLessonIndex] : null;
+  const prevLesson =
+    activeLessonIndex > 0 ? orderedFlatLessons[activeLessonIndex - 1] : null;
+  const nextLesson =
+    activeLessonIndex >= 0 && activeLessonIndex < orderedFlatLessons.length - 1
+      ? orderedFlatLessons[activeLessonIndex + 1]
+      : null;
+
+  // Sync personal note draft when active lesson changes
+  React.useEffect(() => {
+    setNoteDraft(activeLesson?.personalNote ?? "");
+    setNoteStatus("idle");
+    setShowTranscript(false);
+  }, [activeLesson?.id, activeLesson?.personalNote]);
+
+  // Auto-save personal note to Neon PostgreSQL (debounced 900ms)
+  React.useEffect(() => {
+    if (!activeLesson) return;
+    if (noteDraft === (activeLesson.personalNote ?? "")) return;
+    setNoteStatus("saving");
+    const timer = window.setTimeout(async () => {
+      try {
+        await liveLearningApi.saveLessonNote(activeLesson.id, noteDraft);
+        setNoteStatus("saved");
+      } catch {
+        setNoteStatus("idle");
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [noteDraft, activeLesson]);
+
+  const handleSaveNoteNow = async () => {
+    if (!activeLesson) return;
+    setNoteStatus("saving");
     try {
-      const res = await liveLearningApi.completeMaterial(material.id);
+      await liveLearningApi.saveLessonNote(activeLesson.id, noteDraft);
+      setNoteStatus("saved");
+      await reload(true);
+      toast.success("Personal note saved.");
+    } catch (err) {
+      setNoteStatus("idle");
+      toast.error(err instanceof Error ? err.message : "Could not save note.");
+    }
+  };
+
+  const isLessonLockedForLearner = (lesson: StudentMaterialItem, flatIdx: number) => {
+    if (!lesson.isLocked || flatIdx <= 0) return false;
+    const prev = orderedFlatLessons[flatIdx - 1];
+    return prev ? !prev.completed : false;
+  };
+
+  const handleMarkComplete = async (lesson: StudentMaterialItem) => {
+    setCompletingId(lesson.id);
+    try {
+      const res = await liveLearningApi.completeMaterial(lesson.id);
       await reload(true);
       toast.success(
         `Lesson completed! Course progress is now ${res.progressPercent}%.`
@@ -191,6 +308,62 @@ export default function CourseClassroomPage() {
       );
     } finally {
       setCompletingId(null);
+    }
+  };
+
+  const handleToggleBookmark = async (lesson: StudentMaterialItem) => {
+    setBookmarkingId(lesson.id);
+    try {
+      const res = await liveLearningApi.toggleLessonBookmark(lesson.id);
+      await reload(true);
+      toast.success(
+        res.bookmarked ? "Lesson bookmarked." : "Bookmark removed."
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update bookmark."
+      );
+    } finally {
+      setBookmarkingId(null);
+    }
+  };
+
+  const handleOpenResource = async (res: StudentLessonResource) => {
+    if (res.url) {
+      window.open(res.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (res.documentId) {
+      try {
+        const dl = await liveLearningApi.getDocumentDownloadUrl(res.documentId);
+        window.open(dl.downloadUrl, "_blank", "noopener,noreferrer");
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Could not download file."
+        );
+      }
+    }
+  };
+
+  const handleSubmitQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeQuiz) return;
+    setSubmittingQuiz(true);
+    try {
+      const res = await liveLearningApi.attemptQuiz(activeQuiz.id, quizAnswers);
+      await reload(true);
+      toast.success(
+        res.passed
+          ? `Quiz passed! Score: ${res.score}/${res.maxScore} (${res.percent}%).`
+          : `Quiz submitted. Score: ${res.score}/${res.maxScore} (${res.percent}%).`
+      );
+      setActiveQuiz(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not submit quiz."
+      );
+    } finally {
+      setSubmittingQuiz(false);
     }
   };
 
@@ -207,7 +380,7 @@ export default function CourseClassroomPage() {
         submissionText.trim()
       );
       await reload(true);
-      toast.success(`Assignment "${submitTarget.title}" submitted.`);
+      toast.success("Assignment submitted successfully.");
       setSubmitTarget(null);
       setSubmissionText("");
     } catch (err) {
@@ -219,691 +392,793 @@ export default function CourseClassroomPage() {
     }
   };
 
-  const handleAttemptQuiz = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeQuiz) return;
-    setSubmittingQuiz(true);
-    try {
-      const result = await liveLearningApi.attemptQuiz(
-        activeQuiz.id,
-        quizAnswers
-      );
-      await reload(true);
-      toast.success(
-        `Quiz graded: ${result.score}/${result.maxScore} (${result.percent}%) — ${result.passed ? "Passed" : "Try again"}`
-      );
-      setActiveQuiz(null);
-      setQuizAnswers({});
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not submit quiz."
-      );
-    } finally {
-      setSubmittingQuiz(false);
-    }
-  };
+  const bookmarkedLessons = React.useMemo(
+    () => orderedFlatLessons.filter((l) => l.bookmarked),
+    [orderedFlatLessons]
+  );
 
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mentorRecipientId || !msgSubject.trim() || !msgBody.trim()) {
-      toast.error("Please select a mentor and enter subject and message.");
-      return;
-    }
-    setSendingMsg(true);
-    try {
-      await liveLearningApi.sendDirectMessage({
-        recipientId: mentorRecipientId,
-        subject: msgSubject.trim(),
-        body: msgBody.trim(),
-      });
-      await reload(true);
-      setMsgSubject("");
-      setMsgBody("");
-      toast.success("Message sent to your mentor.");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not send message."
-      );
-    } finally {
-      setSendingMsg(false);
-    }
-  };
+  const player = resolveMediaPlayer(activeLesson?.url ?? null);
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
       <DashboardShell
         role="applicant"
-        pageTitle={course?.cohortName ?? "Course Classroom"}
+        pageTitle={course?.cohortName ?? "Learning Classroom"}
       >
         {loading && !data ? (
-          <div className="space-y-6">
-            <Skeleton className="h-36 w-full rounded-[12px]" />
-            <Skeleton className="h-72 w-full rounded-[12px]" />
+          <div className="space-y-4">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <div className="grid gap-4 lg:grid-cols-12">
+              <Skeleton className="h-[520px] lg:col-span-3 rounded-xl" />
+              <Skeleton className="h-[520px] lg:col-span-6 rounded-xl" />
+              <Skeleton className="h-[520px] lg:col-span-3 rounded-xl" />
+            </div>
           </div>
         ) : !course ? (
           <Card>
-            <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-              <p className="font-serif text-lg font-bold text-[#14265B]">
-                Course not found in your enrollments
+            <CardContent className="py-14 text-center space-y-3">
+              <BookOpen className="mx-auto h-10 w-10 text-slate-400" />
+              <p className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+                Course classroom not found
               </p>
-              <div className="mt-4">
-                <SecondaryButton size="sm" asChild>
-                  <Link href="/applicant/my-courses">
-                    <ArrowLeft className="h-4 w-4" />
-                    <span>Back to My Courses</span>
-                  </Link>
-                </SecondaryButton>
-              </div>
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
+                You must be enrolled in this course to access its classroom.
+              </p>
+              <PrimaryButton size="sm" asChild>
+                <Link href="/applicant/my-courses">Back to My Courses</Link>
+              </PrimaryButton>
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-6">
-            <div>
-              <Link
-                href="/applicant/my-courses"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14265B] hover:text-[#C26227]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Back to My Courses</span>
-              </Link>
-            </div>
-
-            {/* Course Header Banner */}
-            <Card className="border-t-4 border-t-[#EF863E]">
-              <CardContent className="space-y-4 pt-6">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="orange">{course.programName}</Badge>
-                      <StatusBadge status={course.enrollmentStatus} />
-                    </div>
-                    <h2 className="font-serif text-2xl font-bold text-[#14265B]">
-                      {course.cohortName}
-                    </h2>
-                    <p className="text-sm text-[#64748B]">
-                      {course.activityName} · {formatDate(course.startDate)} –{" "}
-                      {formatDate(course.endDate)}
-                    </p>
-                    {course.mentors.length > 0 && (
-                      <p className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
-                        <UserCheck className="h-3.5 w-3.5 text-[#EF863E]" />
-                        <span>
-                          Mentors:{" "}
-                          <strong className="text-[#14265B]">
-                            {course.mentors.map((m) => m.name).join(", ")}
-                          </strong>
-                        </span>
-                      </p>
-                    )}
-                  </div>
-                  <div className="w-full max-w-xs space-y-1.5 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3.5">
-                    <div className="flex items-center justify-between text-xs font-bold text-[#14265B]">
-                      <span>Course Progress</span>
-                      <span>{course.progressPercent}%</span>
-                    </div>
-                    <Progress value={course.progressPercent} />
-                    <p className="text-[11px] text-[#64748B]">
-                      {course.completedLessons} of {course.totalLessons} lessons
-                      completed
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Classroom Tabs */}
-            <div className="flex flex-wrap gap-2 border-b border-[#E5E7EB] pb-2">
-              {(
-                [
-                  { key: "lessons", label: `Lessons (${lessons.length})`, icon: BookOpen },
-                  { key: "sessions", label: `Live Sessions (${sessions.length})`, icon: Calendar },
-                  { key: "assignments", label: `Assignments (${assignments.length})`, icon: ClipboardList },
-                  { key: "quizzes", label: `Quizzes (${quizzes.length})`, icon: HelpCircle },
-                  { key: "announcements", label: `Updates & Q&A (${announcements.length})`, icon: Megaphone },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const active = tab === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => setTab(item.key)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer",
-                      active
-                        ? "bg-[#14265B] text-white"
-                        : "bg-white text-[#1E293B] border border-[#E5E7EB] hover:bg-[#F5F6FA]"
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* TAB 1: Lessons & Materials */}
-            {tab === "lessons" && (
-              <div className="grid gap-6 lg:grid-cols-12">
-                <div className="space-y-4 lg:col-span-5">
-                  {lessonsByModule.length === 0 ? (
-                    <Card>
-                      <CardContent className="py-10 text-center text-sm text-[#64748B]">
-                        No lessons or learning materials have been published for
-                        this cohort yet.
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    lessonsByModule.map(([modName, items]) => (
-                      <Card key={modName}>
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-bold uppercase tracking-wider text-[#14265B]">
-                            {modName}
-                          </CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-2">
-                          {items.map((mat) => {
-                            const selected = activeLesson?.id === mat.id;
-                            return (
-                              <button
-                                key={mat.id}
-                                type="button"
-                                onClick={() => setActiveLesson(mat)}
-                                className={cn(
-                                  "flex w-full items-start justify-between gap-2 rounded-[8px] border p-3 text-left transition-colors cursor-pointer",
-                                  selected
-                                    ? "border-[#EF863E] bg-[#FFF7ED]"
-                                    : "border-[#E5E7EB] bg-white hover:bg-[#F8FAFC]"
-                                )}
-                              >
-                                <div className="flex items-start gap-2.5 min-w-0">
-                                  {mat.completed ? (
-                                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#047857]" />
-                                  ) : mat.type === "video" ? (
-                                    <PlayCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#C26227]" />
-                                  ) : (
-                                    <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#14265B]" />
-                                  )}
-                                  <div className="min-w-0">
-                                    <p className="text-sm font-semibold text-[#14265B] truncate">
-                                      {mat.title}
-                                    </p>
-                                    <p className="text-[11px] text-[#64748B]">
-                                      {mat.type.toUpperCase()}
-                                      {mat.durationMinutes
-                                        ? ` · ${mat.durationMinutes} min`
-                                        : ""}
-                                    </p>
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </CardContent>
-                      </Card>
-                    ))
-                  )}
-                </div>
-
-                <div className="lg:col-span-7">
-                  {activeLesson ? (
-                    <Card>
-                      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <Badge variant="default">
-                            {activeLesson.moduleName} ·{" "}
-                            {activeLesson.type.toUpperCase()}
-                          </Badge>
-                          <CardTitle className="font-serif text-xl text-[#14265B]">
-                            {activeLesson.title}
-                          </CardTitle>
-                        </div>
-                        <PrimaryButton
-                          type="button"
-                          size="sm"
-                          disabled={
-                            activeLesson.completed ||
-                            completingId === activeLesson.id
-                          }
-                          loading={completingId === activeLesson.id}
-                          onClick={() => void handleMarkComplete(activeLesson)}
-                        >
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span>
-                            {activeLesson.completed
-                              ? "Completed"
-                              : "Mark Complete"}
-                          </span>
-                        </PrimaryButton>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        {activeLesson.url &&
-                          (() => {
-                            const embed = getEmbedUrl(activeLesson.url);
-                            if (embed) {
-                              return (
-                                <div className="aspect-video w-full overflow-hidden rounded-[10px] border border-[#E5E7EB] bg-black">
-                                  <iframe
-                                    src={embed}
-                                    title={activeLesson.title}
-                                    className="h-full w-full"
-                                    allowFullScreen
-                                  />
-                                </div>
-                              );
-                            }
-                            if (
-                              activeLesson.type === "video" &&
-                              /\.(mp4|webm)(\?|$)/i.test(activeLesson.url)
-                            ) {
-                              return (
-                                <video
-                                  src={activeLesson.url}
-                                  controls
-                                  className="aspect-video w-full rounded-[10px] border border-[#E5E7EB] bg-black"
-                                />
-                              );
-                            }
-                            return null;
-                          })()}
-
-                        {activeLesson.description && (
-                          <p className="whitespace-pre-line text-sm text-[#1E293B]">
-                            {activeLesson.description}
-                          </p>
-                        )}
-
-                        {activeLesson.url && (
-                          <div className="pt-2">
-                            <SecondaryButton size="sm" asChild>
-                              <a
-                                href={activeLesson.url}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <ExternalLink className="h-4 w-4" />
-                                <span>Open Resource</span>
-                              </a>
-                            </SecondaryButton>
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Card>
-                      <CardContent className="py-12 text-center text-sm text-[#64748B]">
-                        Select a lesson from the left to begin learning.
-                      </CardContent>
-                    </Card>
-                  )}
+          <div className="space-y-4">
+            {/* Classroom Top Bar */}
+            <div className="rounded-xl bg-[#14265B] text-white p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <Link
+                  href="/applicant/my-courses"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25 shrink-0"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Exit Classroom</span>
+                </Link>
+                <div className="min-w-0">
+                  <p className="text-[11px] uppercase tracking-wider text-[#EF863E] font-semibold">
+                    {course.programName}
+                  </p>
+                  <h2 className="font-serif text-base sm:text-lg font-bold truncate">
+                    {course.cohortName}
+                  </h2>
                 </div>
               </div>
-            )}
 
-            {/* TAB 2: Live Sessions */}
-            {tab === "sessions" && (
-              <div className="space-y-3">
-                {sessions.length === 0 ? (
-                  <Card>
-                    <CardContent className="py-10 text-center text-sm text-[#64748B]">
-                      No training sessions scheduled for this cohort yet.
-                    </CardContent>
-                  </Card>
-                ) : (
-                  sessions.map((s) => (
-                    <Card key={s.id}>
-                      <CardContent className="flex flex-col justify-between gap-3 pt-5 sm:flex-row sm:items-center">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <StatusBadge status={s.status} />
-                            {s.trainerName && (
-                              <span className="text-xs font-semibold text-[#64748B]">
-                                Trainer: {s.trainerName}
-                              </span>
-                            )}
-                          </div>
-                          <p className="font-serif text-base font-bold text-[#14265B]">
-                            {s.title}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-[#64748B]">
-                            <span className="inline-flex items-center gap-1">
-                              <Clock className="h-3.5 w-3.5" />
-                              {formatDate(s.date)} · {s.startTime}–{s.endTime}
+              <div className="w-full sm:w-64 space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-200">
+                    {course.completedLessons}/{course.totalLessons} lessons
+                  </span>
+                  <span className="font-bold text-[#EF863E]">
+                    {course.progressPercent}%
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-white/20 overflow-hidden">
+                  <div
+                    className="h-full bg-[#EF863E] transition-all"
+                    style={{
+                      width: `${Math.min(100, course.progressPercent)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3-Column Interactive Classroom Workspace */}
+            <div className="grid gap-4 lg:grid-cols-12 items-start">
+              {/* LEFT COLUMN: Course Curriculum Navigation */}
+              <Card className="lg:col-span-3 border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                <CardHeader className="border-b border-[#E5E7EB] dark:border-slate-800 py-3 px-4">
+                  <CardTitle className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
+                    Course Curriculum
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-2 max-h-[680px] overflow-y-auto space-y-2">
+                  {chapterGroups.length === 0 ? (
+                    <p className="p-4 text-center text-xs text-slate-500">
+                      Lessons will appear here once published by your instructor.
+                    </p>
+                  ) : (
+                    chapterGroups.map((group) => {
+                      const open = Boolean(expandedChapters[group.key]);
+                      const doneCount = group.lessons.filter((l) => l.completed).length;
+                      return (
+                        <div
+                          key={group.key}
+                          className="rounded-lg border border-slate-100 dark:border-slate-800 overflow-hidden"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedChapters((prev) => ({
+                                ...prev,
+                                [group.key]: !prev[group.key],
+                              }))
+                            }
+                            className="w-full flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-left text-xs font-bold text-[#14265B] dark:text-slate-100"
+                          >
+                            <span className="truncate">{group.title}</span>
+                            <span className="flex items-center gap-1 shrink-0 text-[10px] font-semibold text-slate-500">
+                              {doneCount}/{group.lessons.length}
+                              {open ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
                             </span>
-                            {s.location && (
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3.5 w-3.5" />
-                                {s.location}
-                              </span>
-                            )}
+                          </button>
+
+                          {open && (
+                            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                              {group.lessons.map((lesson) => {
+                                const flatIdx = orderedFlatLessons.findIndex(
+                                  (x) => x.id === lesson.id
+                                );
+                                const locked = isLessonLockedForLearner(
+                                  lesson,
+                                  flatIdx
+                                );
+                                const isActive = activeLesson?.id === lesson.id;
+                                return (
+                                  <li key={lesson.id}>
+                                    <button
+                                      type="button"
+                                      disabled={locked}
+                                      onClick={() => setSelectedLessonId(lesson.id)}
+                                      className={cn(
+                                        "w-full flex items-start gap-2 px-3 py-2.5 text-left text-xs transition-colors",
+                                        isActive
+                                          ? "bg-[#EF863E] text-white font-semibold"
+                                          : locked
+                                          ? "opacity-55 cursor-not-allowed text-slate-400"
+                                          : "hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+                                      )}
+                                    >
+                                      {locked ? (
+                                        <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                      ) : lesson.completed ? (
+                                        <CheckCircle2
+                                          className={cn(
+                                            "h-3.5 w-3.5 shrink-0 mt-0.5",
+                                            isActive
+                                              ? "text-white"
+                                              : "text-emerald-600"
+                                          )}
+                                        />
+                                      ) : lesson.type === "video" ? (
+                                        <PlayCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                      ) : (
+                                        <FileText className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                      )}
+                                      <div className="min-w-0 flex-1">
+                                        <p className="line-clamp-2 leading-snug">
+                                          {lesson.title}
+                                        </p>
+                                        {lesson.durationMinutes && (
+                                          <p
+                                            className={cn(
+                                              "text-[10px] mt-0.5",
+                                              isActive
+                                                ? "text-white/85"
+                                                : "text-slate-400"
+                                            )}
+                                          >
+                                            {lesson.durationMinutes} min
+                                          </p>
+                                        )}
+                                      </div>
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+
+                  {/* Quick Summary Badges for Quizzes & Assignments */}
+                  {(cohortQuizzes.length > 0 || cohortAssignments.length > 0) && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 px-1 space-y-1.5">
+                      {cohortQuizzes.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setRightTab("tasks")}
+                          className="w-full flex items-center justify-between rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs font-medium text-[#14265B] dark:text-slate-200 hover:bg-slate-100"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <ClipboardCheck className="h-3.5 w-3.5 text-[#EF863E]" />
+                            Course Quizzes
+                          </span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {cohortQuizzes.length}
+                          </Badge>
+                        </button>
+                      )}
+                      {cohortAssignments.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setRightTab("tasks")}
+                          className="w-full flex items-center justify-between rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs font-medium text-[#14265B] dark:text-slate-200 hover:bg-slate-100"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
+                            Assignments
+                          </span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {cohortAssignments.length}
+                          </Badge>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* CENTER COLUMN: Main Learning Stage */}
+              <Card className="lg:col-span-6 border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900">
+                {!activeLesson ? (
+                  <CardContent className="py-16 text-center space-y-2">
+                    <BookOpen className="mx-auto h-10 w-10 text-slate-400" />
+                    <p className="font-semibold text-sm text-[#14265B] dark:text-slate-100">
+                      Select a lesson from the curriculum to begin learning
+                    </p>
+                  </CardContent>
+                ) : (
+                  <CardContent className="p-5 space-y-5">
+                    {/* Lesson Title & Meta */}
+                    <div className="space-y-1.5 border-b border-slate-100 dark:border-slate-800 pb-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="orange" className="text-[10px] uppercase">
+                            {activeLesson.type}
+                          </Badge>
+                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                            {activeLesson.moduleName}
+                          </span>
+                          {activeLesson.durationMinutes && (
+                            <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                              <Clock className="h-3.5 w-3.5" />
+                              {activeLesson.durationMinutes} min
+                            </span>
+                          )}
+                        </div>
+                        {activeLesson.completed && (
+                          <Badge className="bg-emerald-700 text-white gap-1 text-[11px]">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Completed
+                          </Badge>
+                        )}
+                      </div>
+                      <h3 className="font-serif text-xl font-bold text-[#14265B] dark:text-slate-100">
+                        {activeLesson.title}
+                      </h3>
+                      {activeLesson.description && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {activeLesson.description}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Video / Media Stage */}
+                    {player.kind === "iframe" && (
+                      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black aspect-video">
+                        <iframe
+                          src={player.src}
+                          title={activeLesson.title}
+                          className="h-full w-full"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                        />
+                      </div>
+                    )}
+
+                    {player.kind === "video" && (
+                      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black aspect-video">
+                        <video
+                          key={player.src}
+                          src={player.src}
+                          poster={activeLesson.videoThumbnailUrl ?? undefined}
+                          controls
+                          className="h-full w-full"
+                        >
+                          {activeLesson.videoCaptionsUrl && (
+                            <track
+                              kind="captions"
+                              src={activeLesson.videoCaptionsUrl}
+                              srcLang="en"
+                              label="English"
+                            />
+                          )}
+                        </video>
+                      </div>
+                    )}
+
+                    {player.kind === "link" && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <FileText className="h-5 w-5 text-[#EF863E]" />
+                          <div>
+                            <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
+                              Lesson Resource Link
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate max-w-sm">
+                              {player.src}
+                            </p>
                           </div>
                         </div>
-                        {s.meetingLink && s.status !== "cancelled" && (
-                          <PrimaryButton size="sm" asChild>
-                            <a
-                              href={s.meetingLink}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              <ExternalLink className="h-4 w-4" />
-                              <span>Join Meeting</span>
-                            </a>
+                        <PrimaryButton size="sm" asChild>
+                          <a
+                            href={player.src}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="gap-1.5"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>Open Resource</span>
+                          </a>
+                        </PrimaryButton>
+                      </div>
+                    )}
+
+                    {/* Learning Objectives */}
+                    {activeLesson.learningObjectives &&
+                      activeLesson.learningObjectives.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2">
+                          <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
+                            Learning Objectives
+                          </p>
+                          <ul className="space-y-1.5">
+                            {activeLesson.learningObjectives.map((obj, idx) => (
+                              <li
+                                key={idx}
+                                className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                <span>{obj}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                    {/* Written Reading Notes */}
+                    {activeLesson.contentMarkdown && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100 flex items-center gap-1.5">
+                          <BookOpen className="h-4 w-4 text-[#EF863E]" />
+                          Lesson Notes &amp; Reading
+                        </p>
+                        <div className="text-sm leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
+                          {activeLesson.contentMarkdown}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Practical Exercise Instructions */}
+                    {activeLesson.practicalInstructions && (
+                      <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                          <Code2 className="h-4 w-4" />
+                          Practical Exercise
+                        </p>
+                        <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
+                          {activeLesson.practicalInstructions}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Collapsible Video Transcript */}
+                    {activeLesson.videoTranscript && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setShowTranscript((v) => !v)}
+                          className="w-full flex items-center justify-between px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold text-[#14265B] dark:text-slate-100"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <Video className="h-3.5 w-3.5 text-[#EF863E]" />
+                            Video Transcript
+                          </span>
+                          {showTranscript ? (
+                            <ChevronDown className="h-4 w-4" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4" />
+                          )}
+                        </button>
+                        {showTranscript && (
+                          <div className="p-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
+                            {activeLesson.videoTranscript}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Lesson Controls Footer */}
+                    <div className="border-t border-slate-200 dark:border-slate-800 pt-4 flex flex-wrap items-center justify-between gap-2">
+                      <SecondaryButton
+                        type="button"
+                        size="sm"
+                        disabled={!prevLesson}
+                        onClick={() =>
+                          prevLesson && setSelectedLessonId(prevLesson.id)
+                        }
+                        className="gap-1"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                        Previous
+                      </SecondaryButton>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={bookmarkingId === activeLesson.id}
+                          onClick={() => void handleToggleBookmark(activeLesson)}
+                          className="gap-1.5 text-xs"
+                        >
+                          {activeLesson.bookmarked ? (
+                            <BookmarkCheck className="h-4 w-4 text-[#EF863E]" />
+                          ) : (
+                            <Bookmark className="h-4 w-4" />
+                          )}
+                          {activeLesson.bookmarked ? "Saved" : "Save Lesson"}
+                        </Button>
+
+                        {!activeLesson.completed && (
+                          <PrimaryButton
+                            type="button"
+                            size="sm"
+                            disabled={completingId === activeLesson.id}
+                            onClick={() => void handleMarkComplete(activeLesson)}
+                            className="gap-1.5"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            {completingId === activeLesson.id
+                              ? "Saving..."
+                              : "Mark as Completed"}
                           </PrimaryButton>
                         )}
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
-              </div>
-            )}
+                      </div>
 
-            {/* TAB 3: Assignments */}
-            {tab === "assignments" && (
-              <div className="space-y-3">
-                {assignments.length === 0 ? (
-                  <Card>
-                    <CardContent className="py-10 text-center text-sm text-[#64748B]">
-                      No assignments posted for this cohort yet.
-                    </CardContent>
-                  </Card>
-                ) : (
-                  assignments.map((a) => (
-                    <Card key={a.id}>
-                      <CardContent className="space-y-3 pt-5">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <StatusBadge
-                                status={
-                                  a.submission ? a.submission.status : "pending"
-                                }
-                              />
-                              <span className="text-xs text-[#64748B]">
-                                Due {formatDate(a.dueDate)} · Max {a.maxScore}{" "}
-                                pts
-                              </span>
-                            </div>
-                            <h3 className="font-serif text-base font-bold text-[#14265B]">
-                              {a.title}
-                            </h3>
-                            <p className="text-sm text-[#475569]">
-                              {a.description}
-                            </p>
-                          </div>
-                          {!a.submission && (
-                            <PrimaryButton
-                              size="sm"
-                              onClick={() => {
-                                setSubmitTarget(a);
-                                setSubmissionText("");
-                              }}
-                            >
-                              <Send className="h-3.5 w-3.5" />
-                              <span>Submit Work</span>
-                            </PrimaryButton>
-                          )}
-                        </div>
-                        {a.submission && (
-                          <div className="rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs space-y-1">
-                            <p className="font-bold text-[#14265B]">
-                              Submitted on {formatDate(a.submission.submittedAt)}
-                              {a.submission.score !== null
-                                ? ` · Score: ${a.submission.score}/${a.maxScore}`
-                                : " · Awaiting grading"}
-                            </p>
-                            {a.submission.feedback && (
-                              <p className="text-[#047857]">
-                                Mentor feedback: {a.submission.feedback}
-                              </p>
-                            )}
+                      <SecondaryButton
+                        type="button"
+                        size="sm"
+                        disabled={!nextLesson}
+                        onClick={() =>
+                          nextLesson && setSelectedLessonId(nextLesson.id)
+                        }
+                        className="gap-1"
+                      >
+                        Next
+                        <ChevronRight className="h-4 w-4" />
+                      </SecondaryButton>
+                    </div>
+                  </CardContent>
+                )}
+              </Card>
+
+              {/* RIGHT COLUMN: Notes, Downloadable Files & Course Tasks */}
+              <Card className="lg:col-span-3 border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                <div className="grid grid-cols-3 border-b border-[#E5E7EB] dark:border-slate-800 text-xs font-semibold">
+                  {(
+                    [
+                      { id: "notes", label: "Notes", icon: StickyNote },
+                      { id: "files", label: "Files", icon: Paperclip },
+                      { id: "tasks", label: "Tasks", icon: ClipboardCheck },
+                    ] as const
+                  ).map((t) => {
+                    const Icon = t.icon;
+                    const active = rightTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setRightTab(t.id)}
+                        className={cn(
+                          "flex items-center justify-center gap-1 py-2.5 transition-colors",
+                          active
+                            ? "bg-[#14265B] text-white"
+                            : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <CardContent className="p-4 space-y-4 max-h-[640px] overflow-y-auto">
+                  {/* TAB: PERSONAL NOTES (auto-saved to Neon) */}
+                  {rightTab === "notes" && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
+                          Personal Lesson Notes
+                        </p>
+                        <span className="text-[11px] text-slate-500">
+                          {noteStatus === "saving"
+                            ? "Saving..."
+                            : noteStatus === "saved"
+                            ? "Saved"
+                            : "Auto-saves"}
+                        </span>
+                      </div>
+                      <Textarea
+                        rows={10}
+                        disabled={!activeLesson}
+                        value={noteDraft}
+                        onChange={(e) => setNoteDraft(e.target.value)}
+                        placeholder="Write your key takeaways, questions, or reflections for this lesson..."
+                        className="text-xs"
+                      />
+                      <PrimaryButton
+                        type="button"
+                        size="sm"
+                        disabled={!activeLesson || noteStatus === "saving"}
+                        onClick={() => void handleSaveNoteNow()}
+                        className="w-full gap-1.5"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        Save Note
+                      </PrimaryButton>
+                    </div>
+                  )}
+
+                  {/* TAB: DOWNLOADABLE FILES & SAVED LESSONS */}
+                  {rightTab === "files" && (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
+                          Lesson Resources ({activeLesson?.resources?.length ?? 0})
+                        </p>
+                        {!activeLesson?.resources ||
+                        activeLesson.resources.length === 0 ? (
+                          <p className="text-xs text-slate-500">
+                            No downloadable files attached to this lesson.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {activeLesson.resources.map((res) => (
+                              <div
+                                key={res.id}
+                                className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-xs"
+                              >
+                                <p className="font-semibold text-[#14265B] dark:text-slate-100 truncate">
+                                  {res.fileName}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {res.fileType} · {formatBytes(res.sizeBytes)}
+                                </p>
+                                {res.allowDownload ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => void handleOpenResource(res)}
+                                    className="h-7 w-full text-xs gap-1"
+                                  >
+                                    <Download className="h-3 w-3 text-[#EF863E]" />
+                                    Download / Open
+                                  </Button>
+                                ) : (
+                                  <span className="text-[11px] text-amber-700">
+                                    View-only resource
+                                  </span>
+                                )}
+                              </div>
+                            ))}
                           </div>
                         )}
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
-              </div>
-            )}
+                      </div>
 
-            {/* TAB 4: Quizzes */}
-            {tab === "quizzes" && (
-              <div className="space-y-3">
-                {quizzes.length === 0 ? (
-                  <Card>
-                    <CardContent className="py-10 text-center text-sm text-[#64748B]">
-                      No quizzes available for this cohort yet.
-                    </CardContent>
-                  </Card>
-                ) : (
-                  quizzes.map((q) => (
-                    <Card key={q.id}>
-                      <CardContent className="flex flex-col justify-between gap-3 pt-5 sm:flex-row sm:items-center">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant="orange">
-                              {q.questionCount} questions
-                            </Badge>
-                            <span className="text-xs text-[#64748B]">
-                              Pass mark: {q.passingScore}%
-                            </span>
-                            {q.latestAttempt && (
-                              <Badge
-                                variant={
-                                  q.latestAttempt.passed ? "default" : "outline"
-                                }
+                      <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
+                          Saved Lessons ({bookmarkedLessons.length})
+                        </p>
+                        {bookmarkedLessons.length === 0 ? (
+                          <p className="text-xs text-slate-500">
+                            Click &ldquo;Save Lesson&rdquo; to bookmark lessons for quick review.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1">
+                            {bookmarkedLessons.map((bl) => (
+                              <li key={bl.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedLessonId(bl.id)}
+                                  className="w-full text-left rounded-md px-2 py-1.5 text-xs text-[#14265B] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 truncate flex items-center gap-1.5"
+                                >
+                                  <BookmarkCheck className="h-3.5 w-3.5 text-[#EF863E] shrink-0" />
+                                  <span className="truncate">{bl.title}</span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB: RELATED QUIZZES, ASSIGNMENTS & SESSIONS */}
+                  {rightTab === "tasks" && (
+                    <div className="space-y-4">
+                      {/* Quizzes */}
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
+                          Quizzes ({cohortQuizzes.length})
+                        </p>
+                        {cohortQuizzes.length === 0 ? (
+                          <p className="text-xs text-slate-500">No quizzes yet.</p>
+                        ) : (
+                          cohortQuizzes.map((q) => (
+                            <div
+                              key={q.id}
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-xs"
+                            >
+                              <p className="font-semibold text-[#14265B] dark:text-slate-100">
+                                {q.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {q.questionCount} questions · Pass {q.passingScore}%
+                              </p>
+                              {q.latestAttempt && (
+                                <p className="text-[11px] font-semibold text-emerald-700">
+                                  Latest: {q.latestAttempt.score}/{q.latestAttempt.maxScore}{" "}
+                                  ({q.latestAttempt.passed ? "Passed" : "Retry"})
+                                </p>
+                              )}
+                              <PrimaryButton
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                  setActiveQuiz(q);
+                                  setQuizAnswers({});
+                                }}
+                                className="h-7 w-full text-xs"
                               >
-                                Last Score: {q.latestAttempt.score}/
-                                {q.latestAttempt.maxScore} (
-                                {q.latestAttempt.passed ? "Passed" : "Retry"})
-                              </Badge>
-                            )}
-                          </div>
-                          <h3 className="font-serif text-base font-bold text-[#14265B]">
-                            {q.title}
-                          </h3>
-                          {q.description && (
-                            <p className="text-sm text-[#475569]">
-                              {q.description}
-                            </p>
-                          )}
-                        </div>
-                        <PrimaryButton
-                          size="sm"
-                          onClick={() => {
-                            setActiveQuiz(q);
-                            setQuizAnswers({});
-                          }}
-                        >
-                          {q.latestAttempt ? "Retake Quiz" : "Take Quiz"}
-                        </PrimaryButton>
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
-              </div>
-            )}
+                                {q.latestAttempt ? "Retake Quiz" : "Take Quiz"}
+                              </PrimaryButton>
+                            </div>
+                          ))
+                        )}
+                      </div>
 
-            {/* TAB 5: Announcements & Mentor Q&A */}
-            {tab === "announcements" && (
-              <div className="grid gap-6 lg:grid-cols-2">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg text-[#14265B]">
-                      Cohort Announcements
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {announcements.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-[#64748B]">
-                        No announcements yet.
-                      </p>
-                    ) : (
-                      announcements.map((an) => (
-                        <div
-                          key={an.id}
-                          className="rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 space-y-1"
-                        >
-                          <div className="flex items-center justify-between text-xs text-[#64748B]">
-                            <span className="font-bold text-[#C26227]">
-                              {an.authorName}
-                            </span>
-                            <span>{formatDate(an.publishedAt)}</span>
-                          </div>
-                          <p className="font-serif text-sm font-bold text-[#14265B]">
-                            {an.title}
-                          </p>
-                          <p className="whitespace-pre-line text-xs text-[#475569]">
-                            {an.body}
-                          </p>
-                        </div>
-                      ))
-                    )}
-                  </CardContent>
-                </Card>
+                      {/* Assignments */}
+                      <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
+                          Assignments ({cohortAssignments.length})
+                        </p>
+                        {cohortAssignments.length === 0 ? (
+                          <p className="text-xs text-slate-500">No assignments yet.</p>
+                        ) : (
+                          cohortAssignments.map((a) => (
+                            <div
+                              key={a.id}
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <p className="font-semibold text-[#14265B] dark:text-slate-100 truncate">
+                                  {a.title}
+                                </p>
+                                {a.submission && (
+                                  <StatusBadge status={a.submission.status} />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500">
+                                Due {formatDate(a.dueDate)} · {a.maxScore} pts
+                              </p>
+                              {a.submission?.score !== null &&
+                                a.submission?.score !== undefined && (
+                                  <p className="text-[11px] font-semibold text-emerald-700">
+                                    Score: {a.submission.score}/{a.maxScore}
+                                  </p>
+                                )}
+                              <SecondaryButton
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                  setSubmitTarget(a);
+                                  setSubmissionText(a.submission?.textResponse ?? "");
+                                }}
+                                className="h-7 w-full text-xs"
+                              >
+                                {a.submission ? "Update Submission" : "Submit Work"}
+                              </SecondaryButton>
+                            </div>
+                          ))
+                        )}
+                      </div>
 
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg text-[#14265B]">
-                      Ask Your Mentor
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    {course.mentors.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-[#64748B]">
-                        No mentors assigned to this cohort yet.
-                      </p>
-                    ) : (
-                      <form onSubmit={handleSendMessage} className="space-y-3">
-                        <FormField id="qa-mentor" label="Mentor" required>
-                          <Select
-                            value={mentorRecipientId}
-                            onValueChange={setMentorRecipientId}
-                          >
-                            <SelectTrigger id="qa-mentor">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {course.mentors.map((m) => (
-                                <SelectItem key={m.id} value={m.id}>
-                                  {m.name} ({m.email})
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </FormField>
-                        <FormField id="qa-subj" label="Subject" required>
-                          <Input
-                            id="qa-subj"
-                            placeholder="Question about Module 1..."
-                            value={msgSubject}
-                            onChange={(e) => setMsgSubject(e.target.value)}
-                          />
-                        </FormField>
-                        <FormField id="qa-body" label="Message" required>
-                          <Textarea
-                            id="qa-body"
-                            rows={4}
-                            value={msgBody}
-                            onChange={(e) => setMsgBody(e.target.value)}
-                          />
-                        </FormField>
-                        <PrimaryButton
-                          type="submit"
-                          size="sm"
-                          loading={sendingMsg}
-                        >
-                          <Send className="h-4 w-4" />
-                          <span>Send Message</span>
-                        </PrimaryButton>
-                      </form>
-                    )}
-                  </CardContent>
-                </Card>
-              </div>
-            )}
+                      {/* Upcoming Live Sessions */}
+                      {cohortSessions.length > 0 && (
+                        <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
+                          <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
+                            Live Sessions ({cohortSessions.length})
+                          </p>
+                          {cohortSessions.slice(0, 3).map((s) => (
+                            <div
+                              key={s.id}
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 text-xs space-y-1"
+                            >
+                              <p className="font-semibold text-[#14265B] dark:text-slate-100">
+                                {s.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                                <Calendar className="h-3 w-3" />
+                                {formatDate(s.date)} · {s.startTime}
+                              </p>
+                              {s.meetingLink && (
+                                <a
+                                  href={s.meetingLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#EF863E] hover:underline"
+                                >
+                                  Join Session
+                                  <ArrowRight className="h-3 w-3" />
+                                </a>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
           </div>
         )}
 
-        {/* Submit Assignment Dialog */}
-        <Dialog
-          open={Boolean(submitTarget)}
-          onOpenChange={(open) => !open && setSubmitTarget(null)}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Submit Assignment</DialogTitle>
-              <DialogDescription>{submitTarget?.title}</DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleSubmitAssignment} className="space-y-4">
-              <FormField id="as-resp" label="Your Response / Solution" required>
-                <Textarea
-                  id="as-resp"
-                  rows={6}
-                  placeholder="Write your assignment answer or paste links to your completed work..."
-                  value={submissionText}
-                  onChange={(e) => setSubmissionText(e.target.value)}
-                />
-              </FormField>
-              <div className="flex justify-end gap-2">
-                <SecondaryButton
-                  type="button"
-                  size="sm"
-                  onClick={() => setSubmitTarget(null)}
-                >
-                  Cancel
-                </SecondaryButton>
-                <PrimaryButton
-                  type="submit"
-                  size="sm"
-                  loading={submittingAssignment}
-                >
-                  Submit Assignment
-                </PrimaryButton>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        {/* Take Quiz Dialog */}
+        {/* Quiz Runner Modal */}
         <Dialog
           open={Boolean(activeQuiz)}
           onOpenChange={(open) => !open && setActiveQuiz(null)}
         >
-          <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>{activeQuiz?.title}</DialogTitle>
+              <DialogTitle className="text-[#14265B] dark:text-slate-100">
+                {activeQuiz?.title}
+              </DialogTitle>
               <DialogDescription>
-                Select the best answer for each question. Your score is graded
-                instantly.
+                {activeQuiz?.description || "Select the best answer for each question."}
               </DialogDescription>
             </DialogHeader>
             {activeQuiz && (
-              <form onSubmit={handleAttemptQuiz} className="space-y-5">
+              <form onSubmit={handleSubmitQuiz} className="space-y-4">
                 {activeQuiz.questions.map((q, idx) => (
                   <div
                     key={q.id}
-                    className="space-y-2 rounded-[8px] border border-[#E5E7EB] p-3.5"
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-2"
                   >
-                    <p className="text-sm font-bold text-[#14265B]">
+                    <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
                       {idx + 1}. {q.prompt}
                     </p>
                     <div className="space-y-1.5">
-                      {q.options.map((opt, optIdx) => (
+                      {q.options.map((opt, oIdx) => (
                         <label
-                          key={optIdx}
-                          className="flex items-center gap-2 rounded-[6px] border border-[#E5E7EB] px-3 py-2 text-sm cursor-pointer hover:bg-[#F8FAFC]"
+                          key={oIdx}
+                          className="flex items-center gap-2 rounded-lg border border-slate-100 dark:border-slate-800 px-3 py-2 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <input
                             type="radio"
                             name={`q-${q.id}`}
-                            checked={quizAnswers[q.id] === optIdx}
+                            checked={quizAnswers[q.id] === oIdx}
                             onChange={() =>
-                              setQuizAnswers((prev) => ({
-                                ...prev,
-                                [q.id]: optIdx,
-                              }))
+                              setQuizAnswers((prev) => ({ ...prev, [q.id]: oIdx }))
                             }
+                            className="accent-[#EF863E]"
                           />
                           <span>{opt}</span>
                         </label>
@@ -911,25 +1186,56 @@ export default function CourseClassroomPage() {
                     </div>
                   </div>
                 ))}
-                <div className="flex justify-end gap-2">
-                  <Button
+                <DialogFooter>
+                  <SecondaryButton
                     type="button"
-                    variant="outline"
-                    size="sm"
                     onClick={() => setActiveQuiz(null)}
                   >
                     Cancel
-                  </Button>
-                  <PrimaryButton
-                    type="submit"
-                    size="sm"
-                    loading={submittingQuiz}
-                  >
-                    Submit Quiz
+                  </SecondaryButton>
+                  <PrimaryButton type="submit" disabled={submittingQuiz}>
+                    {submittingQuiz ? "Submitting..." : "Submit Quiz"}
                   </PrimaryButton>
-                </div>
+                </DialogFooter>
               </form>
             )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Assignment Submission Modal */}
+        <Dialog
+          open={Boolean(submitTarget)}
+          onOpenChange={(open) => !open && setSubmitTarget(null)}
+        >
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="text-[#14265B] dark:text-slate-100">
+                Submit Assignment — {submitTarget?.title}
+              </DialogTitle>
+              <DialogDescription>
+                {submitTarget?.description}
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleSubmitAssignment} className="space-y-4">
+              <Textarea
+                rows={6}
+                value={submissionText}
+                onChange={(e) => setSubmissionText(e.target.value)}
+                placeholder="Write your assignment answer or paste your project URL..."
+                required
+              />
+              <DialogFooter>
+                <SecondaryButton
+                  type="button"
+                  onClick={() => setSubmitTarget(null)}
+                >
+                  Cancel
+                </SecondaryButton>
+                <PrimaryButton type="submit" disabled={submittingAssignment}>
+                  {submittingAssignment ? "Submitting..." : "Submit Assignment"}
+                </PrimaryButton>
+              </DialogFooter>
+            </form>
           </DialogContent>
         </Dialog>
       </DashboardShell>

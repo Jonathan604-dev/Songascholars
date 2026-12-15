@@ -7,30 +7,51 @@ import {
   createAnnouncementController,
   createAssessmentController,
   createAssignmentController,
+  createChapterController,
+  createLessonResourceController,
   createMaterialController,
   createQuizController,
   createSessionController,
+  deleteAssignmentController,
+  deleteChapterController,
+  deleteLessonResourceController,
   deleteMaterialController,
+  deleteQuizController,
+  duplicateMaterialController,
+  evaluateCompletionController,
   getCohortProgressController,
   getMyCohortsController,
   getSessionAttendanceController,
   getStudentWorkspaceController,
+  gradeQuizAttemptController,
   gradeSubmissionController,
   issueCertificateController,
   listAnnouncementsController,
   listAssessmentsController,
   listAssignmentsController,
   listCertificatesController,
+  listChaptersController,
   listDirectMessagesController,
   listFeedbackController,
+  listLessonResourcesController,
   listMaterialsController,
+  listQuizResultsController,
   listQuizzesController,
   listSessionsController,
   listSubmissionsController,
   markDirectMessageReadController,
+  reorderChaptersController,
+  reorderMaterialsController,
+  saveLessonNoteController,
   sendDirectMessageController,
   submitAssignmentController,
   submitFeedbackController,
+  toggleLessonBookmarkController,
+  updateAssignmentController,
+  updateChapterController,
+  updateLessonResourceController,
+  updateMaterialController,
+  updateQuizController,
   updateSessionController,
   upsertBatchAttendanceController,
 } from "../controllers/learning.controller.js";
@@ -45,13 +66,24 @@ import {
   createAnnouncementBodySchema,
   createAssessmentBodySchema,
   createAssignmentBodySchema,
+  createChapterBodySchema,
   createFeedbackBodySchema,
+  createLessonResourceBodySchema,
   createMaterialBodySchema,
   createQuizBodySchema,
   createSessionBodySchema,
+  gradeQuizAttemptBodySchema,
   gradeSubmissionBodySchema,
+  reorderChaptersBodySchema,
+  reorderMaterialsBodySchema,
+  saveLessonNoteBodySchema,
   sendDirectMessageBodySchema,
   submitAssignmentBodySchema,
+  updateAssignmentBodySchema,
+  updateChapterBodySchema,
+  updateLessonResourceBodySchema,
+  updateMaterialBodySchema,
+  updateQuizBodySchema,
   updateSessionBodySchema,
 } from "../validators/learning.validator.js";
 
@@ -67,6 +99,11 @@ learningRoutes.get(
   "/cohorts/:cohortId/progress",
   validateRequest({ params: cohortIdParamSchema }),
   getCohortProgressController
+);
+learningRoutes.post(
+  "/cohorts/:cohortId/evaluate-completion",
+  validateRequest({ params: cohortIdParamSchema }),
+  evaluateCompletionController
 );
 
 // 2. Training Sessions & Batch Attendance
@@ -104,6 +141,24 @@ learningRoutes.post(
   validateRequest({ body: createMaterialBodySchema }),
   createMaterialController
 );
+learningRoutes.patch(
+  "/materials/reorder",
+  authorize("materials", "edit"),
+  validateRequest({ body: reorderMaterialsBodySchema }),
+  reorderMaterialsController
+);
+learningRoutes.patch(
+  "/materials/:id",
+  authorize("materials", "edit"),
+  validateRequest({ params: uuidParamSchema, body: updateMaterialBodySchema }),
+  updateMaterialController
+);
+learningRoutes.post(
+  "/materials/:id/duplicate",
+  authorize("materials", "create"),
+  validateRequest({ params: uuidParamSchema }),
+  duplicateMaterialController
+);
 learningRoutes.delete(
   "/materials/:id",
   authorize("materials", "delete"),
@@ -115,6 +170,69 @@ learningRoutes.post(
   validateRequest({ params: uuidParamSchema }),
   completeMaterialController
 );
+learningRoutes.post(
+  "/materials/:id/bookmark",
+  validateRequest({ params: uuidParamSchema }),
+  toggleLessonBookmarkController
+);
+learningRoutes.put(
+  "/materials/:id/note",
+  validateRequest({ params: uuidParamSchema, body: saveLessonNoteBodySchema }),
+  saveLessonNoteController
+);
+
+// 3b. Phase 2: Course Chapters / Modules
+learningRoutes.get("/chapters", authorize("materials", "view"), listChaptersController);
+learningRoutes.post(
+  "/chapters",
+  authorize("materials", "create"),
+  validateRequest({ body: createChapterBodySchema }),
+  createChapterController
+);
+learningRoutes.patch(
+  "/chapters/reorder",
+  authorize("materials", "edit"),
+  validateRequest({ body: reorderChaptersBodySchema }),
+  reorderChaptersController
+);
+learningRoutes.patch(
+  "/chapters/:id",
+  authorize("materials", "edit"),
+  validateRequest({ params: uuidParamSchema, body: updateChapterBodySchema }),
+  updateChapterController
+);
+learningRoutes.delete(
+  "/chapters/:id",
+  authorize("materials", "delete"),
+  validateRequest({ params: uuidParamSchema }),
+  deleteChapterController
+);
+
+// 3c. Phase 4: Lesson Downloadable Resources
+learningRoutes.get(
+  "/lessons/:id/resources",
+  authorize("materials", "view"),
+  validateRequest({ params: uuidParamSchema }),
+  listLessonResourcesController
+);
+learningRoutes.post(
+  "/lessons/:id/resources",
+  authorize("materials", "create"),
+  validateRequest({ params: uuidParamSchema, body: createLessonResourceBodySchema }),
+  createLessonResourceController
+);
+learningRoutes.patch(
+  "/resources/:id",
+  authorize("materials", "edit"),
+  validateRequest({ params: uuidParamSchema, body: updateLessonResourceBodySchema }),
+  updateLessonResourceController
+);
+learningRoutes.delete(
+  "/resources/:id",
+  authorize("materials", "delete"),
+  validateRequest({ params: uuidParamSchema }),
+  deleteLessonResourceController
+);
 
 // 4. Assignments & Submissions
 learningRoutes.get("/assignments", authorize("assignments", "view"), listAssignmentsController);
@@ -123,6 +241,18 @@ learningRoutes.post(
   authorize("assignments", "create"),
   validateRequest({ body: createAssignmentBodySchema }),
   createAssignmentController
+);
+learningRoutes.patch(
+  "/assignments/:id",
+  authorize("assignments", "edit"),
+  validateRequest({ params: uuidParamSchema, body: updateAssignmentBodySchema }),
+  updateAssignmentController
+);
+learningRoutes.delete(
+  "/assignments/:id",
+  authorize("assignments", "delete"),
+  validateRequest({ params: uuidParamSchema }),
+  deleteAssignmentController
 );
 learningRoutes.get(
   "/assignments/:id/submissions",
@@ -142,7 +272,7 @@ learningRoutes.patch(
   gradeSubmissionController
 );
 
-// 4b. Auto-Graded Course Quizzes
+// 4b. Auto-Graded & Manual-Graded Course Quizzes (Phase 5)
 learningRoutes.get("/quizzes", listQuizzesController);
 learningRoutes.post(
   "/quizzes",
@@ -150,10 +280,34 @@ learningRoutes.post(
   validateRequest({ body: createQuizBodySchema }),
   createQuizController
 );
+learningRoutes.patch(
+  "/quizzes/:id",
+  authorize("assignments", "edit"),
+  validateRequest({ params: uuidParamSchema, body: updateQuizBodySchema }),
+  updateQuizController
+);
+learningRoutes.delete(
+  "/quizzes/:id",
+  authorize("assignments", "delete"),
+  validateRequest({ params: uuidParamSchema }),
+  deleteQuizController
+);
+learningRoutes.get(
+  "/quizzes/:id/results",
+  authorize("assessments", "view"),
+  validateRequest({ params: uuidParamSchema }),
+  listQuizResultsController
+);
 learningRoutes.post(
   "/quizzes/:id/attempt",
   validateRequest({ params: uuidParamSchema, body: attemptQuizBodySchema }),
   attemptQuizController
+);
+learningRoutes.patch(
+  "/quiz-attempts/:id/grade",
+  authorize("assessments", "edit"),
+  validateRequest({ params: uuidParamSchema, body: gradeQuizAttemptBodySchema }),
+  gradeQuizAttemptController
 );
 
 // 5. Assessments, Certificates, Feedback, Announcements & Direct Messages

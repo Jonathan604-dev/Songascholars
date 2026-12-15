@@ -277,19 +277,6 @@ export default function CoordinatorDashboardPage() {
                       <strong className="text-[#14265B]">{programNames}</strong>.
                     </p>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <PrimaryButton
-                      type="button"
-                      size="sm"
-                      onClick={() => setCohortModalOpen(true)}
-                      disabled={!data?.activities?.length}
-                      className="gap-1.5"
-                    >
-                      <Plus className="h-4 w-4" />
-                      <span>New Cohort</span>
-                    </PrimaryButton>
-                  </div>
                 </div>
               </CardHeader>
             </Card>

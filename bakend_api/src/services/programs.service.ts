@@ -9,7 +9,12 @@ import type {
   AuthenticatedRequestUser,
   PermissionScope,
 } from "../types/index.js";
-import { ConflictError, ForbiddenError, NotFoundError } from "../utils/errors.js";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../utils/errors.js";
 import { hashPassword } from "../utils/password.js";
 import { cacheService } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
@@ -288,6 +293,88 @@ export async function listOpportunities(
   return res.rows;
 }
 
+let courseLmsSchemaReady = false;
+
+async function ensureCourseLmsColumns(query: QueryExecutor["query"]) {
+  if (courseLmsSchemaReady) return;
+  await query(`
+    ALTER TABLE opportunities
+    ADD COLUMN IF NOT EXISTS publish_status TEXT NOT NULL DEFAULT 'published',
+    ADD COLUMN IF NOT EXISTS course_meta_json JSONB NOT NULL DEFAULT '{}'::jsonb
+  `);
+  courseLmsSchemaReady = true;
+}
+
+async function resolveCourseCoverMediaId(
+  query: QueryExecutor["query"],
+  userId: string,
+  title: string,
+  coverMediaId: unknown,
+  coverImageUrl: unknown
+): Promise<string | null> {
+  if (typeof coverMediaId === "string" && coverMediaId.trim()) {
+    return coverMediaId.trim();
+  }
+  if (typeof coverImageUrl === "string" && coverImageUrl.trim()) {
+    const url = coverImageUrl.trim();
+    const mimeMatch = /^data:(image\/[a-zA-Z0-9.+-]+);base64,/.exec(url);
+    const mimeType = mimeMatch?.[1] ?? "image/jpeg";
+    const key = `courses/cover-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const mediaRes = await query<{ id: string }>(
+      `
+        INSERT INTO media_items (
+          file_name, s3_bucket, s3_key, url, alt, category, size_bytes, mime_type,
+          source, uploaded_by
+        )
+        VALUES ($1, $2, $3, $4, $5, 'courses', $6, $7, 'songa', $8)
+        RETURNING id
+      `,
+      [
+        `${title.slice(0, 80) || "course-cover"}.jpg`,
+        "inline-media",
+        key,
+        url,
+        title.trim() || "Course cover image",
+        url.length,
+        mimeType,
+        userId,
+      ]
+    );
+    return mediaRes.rows[0]?.id ?? null;
+  }
+  return null;
+}
+
+function buildCourseMetaPatch(input: Record<string, unknown>): Record<string, unknown> {
+  const keys = [
+    "subtitle",
+    "level",
+    "language",
+    "durationLabel",
+    "estimatedHours",
+    "instructorName",
+    "tags",
+    "learningObjectives",
+    "skills",
+    "prerequisites",
+    "targetAudience",
+    "isFree",
+    "priceAmount",
+    "maxLearners",
+    "endDate",
+    "accessDurationDays",
+    "certificateEnabled",
+    "allowDownloads",
+    "allowQuizRetakes",
+    "completionRules",
+  ] as const;
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    if (input[k] !== undefined) out[k] = input[k];
+  }
+  return out;
+}
+
 export async function createOpportunity(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined,
@@ -295,15 +382,39 @@ export async function createOpportunity(
 ) {
   assertProgramAccess(user, scope, String(input.programId));
   const { query } = getDeps();
+  await ensureCourseLmsColumns(query);
+
+  const coverMediaId = await resolveCourseCoverMediaId(
+    query,
+    user.id,
+    String(input.title ?? "Course cover"),
+    input.coverMediaId,
+    input.coverImageUrl
+  );
+  const publishStatus =
+    typeof input.publishStatus === "string"
+      ? input.publishStatus
+      : input.status === "draft"
+        ? "draft"
+        : "published";
+  const effectiveStatus =
+    publishStatus === "draft" || publishStatus === "under_review"
+      ? "draft"
+      : publishStatus === "unpublished" || publishStatus === "archived"
+        ? "closed"
+        : (input.status ?? "open");
+  const courseMeta = buildCourseMetaPatch(input);
+
   const res = await query<{ id: string }>(
     `
       INSERT INTO opportunities (
         slug, title, program_id, activity_id, category, summary, description,
         eligibility, benefits, requirements, age_min, age_max, gender_focus,
-        location, mode, opens_at, deadline, start_date, status, cover_media_id
+        location, mode, opens_at, deadline, start_date, status, cover_media_id,
+        publish_status, course_meta_json
       )
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb,
-              $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+              $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb)
       RETURNING *
     `,
     [
@@ -325,12 +436,15 @@ export async function createOpportunity(
       input.opensAt,
       input.deadline,
       input.startDate ?? null,
-      input.status ?? "draft",
-      input.coverMediaId ?? null,
+      effectiveStatus,
+      coverMediaId,
+      publishStatus,
+      JSON.stringify(courseMeta),
     ]
   );
 
   cacheService.invalidatePrefix("public:");
+  cacheService.invalidatePrefix("coordinator:");
   realtimeService.broadcastInvalidation({
     rooms: ["public", `program:${String(input.programId)}`, "role:admin"],
     entity: "opportunities",
@@ -349,39 +463,92 @@ export async function updateOpportunity(
   patch: Record<string, unknown>
 ) {
   const { query } = getDeps();
-  const existing = await query<{ id: string; program_id: string }>(
-    "SELECT id, program_id FROM opportunities WHERE id = $1",
+  await ensureCourseLmsColumns(query);
+
+  const existing = await query<{
+    id: string;
+    program_id: string;
+    title: string;
+    course_meta_json: Record<string, unknown> | null;
+  }>(
+    "SELECT id, program_id, title, course_meta_json FROM opportunities WHERE id = $1",
     [opportunityId]
   );
   const opp = existing.rows[0];
   if (!opp) throw new NotFoundError("Opportunity not found");
   assertProgramAccess(user, scope, opp.program_id);
 
+  const coverMediaId = await resolveCourseCoverMediaId(
+    query,
+    user.id,
+    String(patch.title ?? opp.title ?? "Course cover"),
+    patch.coverMediaId,
+    patch.coverImageUrl
+  );
+  const metaPatch = buildCourseMetaPatch(patch);
+  const mergedMeta =
+    Object.keys(metaPatch).length > 0
+      ? { ...(opp.course_meta_json ?? {}), ...metaPatch }
+      : null;
+
+  let nextStatus = patch.status ?? null;
+  if (!nextStatus && typeof patch.publishStatus === "string") {
+    if (patch.publishStatus === "draft" || patch.publishStatus === "under_review") {
+      nextStatus = "draft";
+    } else if (
+      patch.publishStatus === "unpublished" ||
+      patch.publishStatus === "archived"
+    ) {
+      nextStatus = "closed";
+    } else if (patch.publishStatus === "published") {
+      nextStatus = "open";
+    }
+  }
+
   const updated = await query(
     `
       UPDATE opportunities
       SET title = COALESCE($1, title),
-          summary = COALESCE($2, summary),
-          description = COALESCE($3, description),
-          status = COALESCE($4, status),
-          deadline = COALESCE($5, deadline),
-          cover_media_id = COALESCE($6, cover_media_id),
+          category = COALESCE($2, category),
+          summary = COALESCE($3, summary),
+          description = COALESCE($4, description),
+          location = COALESCE($5, location),
+          mode = COALESCE($6, mode),
+          status = COALESCE($7, status),
+          deadline = COALESCE($8, deadline),
+          start_date = COALESCE($9, start_date),
+          age_min = COALESCE($10, age_min),
+          age_max = COALESCE($11, age_max),
+          requirements = COALESCE($12::jsonb, requirements),
+          cover_media_id = COALESCE($13, cover_media_id),
+          publish_status = COALESCE($14, publish_status),
+          course_meta_json = COALESCE($15::jsonb, course_meta_json),
           updated_at = NOW()
-      WHERE id = $7
+      WHERE id = $16
       RETURNING *
     `,
     [
       patch.title ?? null,
+      patch.category ?? null,
       patch.summary ?? null,
       patch.description ?? null,
-      patch.status ?? null,
+      patch.location ?? null,
+      patch.mode ?? null,
+      nextStatus,
       patch.deadline ?? null,
-      patch.coverMediaId ?? null,
+      patch.startDate ?? null,
+      patch.ageMin ?? null,
+      patch.ageMax ?? null,
+      patch.requirements !== undefined ? JSON.stringify(patch.requirements) : null,
+      coverMediaId,
+      patch.publishStatus ?? null,
+      mergedMeta ? JSON.stringify(mergedMeta) : null,
       opp.id,
     ]
   );
 
   cacheService.invalidatePrefix("public:");
+  cacheService.invalidatePrefix("coordinator:");
   realtimeService.broadcastInvalidation({
     rooms: ["public", `program:${opp.program_id}`, "role:admin"],
     entity: "opportunities",
@@ -430,6 +597,190 @@ export async function createEvaluation(
     ]
   );
   return res.rows[0];
+}
+
+export async function getCoordinatorCoursesSummary(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined
+) {
+  const { query } = getDeps();
+  await ensureCourseLmsColumns(query);
+
+  const isAllScope =
+    scope === "all" || user.role === "admin" || user.role === "super_admin";
+
+  const programsRes = isAllScope
+    ? await query<Record<string, unknown>>(
+        "SELECT id, slug, name, short_name, status::text AS status, mission FROM programs ORDER BY name ASC"
+      )
+    : user.assignedProgramIds.length > 0
+      ? await query<Record<string, unknown>>(
+          "SELECT id, slug, name, short_name, status::text AS status, mission FROM programs WHERE id = ANY($1::uuid[]) ORDER BY name ASC",
+          [user.assignedProgramIds]
+        )
+      : { rows: [] as Record<string, unknown>[] };
+
+  const programIds = programsRes.rows.map((p) => String(p.id));
+  if (programIds.length === 0) {
+    return {
+      stats: {
+        totalCourses: 0,
+        publishedCourses: 0,
+        draftCourses: 0,
+        underReviewCourses: 0,
+        archivedCourses: 0,
+        totalEnrolledLearners: 0,
+        averageCompletionPercent: 0,
+        totalAssessments: 0,
+      },
+      courses: [],
+    };
+  }
+
+  const [coursesRes, appsCountRes, enrollStatsRes, assessmentsRes] =
+    await Promise.all([
+      query<Record<string, unknown>>(
+        `SELECT o.id, o.slug, o.title, o.program_id, o.activity_id, o.category,
+                o.summary, o.description, o.eligibility, o.benefits, o.requirements,
+                o.age_min, o.age_max, o.location, o.mode::text AS mode,
+                o.deadline, o.start_date, o.status::text AS status,
+                o.publish_status, o.course_meta_json, o.created_at, o.updated_at,
+                m.url AS cover_image_url,
+                p.name AS program_name, pa.name AS activity_name
+         FROM opportunities o
+         INNER JOIN programs p ON p.id = o.program_id
+         LEFT JOIN program_activities pa ON pa.id = o.activity_id
+         LEFT JOIN media_items m ON m.id = o.cover_media_id
+         WHERE o.program_id = ANY($1::uuid[])
+         ORDER BY o.updated_at DESC`,
+        [programIds]
+      ),
+      query<{ opportunity_id: string; count: number }>(
+        `SELECT opportunity_id, COUNT(*)::int AS count
+         FROM applications
+         WHERE program_id = ANY($1::uuid[])
+         GROUP BY opportunity_id`,
+        [programIds]
+      ),
+      query<{
+        activity_id: string;
+        enrolled_count: number;
+        avg_progress: number | null;
+      }>(
+        `SELECT c.activity_id,
+                COUNT(e.id)::int AS enrolled_count,
+                AVG(e.progress_percent)::float AS avg_progress
+         FROM cohorts c
+         INNER JOIN program_activities pa ON pa.id = c.activity_id
+         LEFT JOIN enrollments e ON e.cohort_id = c.id
+         WHERE pa.program_id = ANY($1::uuid[])
+         GROUP BY c.activity_id`,
+        [programIds]
+      ),
+      query<{ assignments_count: number; quizzes_count: number }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM assignments a
+            INNER JOIN cohorts c ON c.id = a.cohort_id
+            INNER JOIN program_activities pa ON pa.id = c.activity_id
+            WHERE pa.program_id = ANY($1::uuid[])) AS assignments_count,
+           COALESCE((SELECT COUNT(*)::int FROM course_quizzes q
+            INNER JOIN cohorts c ON c.id = q.cohort_id
+            INNER JOIN program_activities pa ON pa.id = c.activity_id
+            WHERE pa.program_id = ANY($1::uuid[])), 0) AS quizzes_count`,
+        [programIds]
+      ).catch(() => ({ rows: [{ assignments_count: 0, quizzes_count: 0 }] })),
+    ]);
+
+  const appsByOpp = new Map(
+    appsCountRes.rows.map((r) => [r.opportunity_id, Number(r.count)])
+  );
+  const enrollByAct = new Map(
+    enrollStatsRes.rows.map((r) => [
+      r.activity_id,
+      {
+        enrolled: Number(r.enrolled_count ?? 0),
+        avgProgress: Math.round(Number(r.avg_progress ?? 0)),
+      },
+    ])
+  );
+
+  const courses = coursesRes.rows.map((o) => {
+    const meta = (o.course_meta_json as Record<string, unknown>) ?? {};
+    const publishStatus = String(
+      o.publish_status || (o.status === "draft" ? "draft" : "published")
+    );
+    const actStats = enrollByAct.get(String(o.activity_id)) ?? {
+      enrolled: 0,
+      avgProgress: 0,
+    };
+    return {
+      id: String(o.id),
+      slug: String(o.slug),
+      title: String(o.title),
+      subtitle: meta.subtitle ? String(meta.subtitle) : "",
+      programId: String(o.program_id),
+      programName: String(o.program_name ?? ""),
+      activityId: String(o.activity_id),
+      activityName: String(o.activity_name ?? ""),
+      category: String(o.category),
+      summary: String(o.summary),
+      description: String(o.description),
+      location: String(o.location ?? ""),
+      mode: String(o.mode ?? "in_person"),
+      ageMin: Number(o.age_min ?? 15),
+      ageMax: Number(o.age_max ?? 35),
+      deadline: o.deadline ? String(o.deadline) : "",
+      startDate: o.start_date ? String(o.start_date) : "",
+      status: String(o.status),
+      publishStatus,
+      coverImage: o.cover_image_url ? String(o.cover_image_url) : null,
+      requirements: Array.isArray(o.requirements) ? o.requirements : [],
+      courseMeta: meta,
+      applicationsCount: appsByOpp.get(String(o.id)) ?? 0,
+      enrolledLearners: actStats.enrolled,
+      averageCompletionPercent: actStats.avgProgress,
+      createdAt: String(o.created_at),
+      updatedAt: String(o.updated_at),
+    };
+  });
+
+  const totalEnrolledLearners = enrollStatsRes.rows.reduce(
+    (sum, r) => sum + Number(r.enrolled_count ?? 0),
+    0
+  );
+  const progressRows = enrollStatsRes.rows.filter(
+    (r) => Number(r.enrolled_count ?? 0) > 0
+  );
+  const averageCompletionPercent =
+    progressRows.length > 0
+      ? Math.round(
+          progressRows.reduce((s, r) => s + Number(r.avg_progress ?? 0), 0) /
+            progressRows.length
+        )
+      : 0;
+
+  const assessRow = assessmentsRes.rows[0] ?? {
+    assignments_count: 0,
+    quizzes_count: 0,
+  };
+
+  return {
+    stats: {
+      totalCourses: courses.length,
+      publishedCourses: courses.filter((c) => c.publishStatus === "published").length,
+      draftCourses: courses.filter((c) => c.publishStatus === "draft").length,
+      underReviewCourses: courses.filter((c) => c.publishStatus === "under_review").length,
+      archivedCourses: courses.filter(
+        (c) => c.publishStatus === "archived" || c.publishStatus === "unpublished"
+      ).length,
+      totalEnrolledLearners,
+      averageCompletionPercent,
+      totalAssessments:
+        Number(assessRow.assignments_count ?? 0) +
+        Number(assessRow.quizzes_count ?? 0),
+    },
+    courses,
+  };
 }
 
 export async function getProgramKpiReports() {
@@ -991,6 +1342,7 @@ export async function getCoordinatorOverview(
   return result;
 }
 
+
 export async function listCoordinatorMentors(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined
@@ -1168,6 +1520,7 @@ export async function listCoordinatorMentors(
   cacheService.set(cacheKey, result, 20);
   return result;
 }
+
 
 export async function createCoordinatorMentor(
   user: AuthenticatedRequestUser,
@@ -1591,8 +1944,8 @@ export async function getCoordinatorWorkspace(
     ),
   ]);
 
-  // Batch 3 (2 lightweight queries: notifications + audit logs for this coordinator)
-  const [notifsRes, auditRes] = await Promise.all([
+  // Batch 3 (3 lightweight queries: notifications + audit logs + course chapter lessons)
+  const [notifsRes, auditRes, materialsRes] = await Promise.all([
     query<Record<string, unknown>>(
       `SELECT id, user_id, title, body, category, read_at, link, created_at
        FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
@@ -1602,6 +1955,17 @@ export async function getCoordinatorWorkspace(
       `SELECT id, user_id, action, module, target_id, description, status::text AS status, created_at
        FROM audit_logs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
       [user.id]
+    ),
+    query<Record<string, unknown>>(
+      `SELECT lm.id, lm.cohort_id, lm.title, lm.type::text AS type, lm.category,
+              lm.url, lm.module_name, lm.lesson_order, lm.description,
+              lm.duration_minutes, lm.added_at
+       FROM learning_materials lm
+       INNER JOIN cohorts c ON c.id = lm.cohort_id
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       WHERE pa.program_id = ANY($1::uuid[])
+       ORDER BY lm.module_name ASC, lm.lesson_order ASC, lm.added_at ASC`,
+      [programIds]
     ),
   ]);
 
@@ -1763,6 +2127,19 @@ export async function getCoordinatorWorkspace(
       audience: String(an.audience),
       publishedAt: String(an.published_at),
     })),
+    learningMaterials: materialsRes.rows.map((lm) => ({
+      id: String(lm.id),
+      cohortId: String(lm.cohort_id),
+      title: String(lm.title),
+      type: String(lm.type),
+      category: String(lm.category),
+      url: lm.url ? String(lm.url) : undefined,
+      moduleName: lm.module_name ? String(lm.module_name) : "Chapter 1",
+      lessonOrder: Number(lm.lesson_order ?? 1),
+      description: lm.description ? String(lm.description) : "",
+      durationMinutes: lm.duration_minutes ? Number(lm.duration_minutes) : undefined,
+      addedAt: String(lm.added_at),
+    })),
     users: usersAndNotifsRes.rows.map((u) => ({
       id: String(u.id),
       firstName: String(u.first_name),
@@ -1801,4 +2178,566 @@ export async function getCoordinatorWorkspace(
 
   cacheService.set(cacheKey, result, 20);
   return result;
+}
+
+// ============================================================================
+// PHASE 7: COURSE STRUCTURE PREVIEW, PRE-PUBLISH VALIDATION & PUBLISHING
+// ============================================================================
+
+export async function getCourseStructurePreview(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  courseId: string
+) {
+  const { query } = getDeps();
+  await ensureCourseLmsColumns(query);
+
+  const courseRes = await query<Record<string, unknown>>(
+    `
+      SELECT
+        o.id, o.slug, o.title, o.program_id, o.activity_id, o.category,
+        o.summary, o.description, o.location, o.mode::text AS mode,
+        o.deadline, o.status::text AS status,
+        COALESCE(o.publish_status, CASE WHEN o.status = 'draft' THEN 'draft' WHEN o.status = 'closed' THEN 'archived' ELSE 'published' END) AS publish_status,
+        COALESCE(o.course_meta_json, '{}'::jsonb) AS course_meta_json,
+        p.name AS program_name,
+        pa.name AS activity_name,
+        m.url AS cover_image_url
+      FROM opportunities o
+      INNER JOIN programs p ON p.id = o.program_id
+      LEFT JOIN program_activities pa ON pa.id = o.activity_id
+      LEFT JOIN media_items m ON m.id = o.cover_media_id
+      WHERE o.id = $1
+    `,
+    [courseId]
+  );
+  const course = courseRes.rows[0];
+  if (!course) throw new NotFoundError("Course not found");
+
+  const programId = String(course.program_id);
+  assertProgramAccess(user, scope, programId);
+
+  // Resolve primary linked cohort (by activity_id or program_id)
+  const cohortRes = await query<Record<string, unknown>>(
+    `
+      SELECT c.id, c.name, c.status::text AS status, c.start_date, c.end_date,
+        (SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id) AS enrolled_count
+      FROM cohorts c
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      WHERE ($1::uuid IS NOT NULL AND c.activity_id = $1::uuid)
+         OR ($1::uuid IS NULL AND pa.program_id = $2::uuid)
+      ORDER BY c.start_date DESC
+      LIMIT 1
+    `,
+    [course.activity_id ?? null, programId]
+  );
+  const cohort = cohortRes.rows[0] ?? null;
+  const cohortId = cohort ? String(cohort.id) : null;
+
+  let chapters: Array<Record<string, unknown>> = [];
+  let lessons: Array<Record<string, unknown>> = [];
+  let quizzes: Array<Record<string, unknown>> = [];
+  let assignments: Array<Record<string, unknown>> = [];
+
+  if (cohortId) {
+    const [chRes, lmRes, qzRes, asgRes] = await Promise.all([
+      query<Record<string, unknown>>(
+        `
+          SELECT id, title, description, learning_objectives, chapter_order
+          FROM course_chapters
+          WHERE cohort_id = $1
+          ORDER BY chapter_order ASC, created_at ASC
+        `,
+        [cohortId]
+      ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+      query<Record<string, unknown>>(
+        `
+          SELECT lm.id, lm.chapter_id, lm.module_name, lm.title, lm.type::text AS type,
+                 lm.lesson_order, lm.duration_minutes, COALESCE(lm.is_locked, FALSE) AS is_locked,
+                 (SELECT COUNT(*)::int FROM lesson_resources lr WHERE lr.lesson_id = lm.id) AS resource_count
+          FROM learning_materials lm
+          WHERE lm.cohort_id = $1
+          ORDER BY lm.lesson_order ASC, lm.added_at ASC
+        `,
+        [cohortId]
+      ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+      query<Record<string, unknown>>(
+        `
+          SELECT id, chapter_id, lesson_id, title, passing_score,
+                 COALESCE(total_marks, 0) AS total_marks,
+                 jsonb_array_length(COALESCE(questions_json, '[]'::jsonb))::int AS question_count
+          FROM course_quizzes
+          WHERE cohort_id = $1
+          ORDER BY created_at ASC
+        `,
+        [cohortId]
+      ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+      query<Record<string, unknown>>(
+        `
+          SELECT id, chapter_id, lesson_id, title,
+                 COALESCE(assignment_type, 'written') AS assignment_type,
+                 due_date, max_score
+          FROM assignments
+          WHERE cohort_id = $1
+          ORDER BY due_date ASC
+        `,
+        [cohortId]
+      ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    ]);
+    chapters = chRes.rows;
+    lessons = lmRes.rows;
+    quizzes = qzRes.rows;
+    assignments = asgRes.rows;
+  }
+
+  const mappedChapters = chapters.map((ch) => {
+    const chId = String(ch.id);
+    const chTitle = String(ch.title);
+    return {
+      id: chId,
+      title: chTitle,
+      description: ch.description ? String(ch.description) : "",
+      order: Number(ch.chapter_order ?? 1),
+      learningObjectives: Array.isArray(ch.learning_objectives)
+        ? (ch.learning_objectives as unknown[]).map((o) => String(o))
+        : [],
+      lessons: lessons
+        .filter(
+          (l) =>
+            String(l.chapter_id ?? "") === chId ||
+            (!l.chapter_id && String(l.module_name ?? "") === chTitle)
+        )
+        .map((l) => ({
+          id: String(l.id),
+          title: String(l.title),
+          type: String(l.type),
+          order: Number(l.lesson_order ?? 1),
+          durationMinutes: l.duration_minutes ? Number(l.duration_minutes) : null,
+          isLocked: Boolean(l.is_locked ?? false),
+          resourceCount: Number(l.resource_count ?? 0),
+        })),
+      quizzes: quizzes
+        .filter((q) => String(q.chapter_id ?? "") === chId)
+        .map((q) => ({
+          id: String(q.id),
+          title: String(q.title),
+          questionCount: Number(q.question_count ?? 0),
+          totalMarks: Number(q.total_marks ?? 0),
+          passingScore: Number(q.passing_score ?? 70),
+        })),
+      assignments: assignments
+        .filter((a) => String(a.chapter_id ?? "") === chId)
+        .map((a) => ({
+          id: String(a.id),
+          title: String(a.title),
+          assignmentType: String(a.assignment_type ?? "written"),
+          dueDate: String(a.due_date),
+          maxScore: Number(a.max_score ?? 100),
+        })),
+    };
+  });
+
+  const chapterIdSet = new Set(mappedChapters.map((c) => c.id));
+  const chapterTitleSet = new Set(mappedChapters.map((c) => c.title));
+
+  const generalLessons = lessons
+    .filter(
+      (l) =>
+        (!l.chapter_id || !chapterIdSet.has(String(l.chapter_id))) &&
+        !chapterTitleSet.has(String(l.module_name ?? ""))
+    )
+    .map((l) => ({
+      id: String(l.id),
+      title: String(l.title),
+      type: String(l.type),
+      order: Number(l.lesson_order ?? 1),
+      durationMinutes: l.duration_minutes ? Number(l.duration_minutes) : null,
+      isLocked: Boolean(l.is_locked ?? false),
+      resourceCount: Number(l.resource_count ?? 0),
+    }));
+
+  const generalQuizzes = quizzes
+    .filter((q) => !q.chapter_id || !chapterIdSet.has(String(q.chapter_id)))
+    .map((q) => ({
+      id: String(q.id),
+      title: String(q.title),
+      questionCount: Number(q.question_count ?? 0),
+      totalMarks: Number(q.total_marks ?? 0),
+      passingScore: Number(q.passing_score ?? 70),
+    }));
+
+  const generalAssignments = assignments
+    .filter((a) => !a.chapter_id || !chapterIdSet.has(String(a.chapter_id)))
+    .map((a) => ({
+      id: String(a.id),
+      title: String(a.title),
+      assignmentType: String(a.assignment_type ?? "written"),
+      dueDate: String(a.due_date),
+      maxScore: Number(a.max_score ?? 100),
+    }));
+
+  const titleStr = String(course.title ?? "").trim();
+  const descStr = String(course.description ?? course.summary ?? "").trim();
+
+  const checks = [
+    {
+      key: "title",
+      label: "Course title is complete",
+      passed: titleStr.length >= 3,
+      detail: titleStr.length >= 3 ? titleStr : "Title must be at least 3 characters.",
+    },
+    {
+      key: "description",
+      label: "Course description is complete",
+      passed: descStr.length >= 15,
+      detail:
+        descStr.length >= 15
+          ? `${descStr.length} characters`
+          : "Add a clear course description (min 15 characters).",
+    },
+    {
+      key: "curriculum",
+      label: "At least 1 chapter or lesson exists",
+      passed: chapters.length > 0 || lessons.length > 0,
+      detail:
+        chapters.length > 0 || lessons.length > 0
+          ? `${chapters.length} chapters · ${lessons.length} lessons`
+          : "Add at least one chapter or lesson in the Curriculum Builder before publishing.",
+    },
+  ];
+
+  const readyToPublish = checks.every((c) => c.passed);
+
+  return {
+    course: {
+      id: String(course.id),
+      title: titleStr,
+      summary: String(course.summary ?? ""),
+      description: descStr,
+      category: String(course.category ?? ""),
+      programId,
+      programName: String(course.program_name ?? ""),
+      activityName: course.activity_name ? String(course.activity_name) : null,
+      coverImage: course.cover_image_url ? String(course.cover_image_url) : null,
+      publishStatus: String(course.publish_status ?? "draft"),
+      status: String(course.status ?? "draft"),
+      courseMeta: (course.course_meta_json as Record<string, unknown>) ?? {},
+    },
+    cohort: cohort
+      ? {
+          id: String(cohort.id),
+          name: String(cohort.name),
+          status: String(cohort.status),
+          enrolledCount: Number(cohort.enrolled_count ?? 0),
+        }
+      : null,
+    totals: {
+      chapters: chapters.length,
+      lessons: lessons.length,
+      quizzes: quizzes.length,
+      assignments: assignments.length,
+      enrolledLearners: cohort ? Number(cohort.enrolled_count ?? 0) : 0,
+    },
+    chapters: mappedChapters,
+    generalLessons,
+    generalQuizzes,
+    generalAssignments,
+    validation: {
+      readyToPublish,
+      checks,
+    },
+  };
+}
+
+export async function updateCoursePublishStatus(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  courseId: string,
+  publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived"
+) {
+  const { query } = getDeps();
+  await ensureCourseLmsColumns(query);
+
+  const preview = await getCourseStructurePreview(user, scope, courseId);
+
+  if (publishStatus === "published" && !preview.validation.readyToPublish) {
+    const failed = preview.validation.checks
+      .filter((c) => !c.passed)
+      .map((c) => c.detail)
+      .join(" ");
+    throw new ValidationError(`Course is not ready to publish: ${failed}`);
+  }
+
+  const oppStatus =
+    publishStatus === "published"
+      ? "open"
+      : publishStatus === "draft" || publishStatus === "under_review"
+      ? "draft"
+      : "closed";
+
+  const updated = await query<{
+    id: string;
+    title: string;
+    publish_status: string;
+    status: string;
+  }>(
+    `
+      UPDATE opportunities
+      SET publish_status = $1,
+          status = $2::opportunity_status,
+          updated_at = NOW()
+      WHERE id = $3
+      RETURNING id, title, publish_status, status::text AS status
+    `,
+    [publishStatus, oppStatus, courseId]
+  );
+
+  const row = updated.rows[0];
+  if (!row) throw new NotFoundError("Course not found");
+
+  cacheService.invalidatePrefix("programs:");
+  cacheService.invalidatePrefix("coordinator:");
+
+  realtimeService.broadcastInvalidation({
+    rooms: [
+      `program:${preview.course.programId}`,
+      "role:applicant",
+      "role:participant",
+    ],
+    entity: "opportunities",
+    scope: "public",
+    ids: [courseId],
+    domainEvent: SOCKET_EVENTS.OPPORTUNITY_UPDATED,
+  });
+
+  return {
+    id: row.id,
+    title: row.title,
+    publishStatus: row.publish_status,
+    status: row.status,
+    preservedEnrollments: preview.totals.enrolledLearners,
+  };
+}
+
+// ============================================================================
+// PHASE 11: COURSE-LEVEL ANALYTICS & REPORTING (SCOPED PER COORDINATOR PORTAL)
+// ============================================================================
+
+export async function getCoordinatorCourseAnalytics(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  filters: { cohortId?: string; from?: string; to?: string }
+) {
+  const { query } = getDeps();
+  const isAllScope =
+    scope === "all" || user.role === "admin" || user.role === "super_admin";
+
+  let programIds: string[];
+  if (isAllScope) {
+    const pRes = await query<{ id: string }>("SELECT id FROM programs");
+    programIds = pRes.rows.map((r) => r.id);
+  } else {
+    programIds = user.assignedProgramIds;
+  }
+
+  if (programIds.length === 0) {
+    return {
+      kpis: {
+        totalEnrolled: 0,
+        activeLearners: 0,
+        completedLearners: 0,
+        notStartedLearners: 0,
+        averageCompletionPercent: 0,
+        averageQuizScorePercent: 0,
+        assignmentSubmissionRatePercent: 0,
+      },
+      cohorts: [],
+      filterOptions: [],
+    };
+  }
+
+  const cohortsRes = await query<Record<string, unknown>>(
+    `
+      SELECT c.id, c.name, p.name AS program_name, c.start_date, c.end_date,
+        (SELECT COUNT(*)::int FROM learning_materials lm WHERE lm.cohort_id = c.id) AS lessons_count,
+        (SELECT COUNT(*)::int FROM assignments a WHERE a.cohort_id = c.id) AS assignments_count,
+        (SELECT COUNT(*)::int FROM certificates cert WHERE cert.cohort_id = c.id AND cert.status IN ('approved','issued')) AS certs_count
+      FROM cohorts c
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      INNER JOIN programs p ON p.id = pa.program_id
+      WHERE pa.program_id = ANY($1::uuid[])
+      ORDER BY c.start_date DESC
+    `,
+    [programIds]
+  );
+
+  const filterOptions = cohortsRes.rows.map((c) => ({
+    id: String(c.id),
+    name: String(c.name),
+    programName: String(c.program_name),
+  }));
+
+  const scopedCohortRows = filters.cohortId
+    ? cohortsRes.rows.filter((c) => String(c.id) === filters.cohortId)
+    : cohortsRes.rows;
+  const scopedCohortIds = scopedCohortRows.map((c) => String(c.id));
+
+  if (scopedCohortIds.length === 0) {
+    return {
+      kpis: {
+        totalEnrolled: 0,
+        activeLearners: 0,
+        completedLearners: 0,
+        notStartedLearners: 0,
+        averageCompletionPercent: 0,
+        averageQuizScorePercent: 0,
+        assignmentSubmissionRatePercent: 0,
+      },
+      cohorts: [],
+      filterOptions,
+    };
+  }
+
+  const fromDate = filters.from?.trim() || null;
+  const toDate = filters.to?.trim() || null;
+
+  const [enrollsRes, quizAttemptsRes, submissionsRes] = await Promise.all([
+    query<Record<string, unknown>>(
+      `
+        SELECT e.cohort_id, e.participant_id, e.status::text AS status,
+               COALESCE(e.progress_percent, 0)::int AS progress_percent,
+               e.created_at
+        FROM enrollments e
+        WHERE e.cohort_id = ANY($1::uuid[])
+          AND ($2::timestamptz IS NULL OR e.created_at >= $2::timestamptz)
+          AND ($3::timestamptz IS NULL OR e.created_at <= ($3::timestamptz + INTERVAL '1 day'))
+      `,
+      [scopedCohortIds, fromDate, toDate]
+    ),
+    query<Record<string, unknown>>(
+      `
+        SELECT q.cohort_id,
+               CASE WHEN qa.max_score > 0
+                 THEN ROUND((qa.score::numeric / qa.max_score::numeric) * 100)::int
+                 ELSE 0 END AS pct
+        FROM quiz_attempts qa
+        INNER JOIN course_quizzes q ON q.id = qa.quiz_id
+        WHERE q.cohort_id = ANY($1::uuid[])
+          AND ($2::timestamptz IS NULL OR qa.submitted_at >= $2::timestamptz)
+          AND ($3::timestamptz IS NULL OR qa.submitted_at <= ($3::timestamptz + INTERVAL '1 day'))
+      `,
+      [scopedCohortIds, fromDate, toDate]
+    ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    query<Record<string, unknown>>(
+      `
+        SELECT a.cohort_id, s.id, s.status::text AS status
+        FROM submissions s
+        INNER JOIN assignments a ON a.id = s.assignment_id
+        WHERE a.cohort_id = ANY($1::uuid[])
+          AND s.status IN ('submitted', 'late', 'graded', 'under_review')
+          AND ($2::timestamptz IS NULL OR s.submitted_at >= $2::timestamptz)
+          AND ($3::timestamptz IS NULL OR s.submitted_at <= ($3::timestamptz + INTERVAL '1 day'))
+      `,
+      [scopedCohortIds, fromDate, toDate]
+    ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+  ]);
+
+  let totalEnrolled = 0;
+  let activeLearners = 0;
+  let completedLearners = 0;
+  let notStartedLearners = 0;
+  let totalProgressSum = 0;
+  let totalExpectedSubmissions = 0;
+  let totalActualSubmissions = 0;
+
+  const cohortBreakdown = scopedCohortRows.map((c) => {
+    const cid = String(c.id);
+    const cEnrolls = enrollsRes.rows.filter((e) => String(e.cohort_id) === cid);
+    const cQuizzes = quizAttemptsRes.rows.filter((q) => String(q.cohort_id) === cid);
+    const cSubs = submissionsRes.rows.filter((s) => String(s.cohort_id) === cid);
+    const assignmentsCount = Number(c.assignments_count ?? 0);
+
+    let completed = 0;
+    let active = 0;
+    let notStarted = 0;
+    let progSum = 0;
+
+    for (const e of cEnrolls) {
+      const pct = Number(e.progress_percent ?? 0);
+      const st = String(e.status);
+      progSum += pct;
+      if (st === "completed" || pct >= 100) completed += 1;
+      else if (pct > 0) active += 1;
+      else notStarted += 1;
+    }
+
+    const avgCompletion =
+      cEnrolls.length > 0 ? Math.round(progSum / cEnrolls.length) : 0;
+    const avgQuizScore =
+      cQuizzes.length > 0
+        ? Math.round(
+            cQuizzes.reduce((sum, q) => sum + Number(q.pct ?? 0), 0) /
+              cQuizzes.length
+          )
+        : 0;
+    const expectedSubs = cEnrolls.length * assignmentsCount;
+    const subRate =
+      expectedSubs > 0
+        ? Math.min(100, Math.round((cSubs.length / expectedSubs) * 100))
+        : 0;
+
+    totalEnrolled += cEnrolls.length;
+    activeLearners += active;
+    completedLearners += completed;
+    notStartedLearners += notStarted;
+    totalProgressSum += progSum;
+    totalExpectedSubmissions += expectedSubs;
+    totalActualSubmissions += cSubs.length;
+
+    return {
+      cohortId: cid,
+      cohortName: String(c.name),
+      programName: String(c.program_name),
+      lessonsCount: Number(c.lessons_count ?? 0),
+      enrolledCount: cEnrolls.length,
+      activeCount: active,
+      completedCount: completed,
+      notStartedCount: notStarted,
+      averageCompletionPercent: avgCompletion,
+      averageQuizScorePercent: avgQuizScore,
+      assignmentSubmissionRatePercent: subRate,
+      certificatesIssued: Number(c.certs_count ?? 0),
+    };
+  });
+
+  const averageCompletionPercent =
+    totalEnrolled > 0 ? Math.round(totalProgressSum / totalEnrolled) : 0;
+  const averageQuizScorePercent =
+    quizAttemptsRes.rows.length > 0
+      ? Math.round(
+          quizAttemptsRes.rows.reduce((sum, q) => sum + Number(q.pct ?? 0), 0) /
+            quizAttemptsRes.rows.length
+        )
+      : 0;
+  const assignmentSubmissionRatePercent =
+    totalExpectedSubmissions > 0
+      ? Math.min(
+          100,
+          Math.round((totalActualSubmissions / totalExpectedSubmissions) * 100)
+        )
+      : 0;
+
+  return {
+    kpis: {
+      totalEnrolled,
+      activeLearners,
+      completedLearners,
+      notStartedLearners,
+      averageCompletionPercent,
+      averageQuizScorePercent,
+      assignmentSubmissionRatePercent,
+    },
+    cohorts: cohortBreakdown,
+    filterOptions,
+  };
 }

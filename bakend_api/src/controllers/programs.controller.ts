@@ -7,8 +7,11 @@ import {
   createEvaluation,
   createOpportunity,
   createProgram,
+  getCoordinatorCourseAnalytics,
+  getCoordinatorCoursesSummary,
   getCoordinatorOverview,
   getCoordinatorWorkspace,
+  getCourseStructurePreview,
   getProgramKpiReports,
   listCohorts,
   listCoordinatorMentors,
@@ -18,6 +21,7 @@ import {
   toggleCohortMentorAssignment,
   updateActivityStatus,
   updateCoordinatorEnrollment,
+  updateCoursePublishStatus,
   updateOpportunity,
   updateProgram,
 } from "../services/programs.service.js";
@@ -185,6 +189,91 @@ export async function getCoordinatorWorkspaceController(
     const auth = requireAuth(req);
     const workspace = await getCoordinatorWorkspace(auth.user!, auth.permissionScope);
     sendCachedJson(req, res, workspace, "private, no-cache");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getCoordinatorCoursesSummaryController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const auth = requireAuth(req);
+    const summary = await getCoordinatorCoursesSummary(
+      auth.user!,
+      auth.permissionScope
+    );
+    sendCachedJson(req, res, summary, "private, no-cache");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getCoordinatorCourseAnalyticsController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const auth = requireAuth(req);
+    const data = await getCoordinatorCourseAnalytics(
+      auth.user!,
+      auth.permissionScope,
+      {
+        cohortId:
+          typeof req.query.cohortId === "string" && req.query.cohortId.trim()
+            ? req.query.cohortId.trim()
+            : undefined,
+        from:
+          typeof req.query.from === "string" && req.query.from.trim()
+            ? req.query.from.trim()
+            : undefined,
+        to:
+          typeof req.query.to === "string" && req.query.to.trim()
+            ? req.query.to.trim()
+            : undefined,
+      }
+    );
+    sendCachedJson(req, res, data, "private, no-cache");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getCourseStructurePreviewController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const auth = requireAuth(req);
+    const data = await getCourseStructurePreview(
+      auth.user!,
+      auth.permissionScope,
+      String(req.params.id)
+    );
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateCoursePublishStatusController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const auth = requireAuth(req);
+    const result = await updateCoursePublishStatus(
+      auth.user!,
+      auth.permissionScope,
+      String(req.params.id),
+      req.body.publishStatus
+    );
+    res.json(result);
   } catch (err) {
     next(err);
   }

@@ -1,5 +1,6 @@
 // Phase 5: Public website controller (cached reads with weak ETag/304 + safeguarded visitor writes).
 import type { NextFunction, Request, Response } from "express";
+import { verifyCertificateByCode } from "../services/learning.service.js";
 import type { ValidatedPayload } from "../middlewares/validate.middleware.js";
 import {
   buildPublicEventIcs,
@@ -201,6 +202,19 @@ export async function getFaqController(
   try {
     const items = await getPublicFaq();
     sendCachedJson(req, res, { items });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyCertificateController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const result = await verifyCertificateByCode(String(req.params.code ?? ""));
+    res.json(result);
   } catch (err) {
     next(err);
   }

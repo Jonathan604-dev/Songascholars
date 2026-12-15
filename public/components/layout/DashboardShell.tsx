@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   ArrowDownCircle,
+  ArrowRight,
   ArrowUpCircle,
   Award,
   BarChart3,
@@ -16,6 +18,7 @@ import {
   Calendar,
   CalendarDays,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -26,7 +29,9 @@ import {
   FolderOpen,
   Globe,
   GraduationCap,
+  Headphones,
   HelpCircle,
+  Home,
   Image as ImageIcon,
   Images,
   Inbox,
@@ -42,6 +47,7 @@ import {
   PieChart,
   Quote,
   Receipt,
+  Route,
   ScrollText,
   Search,
   Send,
@@ -53,6 +59,7 @@ import {
   Star,
   Target,
   TrendingUp,
+  Trophy,
   User as UserIcon,
   UserCheck,
   UserCog,
@@ -65,6 +72,7 @@ import { Logo } from "@/components/shared/Logo";
 import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { brandConfig } from "@/lib/config/brand.config";
 import { siteConfig } from "@/lib/config/site.config";
 import { Button } from "@/components/ui/button";
 import {
@@ -114,7 +122,9 @@ const ICON_MAP: Record<string, LucideIcon> = {
   FolderOpen,
   Globe,
   GraduationCap,
+  Headphones,
   HelpCircle,
+  Home,
   Image: ImageIcon,
   Images,
   Inbox,
@@ -128,6 +138,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   PieChart,
   Quote,
   Receipt,
+  Route,
   ScrollText,
   Send,
   Settings,
@@ -210,6 +221,8 @@ export function DashboardSidebar({
     return groups;
   }, [navItems]);
 
+  const isStudentPortal = role === "applicant";
+
   return (
     <TooltipProvider delayDuration={150}>
       <aside
@@ -219,51 +232,88 @@ export function DashboardSidebar({
           collapsed ? "w-[74px]" : "w-64"
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
-          <Logo
-            variant={collapsed ? "mark" : "full"}
-            tone="light"
-            href={effectiveBaseRoute}
-          />
-          {onToggleCollapse && (
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-white/80 hover:bg-[#1F3A7A] hover:text-white cursor-pointer"
-            >
-              {collapsed ? (
-                <ChevronRight className="h-4 w-4" />
-              ) : (
+        {isStudentPortal && !collapsed ? (
+          <div className="relative flex flex-col items-center border-b border-white/10 px-4 py-5 text-center">
+            {onToggleCollapse && (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                aria-label="Collapse sidebar"
+                className="hidden lg:inline-flex absolute right-2 top-2 h-7 w-7 items-center justify-center rounded-[8px] text-white/70 hover:bg-[#1F3A7A] hover:text-white cursor-pointer"
+              >
                 <ChevronLeft className="h-4 w-4" />
-              )}
-            </button>
-          )}
-        </div>
-
-        {!collapsed && (
-          <div className="border-b border-white/10 px-4 py-3">
-            <p className="text-[11px] font-bold tracking-wider text-[#EF863E] uppercase">
-              {portalProgram ? portalProgram.name : roleDef.label}
+              </button>
+            )}
+            <Link
+              href={effectiveBaseRoute}
+              className="inline-flex items-center justify-center rounded-[12px] bg-white px-3 py-2 shadow-sm"
+            >
+              <Image
+                src={brandConfig.logos.officialPng}
+                alt={brandConfig.organizationName}
+                width={120}
+                height={52}
+                priority
+                className="h-12 w-auto object-contain"
+              />
+            </Link>
+            <p className="mt-3 font-serif text-base font-bold leading-snug text-white">
+              Songa Scholars Foundation
             </p>
-            <p className="mt-0.5 text-xs text-white/75">
-              {portalProgram
-                ? `${portalProgram.shortName} Portal`
-                : roleDef.programScopeLabel}
+            <p className="mt-0.5 text-[11px] font-semibold text-[#EF863E]">
+              Preparation Before Opportunity.
             </p>
           </div>
+        ) : (
+          <>
+            <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
+              <Logo
+                variant={collapsed ? "mark" : "full"}
+                tone="light"
+                href={effectiveBaseRoute}
+              />
+              {onToggleCollapse && (
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-white/80 hover:bg-[#1F3A7A] hover:text-white cursor-pointer"
+                >
+                  {collapsed ? (
+                    <ChevronRight className="h-4 w-4" />
+                  ) : (
+                    <ChevronLeft className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+            </div>
+
+            {!collapsed && (
+              <div className="border-b border-white/10 px-4 py-3">
+                <p className="text-[11px] font-bold tracking-wider text-[#EF863E] uppercase">
+                  {portalProgram ? portalProgram.name : roleDef.label}
+                </p>
+                <p className="mt-0.5 text-xs text-white/75">
+                  {portalProgram
+                    ? `${portalProgram.shortName} Portal`
+                    : roleDef.programScopeLabel}
+                </p>
+              </div>
+            )}
+          </>
         )}
 
         <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
           {groupedSections.map((group) => (
             <div key={group.section} className="space-y-1">
-              {!collapsed ? (
-                <p className="px-3 pb-1 text-[10px] font-bold tracking-widest text-white/50 uppercase">
-                  {group.section}
-                </p>
-              ) : (
-                <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
-              )}
+              {!isStudentPortal &&
+                (!collapsed ? (
+                  <p className="px-3 pb-1 text-[10px] font-bold tracking-widest text-white/50 uppercase">
+                    {group.section}
+                  </p>
+                ) : (
+                  <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
+                ))}
               {group.items.map((item) => {
                 const Icon = ICON_MAP[item.icon] ?? LayoutDashboard;
                 const isActive =
@@ -279,12 +329,14 @@ export function DashboardSidebar({
                     className={cn(
                       "relative flex items-center gap-3 rounded-[8px] px-3 py-2 text-sm font-medium transition-colors",
                       isActive
-                        ? "bg-[#1F3A7A] font-bold text-white"
+                        ? isStudentPortal
+                          ? "bg-[#EF863E] font-bold text-white shadow-xs"
+                          : "bg-[#1F3A7A] font-bold text-white"
                         : "text-white/80 hover:bg-[#1F3A7A]/60 hover:text-white",
                       collapsed && "justify-center px-2"
                     )}
                   >
-                    {isActive && (
+                    {isActive && !isStudentPortal && (
                       <span
                         aria-hidden="true"
                         className="absolute inset-y-1.5 left-0 w-1 rounded-r-full bg-[#EF863E]"
@@ -308,6 +360,28 @@ export function DashboardSidebar({
               })}
             </div>
           ))}
+
+          {isStudentPortal && !collapsed && (
+            <div className="mx-1 mt-4 rounded-[12px] border border-white/10 bg-[#1B316E] p-4 text-center">
+              <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-[#EF863E]/20 text-[#EF863E]">
+                <Trophy className="h-5 w-5" />
+              </div>
+              <p className="font-serif text-sm font-bold text-white">
+                Keep Learning!
+              </p>
+              <p className="mt-0.5 text-[11px] text-white/75">
+                You&apos;re on the right path.
+              </p>
+              <Link
+                href="/applicant/learning-path"
+                onClick={onNavigate}
+                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#EF863E] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#D9702A]"
+              >
+                <span>View Progress</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          )}
         </nav>
 
         <div className="border-t border-white/10 p-2">
@@ -370,11 +444,126 @@ export function DashboardHeader({
     if (isDashboardHome) return `${programLabel} Portal`;
     return `${programLabel} · ${title}`;
   }, [role, title, isDashboardHome, user?.assignedProgramIds, user?.email, state.db.programs]);
+  const router = useRouter();
+  const [headerSearch, setHeaderSearch] = React.useState("");
+  const isStudentPortal = role === "applicant";
   const notifications = state.db.notifications.filter(
     (n) =>
       n.userId === user?.id &&
       (state.notificationPreferences[n.category] ?? true)
   );
+
+  if (isStudentPortal) {
+    return (
+      <header className="no-print sticky top-0 z-30 border-b border-[#E5E7EB] bg-white px-4 py-3 sm:px-6">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-1 items-center gap-3 min-w-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={onOpenMobileMenu}
+              aria-label="Open navigation menu"
+              className="lg:hidden border-[#E5E7EB] text-[#14265B]"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = headerSearch.trim();
+                router.push(
+                  q
+                    ? `/applicant/courses?q=${encodeURIComponent(q)}`
+                    : "/applicant/courses"
+                );
+              }}
+              className="relative w-full max-w-md"
+            >
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+              <input
+                type="search"
+                value={headerSearch}
+                onChange={(e) => setHeaderSearch(e.target.value)}
+                placeholder="Search courses, resources..."
+                className="h-10 w-full rounded-full border border-[#E5E7EB] bg-[#F5F6FA] pl-10 pr-4 text-sm text-[#1E293B] placeholder:text-[#64748B] focus:border-[#EF863E] focus:bg-white focus:outline-none"
+              />
+            </form>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <NotificationDropdown
+              tone="light"
+              notifications={notifications}
+              onMarkRead={(id) =>
+                state.updateDb((db) => ({
+                  ...db,
+                  notifications: db.notifications.map((n) =>
+                    n.id === id ? { ...n, read: true } : n
+                  ),
+                }))
+              }
+              onMarkAllRead={() =>
+                state.updateDb((db) => ({
+                  ...db,
+                  notifications: db.notifications.map((n) =>
+                    n.userId === user?.id ? { ...n, read: true } : n
+                  ),
+                }))
+              }
+              viewAllHref={`${effectiveBaseRoute}/notifications`}
+            />
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2 hover:bg-[#F5F6FA] transition-colors cursor-pointer"
+                  aria-label="User menu"
+                >
+                  <UserAvatar
+                    firstName={user?.firstName}
+                    lastName={user?.lastName}
+                    avatarUrl={user?.avatarUrl}
+                    size="sm"
+                  />
+                  <div className="hidden text-left md:block">
+                    <p className="text-sm font-bold leading-tight text-[#14265B]">
+                      {user
+                        ? `${user.firstName} ${user.lastName}`
+                        : "Songa Student"}
+                    </p>
+                    <p className="text-[11px] text-[#64748B]">Participant</p>
+                  </div>
+                  <ChevronDown className="hidden h-4 w-4 text-[#64748B] md:block" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel className="text-xs font-medium text-[#64748B]">
+                  {user?.email ?? "Signed-in account"}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link href="/applicant/profile">My Profile</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/applicant/settings">Settings</Link>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={onLogout}
+                  className="text-[#B91C1C]"
+                >
+                  Logout
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+      </header>
+    );
+  }
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-[#9E4A18] bg-[#C26227] text-white shadow-sm px-4 py-3 sm:px-6">

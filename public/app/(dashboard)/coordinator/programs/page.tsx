@@ -4,26 +4,38 @@ import * as React from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  Archive,
   BookOpen,
-  Briefcase,
   Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Edit3,
   ExternalLink,
-  FileCheck,
-  Layers,
+  Eye,
+  FileEdit,
+  FileText,
+  GraduationCap,
   MapPin,
+  PlayCircle,
   Plus,
-  Radio,
-  RefreshCw,
+  Search,
+  Trash2,
+  TrendingUp,
   Users,
-  WifiOff,
+  Video,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import {
+  CoverFlyerBanner,
+  DEFAULT_COVER_FLYER,
+} from "@/components/shared/CoverFlyerBanner";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { EmptyState } from "@/components/shared/States";
 import { FormField } from "@/components/forms/FormField";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -43,49 +55,78 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
+import {
+  CourseEditorModal,
+  type ManagedCourseRecord,
+} from "@/features/coordinators/CourseEditorModal";
+import { ChapterBuilderModal } from "@/features/coordinators/ChapterBuilderModal";
+import { CourseAnalyticsPanel } from "@/features/coordinators/CourseAnalyticsPanel";
+import { CourseStructurePreviewModal } from "@/features/coordinators/CourseStructurePreviewModal";
 import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
-import {
-  connectRealtimeSocket,
-  subscribeCacheInvalidation,
-} from "@/lib/realtime/socket-client";
+import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { formatDate, slugify } from "@/lib/utils/formatters";
+import { formatDate } from "@/lib/utils/formatters";
+import { cn } from "@/lib/utils/cn";
 import type { Program } from "@/types";
 
-function ProgramsSkeleton() {
+interface CoursesSummaryStats {
+  totalCourses: number;
+  publishedCourses: number;
+  draftCourses: number;
+  underReviewCourses: number;
+  archivedCourses: number;
+  totalEnrolledLearners: number;
+  averageCompletionPercent: number;
+  totalAssessments: number;
+}
+
+interface LiveCourseLesson {
+  id: string;
+  cohortId: string;
+  title: string;
+  type: "video" | "pdf" | "slides" | "document" | "link";
+  category: string;
+  url?: string;
+  moduleName: string;
+  lessonOrder: number;
+  description: string;
+  durationMinutes?: number;
+  addedAt: string;
+}
+
+function CoursesSkeleton() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading assigned programs">
+    <div className="space-y-6" aria-busy="true">
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
+        {Array.from({ length: 8 }).map((_, i) => (
           <Card key={i}>
             <CardContent className="p-4 space-y-2">
               <Skeleton className="h-3.5 w-24" />
-              <Skeleton className="h-7 w-14" />
+              <Skeleton className="h-8 w-14" />
               <Skeleton className="h-3 w-28" />
             </CardContent>
           </Card>
         ))}
       </div>
-      <Card className="border-t-4 border-t-[#EF863E]">
-        <CardHeader className="space-y-2">
-          <Skeleton className="h-7 w-64" />
-          <Skeleton className="h-4 w-full max-w-xl" />
-        </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-28 w-full rounded-[10px]" />
-          ))}
-        </CardContent>
-      </Card>
+      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Card key={i} className="overflow-hidden">
+            <Skeleton className="h-40 w-full rounded-none" />
+            <CardContent className="space-y-2 pt-4">
+              <Skeleton className="h-5 w-48" />
+              <Skeleton className="h-4 w-full" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
     </div>
   );
 }
 
-export default function CoordinatorProgramsPage() {
+export default function CoordinatorCoursesPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const scope = React.useMemo(
@@ -94,31 +135,26 @@ export default function CoordinatorProgramsPage() {
   );
   const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
 
-  const [isLoading, setIsLoading] = React.useState(scope.programs.length === 0);
-  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
-  const [socketConnected, setSocketConnected] = React.useState(false);
+  const [summaryStats, setSummaryStats] = React.useState<CoursesSummaryStats | null>(null);
+  const [managedCourses, setManagedCourses] = React.useState<ManagedCourseRecord[]>([]);
+  const [courseLessons, setCourseLessons] = React.useState<LiveCourseLesson[]>([]);
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
 
-  // Post Course / Opportunity modal state
+  // Filters
+  const [statusTab, setStatusTab] = React.useState<
+    "all" | "published" | "draft" | "under_review" | "archived"
+  >("all");
+  const [searchQuery, setSearchQuery] = React.useState("");
+
+  // Course Editor Modal
   const [courseModalOpen, setCourseModalOpen] = React.useState(false);
   const [targetProgram, setTargetProgram] = React.useState<Program | null>(null);
-  const [savingCourse, setSavingCourse] = React.useState(false);
-  const [activityId, setActivityId] = React.useState("");
-  const [title, setTitle] = React.useState("");
-  const [category, setCategory] = React.useState("Course / Training");
-  const [summary, setSummary] = React.useState("");
-  const [description, setDescription] = React.useState("");
-  const [location, setLocation] = React.useState("Kigali, Rwanda");
-  const [mode, setMode] = React.useState<"in_person" | "online" | "hybrid">("in_person");
-  const [ageMin, setAgeMin] = React.useState("15");
-  const [ageMax, setAgeMax] = React.useState("35");
-  const [deadline, setDeadline] = React.useState(() =>
-    new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
-  );
-  const [status, setStatus] = React.useState<"open" | "coming_soon" | "draft">("open");
+  const [editingCourse, setEditingCourse] =
+    React.useState<ManagedCourseRecord | null>(null);
 
-  // Create Cohort modal state
+  // Create Cohort Modal
   const [cohortModalOpen, setCohortModalOpen] = React.useState(false);
   const [savingCohort, setSavingCohort] = React.useState(false);
   const [cohortActivityId, setCohortActivityId] = React.useState("");
@@ -128,19 +164,33 @@ export default function CoordinatorProgramsPage() {
   const [cohortLocation, setCohortLocation] = React.useState("Kigali, Rwanda");
   const [cohortCapacity, setCohortCapacity] = React.useState("30");
 
-  const syncWorkspace = React.useCallback(
-    async (opts?: { forceFresh?: boolean; silent?: boolean }) => {
+  // Chapters & Modules Builder Modal
+  const [chaptersCohort, setChaptersCohort] = React.useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  // Phase 7: Course Structure Preview & Publishing Modal
+  const [previewCourseId, setPreviewCourseId] = React.useState<string | null>(null);
+
+  const syncAll = React.useCallback(
+    async (forceFresh = false) => {
       if (!user?.id) {
         setIsLoading(false);
         return;
       }
-      if (!opts?.silent) setIsRefreshing(true);
       setError(null);
       try {
-        const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-          user.id,
-          Boolean(opts?.forceFresh)
-        );
+        const [ws, summary] = await Promise.all([
+          liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
+            user.id,
+            forceFresh
+          ),
+          liveCoordinatorApi.getCoursesSummary<{
+            stats: CoursesSummaryStats;
+            courses: ManagedCourseRecord[];
+          }>(user.id, forceFresh),
+        ]);
+
         if (ws) {
           useDemoStore.getState().updateDb((prev) => ({
             ...prev,
@@ -163,39 +213,33 @@ export default function CoordinatorProgramsPage() {
               ? (ws.enrollments as typeof prev.enrollments)
               : prev.enrollments,
           }));
+          if (Array.isArray(ws.learningMaterials)) {
+            setCourseLessons(ws.learningMaterials as LiveCourseLesson[]);
+          }
+        }
+
+        if (summary) {
+          setSummaryStats(summary.stats);
+          setManagedCourses(summary.courses ?? []);
         }
       } catch (err) {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load program data from Neon PostgreSQL."
+            : "Could not load courses from database."
         );
       } finally {
         setIsLoading(false);
-        setIsRefreshing(false);
       }
     },
     [user?.id]
   );
 
   React.useEffect(() => {
-    void syncWorkspace({ forceFresh: false, silent: true });
-  }, [syncWorkspace]);
+    void syncAll(false);
+  }, [syncAll]);
 
   React.useEffect(() => {
-    if (!user?.id) return;
-    const socket = connectRealtimeSocket();
-    setSocketConnected(socket.connected);
-
-    const onConnect = () => {
-      setSocketConnected(true);
-      void syncWorkspace({ forceFresh: true, silent: true });
-    };
-    const onDisconnect = () => setSocketConnected(false);
-
-    socket.on("connect", onConnect);
-    socket.on("disconnect", onDisconnect);
-
     const unsub = subscribeCacheInvalidation((event) => {
       if (
         event.entity === "programs" ||
@@ -203,35 +247,67 @@ export default function CoordinatorProgramsPage() {
         event.entity === "applications" ||
         event.entity === "learning"
       ) {
-        void syncWorkspace({ forceFresh: true, silent: true });
+        void syncAll(true);
       }
     });
+    return unsub;
+  }, [syncAll]);
 
-    return () => {
-      socket.off("connect", onConnect);
-      socket.off("disconnect", onDisconnect);
-      unsub();
-    };
-  }, [user?.id, syncWorkspace]);
+  const primaryProgram = scope.programs[0] ?? null;
 
-  const openPostCourseModal = (program: Program) => {
-    const acts = scope.activities.filter((a) => a.programId === program.id);
+  const filteredCourses = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return managedCourses
+      .filter((c) => {
+        if (statusTab === "all") return true;
+        if (statusTab === "archived") {
+          return c.publishStatus === "archived" || c.publishStatus === "unpublished";
+        }
+        return c.publishStatus === statusTab;
+      })
+      .filter((c) => {
+        if (!q) return true;
+        return (
+          c.title.toLowerCase().includes(q) ||
+          c.category.toLowerCase().includes(q) ||
+          c.summary.toLowerCase().includes(q)
+        );
+      });
+  }, [managedCourses, statusTab, searchQuery]);
+
+  const openCreateCourse = (program: Program | null) => {
+    if (!program) return;
     setTargetProgram(program);
-    setActivityId(acts[0]?.id ?? "");
-    setTitle("");
-    setCategory(
-      program.slug === "girls-initiative"
-        ? "Girls Initiative Course"
-        : "Leadership Course"
-    );
-    setSummary("");
-    setDescription("");
-    setLocation("Kigali, Rwanda");
-    setMode("in_person");
-    setAgeMin("15");
-    setAgeMax("35");
-    setStatus("open");
+    setEditingCourse(null);
     setCourseModalOpen(true);
+  };
+
+  const openEditCourse = (course: ManagedCourseRecord) => {
+    const prog =
+      scope.programs.find((p) => p.id === course.programId) ?? primaryProgram;
+    setTargetProgram(prog);
+    setEditingCourse(course);
+    setCourseModalOpen(true);
+  };
+
+  const handleQuickPublishStatus = async (
+    course: ManagedCourseRecord,
+    nextPublish: "published" | "unpublished" | "archived" | "draft"
+  ) => {
+    setUpdatingId(course.id);
+    try {
+      await liveCoordinatorApi.updateCoursePublishStatus(course.id, nextPublish);
+      await invalidateEntityCache("opportunities");
+      await invalidateEntityCache("programs");
+      await syncAll(true);
+      toast.success(`"${course.title}" updated to ${nextPublish}.`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update course status."
+      );
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   const openCohortModal = (program: Program) => {
@@ -244,65 +320,6 @@ export default function CoordinatorProgramsPage() {
     setCohortLocation("Kigali, Rwanda");
     setCohortCapacity("30");
     setCohortModalOpen(true);
-  };
-
-  const handlePostCourse = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (
-      !targetProgram ||
-      !activityId ||
-      !title.trim() ||
-      !summary.trim() ||
-      !description.trim()
-    ) {
-      toast.error("Please fill in activity, title, summary, and full description.");
-      return;
-    }
-    setSavingCourse(true);
-    try {
-      const slug = `${slugify(title)}-${Date.now().toString().slice(-5)}`;
-      const nowIso = new Date().toISOString();
-      const deadlineIso = new Date(`${deadline}T23:59:59.000Z`).toISOString();
-
-      await liveCoordinatorApi.createOpportunity({
-        slug,
-        title: title.trim(),
-        programId: targetProgram.id,
-        activityId,
-        category: category.trim() || "Course",
-        summary: summary.trim(),
-        description: description.trim(),
-        eligibility: [
-          `Open to applicants aged ${ageMin}–${ageMax}`,
-          targetProgram.slug === "girls-initiative"
-            ? "Young women and girls across Africa"
-            : "Young African scholars committed to leadership",
-        ],
-        benefits: ["Hands-on mentorship", "Certificate of completion"],
-        requirements: ["Completed Songa applicant profile"],
-        ageMin: Math.max(15, Math.min(35, Number(ageMin) || 15)),
-        ageMax: Math.max(15, Math.min(35, Number(ageMax) || 35)),
-        genderFocus: targetProgram.slug === "girls-initiative" ? "female" : "all",
-        location: location.trim() || "Kigali, Rwanda",
-        mode,
-        opensAt: nowIso,
-        deadline: deadlineIso,
-        status,
-      });
-
-      await invalidateEntityCache("opportunities");
-      await invalidateEntityCache("programs");
-      await syncWorkspace({ forceFresh: true, silent: true });
-
-      toast.success(`Course posted under ${targetProgram.name}!`);
-      setCourseModalOpen(false);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not post course to database."
-      );
-    } finally {
-      setSavingCourse(false);
-    }
   };
 
   const handleCreateCohort = async (e: React.FormEvent) => {
@@ -323,7 +340,7 @@ export default function CoordinatorProgramsPage() {
         status: "upcoming",
       });
       await invalidateEntityCache("programs");
-      await syncWorkspace({ forceFresh: true, silent: true });
+      await syncAll(true);
       toast.success(`Cohort "${cohortName.trim()}" saved to database.`);
       setCohortModalOpen(false);
     } catch (err) {
@@ -333,458 +350,405 @@ export default function CoordinatorProgramsPage() {
     }
   };
 
-  const handleToggleOpportunityStatus = async (
-    oppId: string,
-    currentStatus: string
-  ) => {
-    const nextStatus = currentStatus === "open" ? "closed" : "open";
-    setUpdatingId(oppId);
-    try {
-      await liveCoordinatorApi.updateOpportunity(oppId, { status: nextStatus });
-      await invalidateEntityCache("opportunities");
-      await invalidateEntityCache("programs");
-      await syncWorkspace({ forceFresh: true, silent: true });
-      toast.success(`Course status updated to ${nextStatus}.`);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not update course status."
-      );
-    } finally {
-      setUpdatingId(null);
-    }
+  const openChaptersManager = (cohort: { id: string; name: string }) => {
+    setChaptersCohort(cohort);
   };
 
-  const handleChangeActivityStatus = async (
-    actId: string,
-    nextStatus: "active" | "planned" | "completed"
-  ) => {
-    setUpdatingId(actId);
-    try {
-      await liveCoordinatorApi.updateActivityStatus(actId, { status: nextStatus });
-      await invalidateEntityCache("programs");
-      await syncWorkspace({ forceFresh: true, silent: true });
-      toast.success(`Activity status updated to ${nextStatus}.`);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not update activity status."
-      );
-    } finally {
-      setUpdatingId(null);
-    }
-  };
-
-  const targetActivities = targetProgram
-    ? scope.activities.filter((a) => a.programId === targetProgram.id)
-    : [];
-
-  const totalEnrolled = scope.cohorts.reduce(
-    (sum, c) => sum + c.participantIds.length,
-    0
+  const targetActivities = React.useMemo(
+    () =>
+      targetProgram
+        ? scope.activities.filter((a) => a.programId === targetProgram.id)
+        : scope.activities,
+    [targetProgram, scope.activities]
   );
-  const totalCapacity = scope.cohorts.reduce((sum, c) => sum + c.capacity, 0);
-  const openOppsCount = scope.opportunities.filter(
-    (o) => o.status === "open"
-  ).length;
-  const activeActivitiesCount = scope.activities.filter(
-    (a) => a.status === "active"
-  ).length;
 
   return (
     <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Assigned Programs">
-        {isLoading && scope.programs.length === 0 ? (
-          <ProgramsSkeleton />
+      <DashboardShell role="coordinator" pageTitle="Courses">
+        {isLoading && !summaryStats ? (
+          <CoursesSkeleton />
         ) : (
           <div className="space-y-6">
             {error && (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]"
+                className="flex items-center gap-2 rounded-[10px] border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 text-sm font-semibold text-[#B91C1C]"
               >
-                <span className="inline-flex items-center gap-2 font-semibold">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  {error}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void syncWorkspace({ forceFresh: true })}
-                >
-                  Retry
-                </Button>
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{error}</span>
               </div>
             )}
 
-            {/* Live Status & Controls Bar */}
+            {/* Top Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-[#64748B]">
-                Live courses, activities, and cohorts from Neon PostgreSQL.
-              </p>
+              <div>
+                <h2 className="font-serif text-xl font-bold text-[#14265B]">
+                  {primaryProgram?.name ?? "Course Management"}
+                </h2>
+                <p className="text-xs text-[#64748B]">
+                  Create courses, organize chapters &amp; video lessons, and
+                  publish directly to the E-Learning portal.
+                </p>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
+                {primaryProgram && (
+                  <>
+                    <SecondaryButton
+                      type="button"
+                      size="sm"
+                      onClick={() => openCohortModal(primaryProgram)}
+                      disabled={scope.activities.length === 0}
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>New Cohort</span>
+                    </SecondaryButton>
+                    <PrimaryButton
+                      type="button"
+                      size="sm"
+                      onClick={() => openCreateCourse(primaryProgram)}
+                      disabled={scope.activities.length === 0}
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Create New Course</span>
+                    </PrimaryButton>
+                  </>
+                )}
               </div>
             </div>
 
-            {/* Real Counting-Number KPI Strip */}
+            {/* 8 Counting-Number KPI Cards */}
             <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-              <Card className="border-t-4 border-t-[#EF863E]">
-                <CardContent className="p-4 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Courses &amp; Opportunities
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-[#14265B]">
-                      {scope.opportunities.length}
-                    </p>
-                    <p className="text-xs text-[#64748B]">{openOppsCount} open now</p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
-                    <Briefcase className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
-
               <Card className="border-t-4 border-t-[#14265B]">
-                <CardContent className="p-4 flex items-center justify-between gap-3">
+                <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Program Activities
+                      Total Courses
                     </p>
-                    <p className="mt-1 text-2xl font-bold text-[#14265B]">
-                      {scope.activities.length}
-                    </p>
-                    <p className="text-xs text-[#64748B]">
-                      {activeActivitiesCount} active
+                    <p className="mt-1 font-serif text-2xl font-bold text-[#14265B]">
+                      {summaryStats?.totalCourses ?? 0}
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
-                    <Layers className="h-5 w-5" />
+                    <BookOpen className="h-5 w-5" />
                   </span>
                 </CardContent>
               </Card>
 
               <Card className="border-t-4 border-t-[#047857]">
-                <CardContent className="p-4 flex items-center justify-between gap-3">
+                <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Cohorts &amp; Seats
+                      Published Courses
                     </p>
-                    <p className="mt-1 text-2xl font-bold text-[#047857]">
-                      {scope.cohorts.length}
-                    </p>
-                    <p className="text-xs text-[#64748B]">
-                      {totalEnrolled} / {totalCapacity} enrolled
+                    <p className="mt-1 font-serif text-2xl font-bold text-[#047857]">
+                      {summaryStats?.publishedCourses ?? 0}
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
-                    <Users className="h-5 w-5" />
+                    <CheckCircle2 className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card className="border-t-4 border-t-[#EF863E]">
+                <CardContent className="p-4 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Draft Courses
+                    </p>
+                    <p className="mt-1 font-serif text-2xl font-bold text-[#C26227]">
+                      {summaryStats?.draftCourses ?? 0}
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
+                    <FileEdit className="h-5 w-5" />
                   </span>
                 </CardContent>
               </Card>
 
               <Card className="border-t-4 border-t-[#2563EB]">
-                <CardContent className="p-4 flex items-center justify-between gap-3">
+                <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Applications
+                      Under Review
                     </p>
-                    <p className="mt-1 text-2xl font-bold text-[#1D4ED8]">
-                      {scope.applications.length}
+                    <p className="mt-1 font-serif text-2xl font-bold text-[#1D4ED8]">
+                      {summaryStats?.underReviewCourses ?? 0}
                     </p>
-                    <p className="text-xs text-[#64748B]">Program intake total</p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EFF6FF] text-[#1D4ED8]">
-                    <FileCheck className="h-5 w-5" />
+                    <Clock className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Archived / Unpub
+                    </p>
+                    <p className="mt-1 font-serif text-2xl font-bold text-[#64748B]">
+                      {summaryStats?.archivedCourses ?? 0}
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#F1F5F9] text-[#64748B]">
+                    <Archive className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Enrolled Learners
+                    </p>
+                    <p className="mt-1 font-serif text-2xl font-bold text-[#14265B]">
+                      {summaryStats?.totalEnrolledLearners ?? 0}
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
+                    <GraduationCap className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Avg Completion
+                    </p>
+                    <p className="mt-1 font-serif text-2xl font-bold text-[#047857]">
+                      {summaryStats?.averageCompletionPercent ?? 0}%
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
+                    <TrendingUp className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Total Assessments
+                    </p>
+                    <p className="mt-1 font-serif text-2xl font-bold text-[#C26227]">
+                      {summaryStats?.totalAssessments ?? 0}
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
+                    <ClipboardList className="h-5 w-5" />
                   </span>
                 </CardContent>
               </Card>
             </div>
 
-            {scope.programs.length === 0 ? (
-              <EmptyState
-                title="No assigned programs"
-                description="Programs assigned to your coordinator profile will appear here."
-              />
+            {/* Course Filter & Search Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-white p-3.5">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: "all", label: "All Courses" },
+                    { key: "published", label: "Published" },
+                    { key: "draft", label: "Drafts" },
+                    { key: "under_review", label: "Under Review" },
+                    { key: "archived", label: "Archived" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setStatusTab(t.key)}
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-xs font-bold transition-colors cursor-pointer",
+                      statusTab === t.key
+                        ? "border-[#14265B] bg-[#14265B] text-white"
+                        : "border-[#E5E7EB] bg-white text-[#1E293B] hover:bg-[#F5F6FA]"
+                    )}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search courses..."
+                  className="pl-9"
+                />
+              </div>
+            </div>
+
+            {/* Courses Grid */}
+            {filteredCourses.length === 0 ? (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+                  <BookOpen className="mb-2 h-8 w-8 text-[#94A3B8]" />
+                  <h3 className="font-serif text-lg font-bold text-[#14265B]">
+                    No courses in this view
+                  </h3>
+                  <p className="mt-1 text-sm text-[#64748B]">
+                    Click Create New Course to build your first course with
+                    chapters and video lessons.
+                  </p>
+                  {primaryProgram && (
+                    <div className="mt-4">
+                      <PrimaryButton
+                        size="sm"
+                        onClick={() => openCreateCourse(primaryProgram)}
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Create New Course</span>
+                      </PrimaryButton>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
             ) : (
-              <div className="space-y-8">
-                {scope.programs.map((program) => {
-                  const progActs = scope.activities.filter(
-                    (a) => a.programId === program.id
+              <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {filteredCourses.map((course) => {
+                  const meta = course.courseMeta ?? {};
+                  const levelLabel = String(meta.level ?? "beginner");
+                  const estHours = Number(meta.estimatedHours ?? 0);
+                  const matchedCohort = scope.cohorts.find(
+                    (c) => c.activityId === course.activityId
                   );
-                  const progCohorts = scope.cohorts.filter((c) =>
-                    progActs.some((a) => a.id === c.activityId)
-                  );
-                  const progOpps = scope.opportunities.filter(
-                    (o) => o.programId === program.id
-                  );
+                  const lessonCount = matchedCohort
+                    ? courseLessons.filter((l) => l.cohortId === matchedCohort.id)
+                        .length
+                    : 0;
+                  const isBusy = updatingId === course.id;
 
                   return (
                     <Card
-                      key={program.id}
-                      className="border-t-4 border-t-[#EF863E]"
+                      key={course.id}
+                      className="flex flex-col overflow-hidden border-[#E5E7EB]"
                     >
-                      <CardHeader>
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <CardTitle className="text-2xl">
-                              {program.name}
-                            </CardTitle>
-                            <StatusBadge status={program.status} />
+                      <CoverFlyerBanner
+                        src={course.coverImage || DEFAULT_COVER_FLYER}
+                        alt={course.title}
+                        size="card"
+                        className="h-40 rounded-none"
+                      />
+                      <CardContent className="flex flex-1 flex-col justify-between gap-3 pt-4">
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant="orange">{course.category}</Badge>
+                              <Badge variant="outline" className="capitalize">
+                                {levelLabel}
+                              </Badge>
+                            </div>
+                            <StatusBadge status={course.publishStatus} />
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
+
+                          <h3 className="font-serif text-base font-bold text-[#14265B]">
+                            {course.title}
+                          </h3>
+                          {course.subtitle && (
+                            <p className="text-xs font-semibold text-[#C26227]">
+                              {course.subtitle}
+                            </p>
+                          )}
+                          <p className="line-clamp-2 text-xs text-[#64748B]">
+                            {course.summary}
+                          </p>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-[#475569]">
+                            <span className="inline-flex items-center gap-1">
+                              <Users className="h-3.5 w-3.5 text-[#14265B]" />
+                              {course.enrolledLearners} enrolled
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <PlayCircle className="h-3.5 w-3.5 text-[#EF863E]" />
+                              {lessonCount} lessons
+                            </span>
+                            {estHours > 0 && (
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3.5 w-3.5 text-[#14265B]" />
+                                {estHours}h
+                              </span>
+                            )}
+                            <span>{course.averageCompletionPercent}% avg</span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] pt-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <SecondaryButton
+                              type="button"
                               size="sm"
-                              onClick={() => openCohortModal(program)}
-                              disabled={progActs.length === 0}
-                              className="gap-1.5"
+                              onClick={() => openEditCourse(course)}
+                              className="h-7 px-2.5 text-[11px]"
                             >
-                              <Plus className="h-4 w-4" />
-                              <span>New Cohort</span>
+                              <Edit3 className="h-3 w-3" />
+                              <span>Edit</span>
                             </SecondaryButton>
-                            <PrimaryButton
+                            <SecondaryButton
+                              type="button"
                               size="sm"
-                              onClick={() => openPostCourseModal(program)}
-                              disabled={progActs.length === 0}
-                              className="gap-1.5"
+                              onClick={() => setPreviewCourseId(course.id)}
+                              className="h-7 px-2.5 text-[11px]"
                             >
-                              <Plus className="h-4 w-4" />
-                              <span>Post Course / Opportunity</span>
-                            </PrimaryButton>
-                          </div>
-                        </div>
-                        <p className="text-sm text-[#64748B]">
-                          {program.mission}
-                        </p>
-                      </CardHeader>
-
-                      <CardContent className="space-y-6">
-                        {/* Posted Courses & Opportunities */}
-                        <div className="space-y-2">
-                          <h3 className="text-xs font-bold tracking-wider text-[#14265B] uppercase">
-                            Posted Courses &amp; Opportunities ({progOpps.length})
-                          </h3>
-                          {progOpps.length === 0 ? (
-                            <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-4 text-xs text-[#64748B]">
-                              No courses posted yet. Click{" "}
-                              <strong>Post Course / Opportunity</strong> to
-                              publish one under <strong>{program.name}</strong>.
-                            </div>
-                          ) : (
-                            <div className="grid gap-3 md:grid-cols-2">
-                              {progOpps.map((opp) => {
-                                const appCount = scope.applications.filter(
-                                  (a) => a.opportunityId === opp.id
-                                ).length;
-                                return (
-                                  <div
-                                    key={opp.id}
-                                    className="rounded-[10px] border border-[#E5E7EB] bg-white p-4 space-y-2 text-xs"
-                                  >
-                                    <div className="flex items-start justify-between gap-2">
-                                      <span className="font-serif text-sm font-bold text-[#14265B]">
-                                        {opp.title}
-                                      </span>
-                                      <StatusBadge status={opp.status} />
-                                    </div>
-                                    <p className="text-[#64748B] line-clamp-2">
-                                      {opp.summary}
-                                    </p>
-                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[#475569]">
-                                      <div className="flex flex-wrap items-center gap-3">
-                                        <span className="inline-flex items-center gap-1">
-                                          <Briefcase className="h-3.5 w-3.5 text-[#EF863E]" />
-                                          {opp.category}
-                                        </span>
-                                        <span className="inline-flex items-center gap-1">
-                                          <FileCheck className="h-3.5 w-3.5 text-[#14265B]" />
-                                          {appCount} applications
-                                        </span>
-                                        {opp.deadline && (
-                                          <span className="inline-flex items-center gap-1">
-                                            <Calendar className="h-3.5 w-3.5 text-[#EF863E]" />
-                                            Due {formatDate(opp.deadline)}
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={updatingId === opp.id}
-                                        onClick={() =>
-                                          void handleToggleOpportunityStatus(
-                                            opp.id,
-                                            opp.status
-                                          )
-                                        }
-                                        className="h-7 text-[11px]"
-                                      >
-                                        {opp.status === "open"
-                                          ? "Close Intake"
-                                          : "Reopen Intake"}
-                                      </Button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Program Activities */}
-                        <div className="space-y-2">
-                          <h3 className="text-xs font-bold tracking-wider text-[#14265B] uppercase">
-                            Program Activities ({progActs.length})
-                          </h3>
-                          <div className="grid gap-3 md:grid-cols-2">
-                            {progActs.map((act) => (
-                              <div
-                                key={act.id}
-                                className="flex flex-col justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-[#F5F6FA] p-3.5 text-sm"
+                              <Eye className="h-3 w-3" />
+                              <span>Preview</span>
+                            </SecondaryButton>
+                            {matchedCohort && (
+                              <SecondaryButton
+                                type="button"
+                                size="sm"
+                                onClick={() =>
+                                  openChaptersManager({
+                                    id: matchedCohort.id,
+                                    name: matchedCohort.name,
+                                  })
+                                }
+                                className="h-7 px-2.5 text-[11px]"
                               >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div>
-                                    <p className="font-bold text-[#14265B] flex items-center gap-1.5">
-                                      <BookOpen className="h-3.5 w-3.5 text-[#EF863E]" />
-                                      <span>{act.name}</span>
-                                    </p>
-                                    <p className="mt-1 text-xs text-[#64748B]">
-                                      {act.description}
-                                    </p>
-                                  </div>
-                                  <StatusBadge
-                                    status={
-                                      act.status === "planned"
-                                        ? "planned"
-                                        : act.status
-                                    }
-                                  />
-                                </div>
-                                <div className="flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2">
-                                  <span className="text-[11px] text-[#64748B]">
-                                    {act.plannedYear
-                                      ? `Planned: ${act.plannedYear}`
-                                      : "Live program track"}
-                                  </span>
-                                  <Select
-                                    disabled={updatingId === act.id}
-                                    value={act.status}
-                                    onValueChange={(val) =>
-                                      void handleChangeActivityStatus(
-                                        act.id,
-                                        val as "active" | "planned" | "completed"
-                                      )
-                                    }
-                                  >
-                                    <SelectTrigger className="h-7 w-[122px] bg-white text-[11px]">
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="active">Active</SelectItem>
-                                      <SelectItem value="planned">Planned</SelectItem>
-                                      <SelectItem value="completed">Completed</SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
+                                <Video className="h-3 w-3" />
+                                <span>Chapters</span>
+                              </SecondaryButton>
+                            )}
                           </div>
-                        </div>
 
-                        {/* Cohorts */}
-                        <div className="space-y-2">
-                          <h3 className="text-xs font-bold tracking-wider text-[#14265B] uppercase">
-                            Cohorts &amp; Key Dates ({progCohorts.length})
-                          </h3>
-                          {progCohorts.length === 0 ? (
-                            <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-4 text-xs text-[#64748B]">
-                              No cohorts created yet. Click{" "}
-                              <strong>New Cohort</strong> to schedule one.
-                            </div>
-                          ) : (
-                            <div className="grid gap-3 md:grid-cols-2">
-                              {progCohorts.map((c) => {
-                                const pct = Math.min(
-                                  100,
-                                  Math.round(
-                                    (c.participantIds.length /
-                                      Math.max(1, c.capacity)) *
-                                      100
-                                  )
-                                );
-                                return (
-                                  <div
-                                    key={c.id}
-                                    className="rounded-[10px] border border-[#E5E7EB] bg-white p-4 space-y-2 text-xs"
-                                  >
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="font-serif text-sm font-bold text-[#14265B]">
-                                        {c.name}
-                                      </span>
-                                      <StatusBadge status={c.status} />
-                                    </div>
-                                    <p className="flex items-center gap-1.5 text-[#64748B]">
-                                      <Calendar className="h-3.5 w-3.5 text-[#EF863E]" />
-                                      {formatDate(c.startDate)} –{" "}
-                                      {formatDate(c.endDate)}
-                                    </p>
-                                    <p className="flex items-center gap-1.5 text-[#64748B]">
-                                      <MapPin className="h-3.5 w-3.5 text-[#EF863E]" />
-                                      {c.location}
-                                    </p>
-                                    <div className="space-y-1">
-                                      <p className="flex items-center justify-between text-[#475569]">
-                                        <span className="inline-flex items-center gap-1.5">
-                                          <Users className="h-3.5 w-3.5 text-[#EF863E]" />
-                                          {c.participantIds.length} / {c.capacity}{" "}
-                                          enrolled ({pct}%)
-                                        </span>
-                                        <span>{c.mentorIds.length} mentors</span>
-                                      </p>
-                                      <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
-                                        <div
-                                          className="h-full rounded-full bg-[#EF863E]"
-                                          style={{ width: `${pct}%` }}
-                                        />
-                                      </div>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap gap-2">
-                          <SecondaryButton size="sm" asChild>
-                            <Link href={`${portalBase}/applications`}>
-                              Applications
-                            </Link>
-                          </SecondaryButton>
-                          <SecondaryButton size="sm" asChild>
-                            <Link href={`${portalBase}/participants`}>
-                              Participants
-                            </Link>
-                          </SecondaryButton>
-                          <SecondaryButton size="sm" asChild>
-                            <Link href={`${portalBase}/reports`}>
-                              Program Reports
-                            </Link>
-                          </SecondaryButton>
-                          <SecondaryButton size="sm" asChild>
-                            <Link
-                              href={
-                                program.slug === "girls-initiative"
-                                  ? "/programs/girls-initiative"
-                                  : "/programs/leadership-academy"
+                          {course.publishStatus === "published" ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleQuickPublishStatus(
+                                  course,
+                                  "unpublished"
+                                )
                               }
-                              className="inline-flex items-center gap-1.5"
+                              className="h-7 px-2.5 text-[11px]"
                             >
-                              <span>View Public Program Page</span>
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </Link>
-                          </SecondaryButton>
+                              Unpublish
+                            </Button>
+                          ) : (
+                            <PrimaryButton
+                              type="button"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleQuickPublishStatus(
+                                  course,
+                                  "published"
+                                )
+                              }
+                              className="h-7 px-2.5 text-[11px]"
+                            >
+                              Publish
+                            </PrimaryButton>
+                          )}
                         </div>
                       </CardContent>
                     </Card>
@@ -792,179 +756,122 @@ export default function CoordinatorProgramsPage() {
                 })}
               </div>
             )}
+
+            {/* Cohorts & Curriculum Management Section */}
+            <Card className="border-t-4 border-t-[#14265B]">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-lg text-[#14265B]">
+                    Active Cohorts &amp; Course Chapters ({scope.cohorts.length})
+                  </CardTitle>
+                  <p className="text-xs text-[#64748B]">
+                    Open any cohort to add unlimited chapters, video lessons,
+                    PDFs, and slides.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <SecondaryButton size="sm" asChild>
+                    <Link href={`${portalBase}/applications`}>Applications</Link>
+                  </SecondaryButton>
+                  <SecondaryButton size="sm" asChild>
+                    <Link href={`${portalBase}/participants`}>Participants</Link>
+                  </SecondaryButton>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {scope.cohorts.length === 0 ? (
+                  <p className="rounded-[8px] border border-dashed border-[#CBD5E1] py-8 text-center text-xs text-[#64748B]">
+                    No cohorts yet. Click New Cohort to create one.
+                  </p>
+                ) : (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {scope.cohorts.map((c) => {
+                      const pct = Math.min(
+                        100,
+                        Math.round(
+                          (c.participantIds.length / Math.max(1, c.capacity)) *
+                            100
+                        )
+                      );
+                      const lessonsCount = courseLessons.filter(
+                        (l) => l.cohortId === c.id
+                      ).length;
+                      return (
+                        <div
+                          key={c.id}
+                          className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 space-y-2.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-serif text-sm font-bold text-[#14265B]">
+                              {c.name}
+                            </span>
+                            <StatusBadge status={c.status} />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#64748B]">
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="h-3.5 w-3.5 text-[#EF863E]" />
+                              {formatDate(c.startDate)} – {formatDate(c.endDate)}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5 text-[#EF863E]" />
+                              {c.location}
+                            </span>
+                          </div>
+                          <div className="space-y-1">
+                            <p className="flex items-center justify-between text-[#475569]">
+                              <span>
+                                {c.participantIds.length} / {c.capacity} enrolled
+                                ({pct}%)
+                              </span>
+                              <span>{c.mentorIds.length} mentors</span>
+                            </p>
+                            <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#EF863E]"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2.5">
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#14265B]">
+                              <PlayCircle className="h-3.5 w-3.5 text-[#EF863E]" />
+                              {lessonsCount} chapter lessons
+                            </span>
+                            <PrimaryButton
+                              type="button"
+                              size="sm"
+                              onClick={() =>
+                                openChaptersManager({ id: c.id, name: c.name })
+                              }
+                              className="h-7 px-2.5 text-[11px]"
+                            >
+                              <Video className="h-3.5 w-3.5" />
+                              <span>Manage Chapters &amp; Videos</span>
+                            </PrimaryButton>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Phase 11: Course-Level Analytics & Reporting */}
+            <CourseAnalyticsPanel />
           </div>
         )}
 
-        {/* Post Course / Opportunity Modal */}
-        <Dialog open={courseModalOpen} onOpenChange={setCourseModalOpen}>
-          <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="text-[#14265B]">
-                Post Course / Opportunity
-              </DialogTitle>
-              <DialogDescription>
-                Publishes directly to Neon PostgreSQL under{" "}
-                <strong>{targetProgram?.name}</strong> and appears on its public
-                program page and Opportunities feed.
-              </DialogDescription>
-            </DialogHeader>
-
-            <form onSubmit={handlePostCourse} className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="opp-act" label="Program Activity" required>
-                  <Select value={activityId} onValueChange={setActivityId}>
-                    <SelectTrigger id="opp-act">
-                      <SelectValue placeholder="Select activity" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {targetActivities.map((a) => (
-                        <SelectItem key={a.id} value={a.id}>
-                          {a.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
-
-                <FormField id="opp-cat" label="Category" required>
-                  <Input
-                    id="opp-cat"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    required
-                  />
-                </FormField>
-              </div>
-
-              <FormField
-                id="opp-title"
-                label="Course / Opportunity Title"
-                required
-              >
-                <Input
-                  id="opp-title"
-                  placeholder="e.g. Executive Leadership & Public Speaking Cohort"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  required
-                />
-              </FormField>
-
-              <FormField id="opp-summary" label="Short Summary" required>
-                <Input
-                  id="opp-summary"
-                  placeholder="One-sentence summary shown on cards"
-                  value={summary}
-                  onChange={(e) => setSummary(e.target.value)}
-                  required
-                />
-              </FormField>
-
-              <FormField id="opp-desc" label="Full Description" required>
-                <Textarea
-                  id="opp-desc"
-                  rows={3}
-                  placeholder="Describe curriculum, schedule, and expected outcomes..."
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  required
-                />
-              </FormField>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="opp-loc" label="Location" required>
-                  <Input
-                    id="opp-loc"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    required
-                  />
-                </FormField>
-
-                <FormField id="opp-mode" label="Delivery Mode">
-                  <Select
-                    value={mode}
-                    onValueChange={(v) =>
-                      setMode(v as "in_person" | "online" | "hybrid")
-                    }
-                  >
-                    <SelectTrigger id="opp-mode">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="in_person">In-Person</SelectItem>
-                      <SelectItem value="online">Online</SelectItem>
-                      <SelectItem value="hybrid">Hybrid</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FormField>
-
-                <FormField id="opp-status" label="Status">
-                  <Select
-                    value={status}
-                    onValueChange={(v) =>
-                      setStatus(v as "open" | "coming_soon" | "draft")
-                    }
-                  >
-                    <SelectTrigger id="opp-status">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="open">Open</SelectItem>
-                      <SelectItem value="coming_soon">Coming Soon</SelectItem>
-                      <SelectItem value="draft">Draft</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FormField>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="opp-deadline" label="Deadline" required>
-                  <Input
-                    id="opp-deadline"
-                    type="date"
-                    value={deadline}
-                    onChange={(e) => setDeadline(e.target.value)}
-                    required
-                  />
-                </FormField>
-                <FormField id="opp-min" label="Min Age">
-                  <Input
-                    id="opp-min"
-                    type="number"
-                    min={15}
-                    max={35}
-                    value={ageMin}
-                    onChange={(e) => setAgeMin(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="opp-max" label="Max Age">
-                  <Input
-                    id="opp-max"
-                    type="number"
-                    min={15}
-                    max={35}
-                    value={ageMax}
-                    onChange={(e) => setAgeMax(e.target.value)}
-                  />
-                </FormField>
-              </div>
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setCourseModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <PrimaryButton type="submit" loading={savingCourse}>
-                  Publish Course
-                </PrimaryButton>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        {/* Comprehensive Create / Edit Course Modal */}
+        <CourseEditorModal
+          open={courseModalOpen}
+          onOpenChange={setCourseModalOpen}
+          program={targetProgram}
+          activities={targetActivities}
+          cohorts={scope.cohorts}
+          editingCourse={editingCourse}
+          onSaved={() => syncAll(true)}
+        />
 
         {/* Create Cohort Modal */}
         <Dialog open={cohortModalOpen} onOpenChange={setCohortModalOpen}>
@@ -996,17 +903,15 @@ export default function CoordinatorProgramsPage() {
                   </SelectContent>
                 </Select>
               </FormField>
-
               <FormField id="coh-name" label="Cohort Name" required>
                 <Input
                   id="coh-name"
-                  placeholder="e.g. Leadership Cohort 2026B"
+                  placeholder="e.g. Tech Sisters Web Dev Cohort 2026"
                   value={cohortName}
                   onChange={(e) => setCohortName(e.target.value)}
                   required
                 />
               </FormField>
-
               <div className="grid grid-cols-2 gap-3">
                 <FormField id="coh-start" label="Start Date" required>
                   <Input
@@ -1027,7 +932,6 @@ export default function CoordinatorProgramsPage() {
                   />
                 </FormField>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <FormField id="coh-loc" label="Location" required>
                   <Input
@@ -1049,7 +953,6 @@ export default function CoordinatorProgramsPage() {
                   />
                 </FormField>
               </div>
-
               <DialogFooter>
                 <Button
                   type="button"
@@ -1065,6 +968,23 @@ export default function CoordinatorProgramsPage() {
             </form>
           </DialogContent>
         </Dialog>
+
+        {/* Phase 2-6: Interactive Curriculum Builder Modal */}
+        <ChapterBuilderModal
+          open={Boolean(chaptersCohort)}
+          onOpenChange={(open) => !open && setChaptersCohort(null)}
+          cohort={chaptersCohort}
+          onChanged={() => syncAll(true)}
+        />
+
+        {/* Phase 7: Course Structure Preview & Publishing Workflow Modal */}
+        <CourseStructurePreviewModal
+          open={Boolean(previewCourseId)}
+          onOpenChange={(open) => !open && setPreviewCourseId(null)}
+          courseId={previewCourseId}
+          onOpenCurriculum={(cohort) => openChaptersManager(cohort)}
+          onStatusChanged={() => syncAll(true)}
+        />
       </DashboardShell>
     </DashboardRouteGuard>
   );

@@ -101,11 +101,55 @@ export const createOpportunityBodySchema = z
       .enum(["draft", "open", "closing_soon", "closed", "coming_soon"])
       .default("draft"),
     coverMediaId: uuidSchema.optional(),
+    coverImageUrl: z.string().trim().max(3_000_000).optional(),
+    subtitle: z.string().trim().max(300).optional(),
+    level: z.enum(["beginner", "intermediate", "advanced"]).default("beginner"),
+    language: z.string().trim().max(60).default("English"),
+    durationLabel: z.string().trim().max(120).optional(),
+    estimatedHours: z.number().int().min(0).max(2000).default(0),
+    instructorName: z.string().trim().max(200).optional(),
+    tags: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+    learningObjectives: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
+    skills: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+    prerequisites: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
+    targetAudience: z.string().trim().max(500).optional(),
+    isFree: z.boolean().default(true),
+    priceAmount: z.number().min(0).max(10000000).default(0),
+    maxLearners: z.number().int().min(1).max(10000).nullable().optional(),
+    endDate: z.string().datetime().nullable().optional(),
+    accessDurationDays: z.number().int().min(1).max(3650).nullable().optional(),
+    certificateEnabled: z.boolean().default(true),
+    allowDownloads: z.boolean().default(true),
+    allowQuizRetakes: z.boolean().default(true),
+    publishStatus: z
+      .enum(["draft", "under_review", "published", "unpublished", "archived"])
+      .optional(),
+    completionRules: z
+      .object({
+        requireAllLessons: z.boolean().default(true),
+        requireQuizzes: z.boolean().default(true),
+        requireAssignments: z.boolean().default(true),
+        minOverallScore: z.number().int().min(0).max(100).default(70),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
 export const updateOpportunityBodySchema = createOpportunityBodySchema
   .partial()
+  .strict();
+
+export const updateCoursePublishStatusBodySchema = z
+  .object({
+    publishStatus: z.enum([
+      "draft",
+      "under_review",
+      "published",
+      "unpublished",
+      "archived",
+    ]),
+  })
   .strict();
 
 export const createEvaluationBodySchema = z

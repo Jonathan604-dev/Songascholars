@@ -62,9 +62,17 @@ export interface StudentEnrolledCourse {
   programName: string;
   programShortName: string;
   programSlug: string;
+  coverImage?: string | null;
   mentors: { id: string; name: string; email: string; phone: string }[];
+  totalChapters?: number;
   totalLessons: number;
   completedLessons: number;
+  nextLessonId?: string | null;
+  nextLessonTitle?: string | null;
+  completedMinutes?: number;
+  totalMinutes?: number;
+  certificateId?: string | null;
+  certificateStatus?: string | null;
 }
 
 export interface StudentApplicationItem {
@@ -101,9 +109,33 @@ export interface StudentSessionItem {
   rescheduleReason: string | null;
 }
 
+export interface StudentChapterItem {
+  id: string;
+  cohortId: string;
+  title: string;
+  description: string;
+  coverImageUrl: string | null;
+  learningObjectives: string[];
+  chapterOrder: number;
+}
+
+export interface StudentLessonResource {
+  id: string;
+  lessonId: string;
+  documentId: string | null;
+  fileName: string;
+  description: string;
+  fileType: string;
+  sizeBytes: number;
+  url: string | null;
+  allowDownload: boolean;
+  createdAt: string;
+}
+
 export interface StudentMaterialItem {
   id: string;
   cohortId: string;
+  chapterId?: string | null;
   title: string;
   type: string;
   category: string;
@@ -111,8 +143,18 @@ export interface StudentMaterialItem {
   moduleName: string;
   lessonOrder: number;
   description: string;
+  contentMarkdown?: string;
+  videoThumbnailUrl?: string | null;
+  videoTranscript?: string;
+  videoCaptionsUrl?: string | null;
+  practicalInstructions?: string;
+  learningObjectives?: string[];
+  isLocked?: boolean;
   durationMinutes: number | null;
   completed: boolean;
+  bookmarked?: boolean;
+  personalNote?: string;
+  resources?: StudentLessonResource[];
   addedAt: string;
 }
 
@@ -224,6 +266,7 @@ export interface StudentWorkspaceData {
   enrolledCourses: StudentEnrolledCourse[];
   applications: StudentApplicationItem[];
   sessions: StudentSessionItem[];
+  chapters?: StudentChapterItem[];
   materials: StudentMaterialItem[];
   assignments: StudentAssignmentItem[];
   quizzes: StudentQuizItem[];

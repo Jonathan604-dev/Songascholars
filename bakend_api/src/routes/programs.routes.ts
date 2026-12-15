@@ -6,8 +6,11 @@ import {
   createEvaluationController,
   createOpportunityController,
   createProgramController,
+  getCoordinatorCourseAnalyticsController,
+  getCoordinatorCoursesSummaryController,
   getCoordinatorOverviewController,
   getCoordinatorWorkspaceController,
+  getCourseStructurePreviewController,
   getProgramReportsController,
   listCohortsController,
   listCoordinatorMentorsController,
@@ -17,6 +20,7 @@ import {
   toggleCohortMentorAssignmentController,
   updateActivityStatusController,
   updateCoordinatorEnrollmentController,
+  updateCoursePublishStatusController,
   updateOpportunityController,
   updateProgramController,
 } from "../controllers/programs.controller.js";
@@ -32,6 +36,7 @@ import {
   createProgramBodySchema,
   toggleCohortMentorBodySchema,
   updateActivityStatusBodySchema,
+  updateCoursePublishStatusBodySchema,
   updateEnrollmentBodySchema,
   updateOpportunityBodySchema,
   updateProgramBodySchema,
@@ -50,6 +55,31 @@ programsRoutes.get(
   "/coordinator/workspace",
   authorize("programs", "view"),
   getCoordinatorWorkspaceController
+);
+programsRoutes.get(
+  "/coordinator/courses/summary",
+  authorize("programs", "view"),
+  getCoordinatorCoursesSummaryController
+);
+programsRoutes.get(
+  "/coordinator/courses/analytics",
+  authorize("programs", "view"),
+  getCoordinatorCourseAnalyticsController
+);
+programsRoutes.get(
+  "/courses/:id/structure",
+  authorize("programs", "view"),
+  validateRequest({ params: uuidParamSchema }),
+  getCourseStructurePreviewController
+);
+programsRoutes.patch(
+  "/courses/:id/publish-status",
+  authorize("opportunities", "edit"),
+  validateRequest({
+    params: uuidParamSchema,
+    body: updateCoursePublishStatusBodySchema,
+  }),
+  updateCoursePublishStatusController
 );
 programsRoutes.get(
   "/coordinator/mentors",

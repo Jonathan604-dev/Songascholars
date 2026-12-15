@@ -89,9 +89,11 @@ export async function presignUpload(
       );
     }
 
-    if (input.sizeBytes > UPLOAD_LIMITS.maxImageBytes) {
+    const isVideo = mime.startsWith("video/");
+    const maxBytes = isVideo ? UPLOAD_LIMITS.maxVideoBytes : UPLOAD_LIMITS.maxImageBytes;
+    if (input.sizeBytes > maxBytes) {
       throw new ValidationError(
-        `Public media images must be at most ${Math.round(UPLOAD_LIMITS.maxImageBytes / (1024 * 1024))} MB`
+        `${isVideo ? "Course videos" : "Public media assets"} must be at most ${Math.round(maxBytes / (1024 * 1024))} MB`
       );
     }
 

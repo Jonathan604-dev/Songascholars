@@ -17,6 +17,7 @@ import {
   registerEventController,
   submitContactController,
   subscribeNewsletterController,
+  verifyCertificateController,
 } from "../controllers/public.controller.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import { slugParamSchema } from "../validators/common.validator.js";
@@ -77,6 +78,7 @@ publicRoutes.get(
 );
 publicRoutes.get("/shop/products", getShopProductsController);
 publicRoutes.get("/faq", getFaqController);
+publicRoutes.get("/certificates/verify/:code", verifyCertificateController);
 
 // Public WRITE endpoints (rate-limited in app.ts + Zod .strict() + Socket.IO invalidation)
 publicRoutes.post(

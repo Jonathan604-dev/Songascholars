@@ -8,8 +8,31 @@ export const S3_BUCKETS = {
 } as const;
 
 export const ALLOWED_UPLOAD_MIME_TYPES = {
-  public_media: ["image/jpeg", "image/png", "image/webp", "image/avif"] as const,
-  document: ["application/pdf", "image/jpeg", "image/png"] as const,
+  public_media: [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/avif",
+    "video/mp4",
+    "video/webm",
+    "video/ogg",
+    "text/vtt",
+  ] as const,
+  document: [
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/msword",
+    "application/vnd.ms-powerpoint",
+    "application/zip",
+    "application/x-zip-compressed",
+    "text/plain",
+    "text/csv",
+    "application/json",
+  ] as const,
 } as const;
 
 export const MIME_TO_EXTENSION: Record<string, string> = {
@@ -17,13 +40,27 @@ export const MIME_TO_EXTENSION: Record<string, string> = {
   "image/png": "png",
   "image/webp": "webp",
   "image/avif": "avif",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/ogg": "ogv",
+  "text/vtt": "vtt",
   "application/pdf": "pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+  "application/msword": "doc",
+  "application/vnd.ms-powerpoint": "ppt",
+  "application/zip": "zip",
+  "application/x-zip-compressed": "zip",
+  "text/plain": "txt",
+  "text/csv": "csv",
+  "application/json": "json",
 };
 
 export const UPLOAD_LIMITS = {
   maxImageBytes: 5 * 1024 * 1024, // 5 MB for public images
+  maxVideoBytes: 250 * 1024 * 1024, // 250 MB for course videos stored in Neon S3
   get maxDocumentBytes(): number {
-    const mb = Number(process.env.MAX_UPLOAD_SIZE_MB || 10);
+    const mb = Number(process.env.MAX_UPLOAD_SIZE_MB || 25);
     return mb * 1024 * 1024;
   },
   get presignedUploadTtlSeconds(): number {

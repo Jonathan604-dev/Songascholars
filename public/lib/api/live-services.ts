@@ -228,6 +228,11 @@ export const liveLearningApi = {
       method: "PATCH",
       entity: "learning",
     }),
+  createSupportTicket: (payload: { subject: string; message: string }) =>
+    apiFetch("/support/tickets", {
+      method: "POST",
+      body: payload,
+    }),
   listMyCohorts: (userId: string) =>
     apiFetch("/learning/cohorts/mine", { entity: "learning", userScope: userId }),
   listSessions: (userId: string, cohortId: string) =>
@@ -246,6 +251,52 @@ export const liveLearningApi = {
       method: "POST",
       entity: "learning",
       body: payload,
+    }),
+  toggleLessonBookmark: (lessonId: string) =>
+    apiFetch<{ lessonId: string; bookmarked: boolean }>(
+      `/learning/materials/${lessonId}/bookmark`,
+      {
+        method: "POST",
+        entity: "learning",
+      }
+    ),
+  saveLessonNote: (lessonId: string, content: string) =>
+    apiFetch<{ lessonId: string; content: string; updatedAt: string }>(
+      `/learning/materials/${lessonId}/note`,
+      {
+        method: "PUT",
+        entity: "learning",
+        body: { content },
+      }
+    ),
+  getDocumentDownloadUrl: (documentId: string) =>
+    apiFetch<{ downloadUrl: string; fileName: string }>(
+      `/media/documents/${documentId}/download-url`,
+      { skipCache: true }
+    ),
+  evaluateCourseCompletion: (cohortId: string) =>
+    apiFetch<{
+      cohortId: string;
+      eligible: boolean;
+      checks: Array<{ key: string; label: string; passed: boolean; detail: string }>;
+      certificate: { id: string; verificationCode: string; status: string } | null;
+    }>(`/learning/cohorts/${cohortId}/evaluate-completion`, {
+      method: "POST",
+      entity: "learning",
+    }),
+  verifyCertificate: (code: string) =>
+    apiFetch<{
+      valid: boolean;
+      verificationCode: string;
+      status?: string;
+      learnerName?: string;
+      courseTitle?: string;
+      programName?: string;
+      issuedAt?: string;
+      organization?: string;
+      message?: string;
+    }>(`/public/certificates/verify/${encodeURIComponent(code)}`, {
+      skipCache: true,
     }),
 };
 
@@ -279,6 +330,30 @@ export const liveCoordinatorApi = {
       userScope: userId,
       skipCache,
     }),
+  getCoursesSummary: <T = Record<string, unknown>>(
+    userId: string,
+    skipCache = false
+  ) =>
+    apiFetch<T>("/programs/coordinator/courses/summary", {
+      entity: "opportunities",
+      userScope: userId,
+      skipCache,
+    }),
+  getCourseAnalytics: <T = Record<string, unknown>>(params?: {
+    cohortId?: string;
+    from?: string;
+    to?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.cohortId) qs.set("cohortId", params.cohortId);
+    if (params?.from) qs.set("from", params.from);
+    if (params?.to) qs.set("to", params.to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<T>(`/programs/coordinator/courses/analytics${suffix}`, {
+      entity: "programs",
+      skipCache: true,
+    });
+  },
   getMentors: <T = Record<string, unknown>>(userId: string, skipCache = false) =>
     apiFetch<T>("/programs/coordinator/mentors", {
       entity: "learning",
@@ -397,6 +472,322 @@ export const liveCoordinatorApi = {
       method: "POST",
       entity: "learning",
       body: payload,
+    }),
+  listMaterials: <T = { items: Array<Record<string, unknown>> }>(
+    cohortId: string
+  ) =>
+    apiFetch<T>(`/learning/materials?cohortId=${encodeURIComponent(cohortId)}`, {
+      entity: "learning",
+      skipCache: true,
+    }),
+  createMaterial: (payload: {
+    cohortId: string;
+    chapterId?: string;
+    title: string;
+    type:
+      | "video"
+      | "text"
+      | "pdf"
+      | "slides"
+      | "practical"
+      | "link"
+      | "mixed"
+      | "document";
+    category?: string;
+    url?: string;
+    mediaId?: string;
+    moduleName?: string;
+    lessonOrder?: number;
+    description?: string;
+    contentMarkdown?: string;
+    videoThumbnailUrl?: string;
+    videoTranscript?: string;
+    videoCaptionsUrl?: string;
+    practicalInstructions?: string;
+    learningObjectives?: string[];
+    isLocked?: boolean;
+    durationMinutes?: number;
+  }) =>
+    apiFetch("/learning/materials", {
+      method: "POST",
+      entity: "learning",
+      body: payload,
+    }),
+  updateMaterial: (
+    materialId: string,
+    payload: {
+      chapterId?: string | null;
+      title?: string;
+      type?:
+        | "video"
+        | "text"
+        | "pdf"
+        | "slides"
+        | "practical"
+        | "link"
+        | "mixed"
+        | "document";
+      category?: string;
+      url?: string | null;
+      mediaId?: string | null;
+      moduleName?: string;
+      lessonOrder?: number;
+      description?: string | null;
+      contentMarkdown?: string | null;
+      videoThumbnailUrl?: string | null;
+      videoTranscript?: string | null;
+      videoCaptionsUrl?: string | null;
+      practicalInstructions?: string | null;
+      learningObjectives?: string[];
+      isLocked?: boolean;
+      durationMinutes?: number | null;
+    }
+  ) =>
+    apiFetch(`/learning/materials/${materialId}`, {
+      method: "PATCH",
+      entity: "learning",
+      body: payload,
+    }),
+  duplicateMaterial: (materialId: string) =>
+    apiFetch(`/learning/materials/${materialId}/duplicate`, {
+      method: "POST",
+      entity: "learning",
+    }),
+  reorderMaterials: (
+    cohortId: string,
+    orderedIds: string[],
+    chapterId?: string
+  ) =>
+    apiFetch("/learning/materials/reorder", {
+      method: "PATCH",
+      entity: "learning",
+      body: { cohortId, orderedIds, ...(chapterId ? { chapterId } : {}) },
+    }),
+  deleteMaterial: (materialId: string) =>
+    apiFetch(`/learning/materials/${materialId}`, {
+      method: "DELETE",
+      entity: "learning",
+    }),
+  presignMediaUpload: (payload: {
+    purpose: "public_media" | "document";
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    category: string;
+    alt?: string;
+  }) =>
+    apiFetch<{
+      recordId: string;
+      uploadUrl: string;
+      publicUrl?: string;
+      bucket: string;
+      s3Key: string;
+      expiresIn: number;
+    }>("/media/presign-upload", {
+      method: "POST",
+      body: payload,
+    }),
+  confirmMediaUpload: (payload: {
+    purpose: "public_media" | "document";
+    recordId: string;
+  }) =>
+    apiFetch<{ id: string; url?: string }>("/media/confirm-upload", {
+      method: "POST",
+      body: payload,
+    }),
+  getDocumentDownloadUrl: (documentId: string) =>
+    apiFetch<{ downloadUrl: string; fileName: string; expiresIn: number }>(
+      `/media/documents/${documentId}/download-url`,
+      { skipCache: true }
+    ),
+  listLessonResources: <T = { items: Array<Record<string, unknown>> }>(
+    lessonId: string
+  ) =>
+    apiFetch<T>(`/learning/lessons/${lessonId}/resources`, {
+      entity: "learning",
+      skipCache: true,
+    }),
+  createLessonResource: (
+    lessonId: string,
+    payload: {
+      fileName: string;
+      description?: string;
+      fileType: string;
+      sizeBytes?: number;
+      url?: string;
+      mediaId?: string;
+      documentId?: string;
+      allowDownload?: boolean;
+    }
+  ) =>
+    apiFetch(`/learning/lessons/${lessonId}/resources`, {
+      method: "POST",
+      entity: "learning",
+      body: payload,
+    }),
+  updateLessonResource: (
+    resourceId: string,
+    payload: {
+      fileName?: string;
+      description?: string | null;
+      allowDownload?: boolean;
+    }
+  ) =>
+    apiFetch(`/learning/resources/${resourceId}`, {
+      method: "PATCH",
+      entity: "learning",
+      body: payload,
+    }),
+  deleteLessonResource: (resourceId: string) =>
+    apiFetch(`/learning/resources/${resourceId}`, {
+      method: "DELETE",
+      entity: "learning",
+    }),
+  listQuizzes: <T = { items: Array<Record<string, unknown>> }>(
+    cohortId: string
+  ) =>
+    apiFetch<T>(`/learning/quizzes?cohortId=${encodeURIComponent(cohortId)}`, {
+      entity: "learning",
+      skipCache: true,
+    }),
+  createQuiz: (payload: Record<string, unknown>) =>
+    apiFetch("/learning/quizzes", {
+      method: "POST",
+      entity: "learning",
+      body: payload,
+    }),
+  updateQuiz: (quizId: string, payload: Record<string, unknown>) =>
+    apiFetch(`/learning/quizzes/${quizId}`, {
+      method: "PATCH",
+      entity: "learning",
+      body: payload,
+    }),
+  deleteQuiz: (quizId: string) =>
+    apiFetch(`/learning/quizzes/${quizId}`, {
+      method: "DELETE",
+      entity: "learning",
+    }),
+  listQuizResults: <T = { items: Array<Record<string, unknown>> }>(
+    quizId: string
+  ) =>
+    apiFetch<T>(`/learning/quizzes/${quizId}/results`, {
+      entity: "learning",
+      skipCache: true,
+    }),
+  gradeQuizAttempt: (
+    attemptId: string,
+    payload: { score: number; feedback?: string }
+  ) =>
+    apiFetch(`/learning/quiz-attempts/${attemptId}/grade`, {
+      method: "PATCH",
+      entity: "learning",
+      body: payload,
+    }),
+  listAssignments: <T = { items: Array<Record<string, unknown>> }>(
+    cohortId: string
+  ) =>
+    apiFetch<T>(`/learning/assignments?cohortId=${encodeURIComponent(cohortId)}`, {
+      entity: "learning",
+      skipCache: true,
+    }),
+  createAssignment: (payload: Record<string, unknown>) =>
+    apiFetch("/learning/assignments", {
+      method: "POST",
+      entity: "learning",
+      body: payload,
+    }),
+  updateAssignment: (assignmentId: string, payload: Record<string, unknown>) =>
+    apiFetch(`/learning/assignments/${assignmentId}`, {
+      method: "PATCH",
+      entity: "learning",
+      body: payload,
+    }),
+  deleteAssignment: (assignmentId: string) =>
+    apiFetch(`/learning/assignments/${assignmentId}`, {
+      method: "DELETE",
+      entity: "learning",
+    }),
+  listAssignmentSubmissions: <T = { items: Array<Record<string, unknown>> }>(
+    assignmentId: string
+  ) =>
+    apiFetch<T>(`/learning/assignments/${assignmentId}/submissions`, {
+      entity: "learning",
+      skipCache: true,
+    }),
+  gradeSubmission: (
+    submissionId: string,
+    payload: {
+      score: number;
+      feedback?: string;
+      feedbackDocumentId?: string | null;
+      rubricScores?: Record<string, number>;
+      status?: "graded" | "returned_for_revision" | "under_review";
+    }
+  ) =>
+    apiFetch(`/learning/submissions/${submissionId}/grade`, {
+      method: "PATCH",
+      entity: "learning",
+      body: payload,
+    }),
+  getCourseStructure: <T = Record<string, unknown>>(courseId: string) =>
+    apiFetch<T>(`/programs/courses/${courseId}/structure`, {
+      entity: "programs",
+      skipCache: true,
+    }),
+  updateCoursePublishStatus: (
+    courseId: string,
+    publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived"
+  ) =>
+    apiFetch(`/programs/courses/${courseId}/publish-status`, {
+      method: "PATCH",
+      entity: "opportunities",
+      body: { publishStatus },
+    }),
+  listChapters: <T = { items: Array<Record<string, unknown>> }>(
+    cohortId: string
+  ) =>
+    apiFetch<T>(`/learning/chapters?cohortId=${encodeURIComponent(cohortId)}`, {
+      entity: "learning",
+      skipCache: true,
+    }),
+  createChapter: (payload: {
+    cohortId: string;
+    title: string;
+    description?: string;
+    coverImageUrl?: string;
+    learningObjectives?: string[];
+    chapterOrder?: number;
+  }) =>
+    apiFetch("/learning/chapters", {
+      method: "POST",
+      entity: "learning",
+      body: payload,
+    }),
+  updateChapter: (
+    chapterId: string,
+    payload: {
+      title?: string;
+      description?: string | null;
+      coverImageUrl?: string | null;
+      learningObjectives?: string[];
+      chapterOrder?: number;
+    }
+  ) =>
+    apiFetch(`/learning/chapters/${chapterId}`, {
+      method: "PATCH",
+      entity: "learning",
+      body: payload,
+    }),
+  deleteChapter: (chapterId: string) =>
+    apiFetch(`/learning/chapters/${chapterId}`, {
+      method: "DELETE",
+      entity: "learning",
+    }),
+  reorderChapters: (cohortId: string, orderedIds: string[]) =>
+    apiFetch("/learning/chapters/reorder", {
+      method: "PATCH",
+      entity: "learning",
+      body: { cohortId, orderedIds },
     }),
 };
 

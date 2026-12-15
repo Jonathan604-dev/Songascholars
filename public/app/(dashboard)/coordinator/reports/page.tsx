@@ -27,6 +27,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
+import { CourseAnalyticsPanel } from "@/features/coordinators/CourseAnalyticsPanel";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -602,6 +603,9 @@ export default function CoordinatorReportsPage() {
                 />
               </CardContent>
             </Card>
+
+            {/* Phase 11: Course-Level LMS Analytics & Reporting */}
+            <CourseAnalyticsPanel />
           </div>
         )}
       </DashboardShell>

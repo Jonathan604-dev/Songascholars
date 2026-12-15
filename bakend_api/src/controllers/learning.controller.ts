@@ -8,14 +8,23 @@ import {
   createAnnouncement,
   createAssessment,
   createAssignment,
+  createCourseChapter,
+  createLessonResource,
   createMaterial,
   createQuiz,
   createSession,
+  deleteAssignment,
+  deleteCourseChapter,
+  deleteLessonResource,
   deleteMaterial,
+  deleteQuiz,
+  duplicateMaterial,
+  evaluateCourseCompletionRules,
   getCohortProgress,
   getMyCohorts,
   getSessionAttendance,
   getStudentWorkspace,
+  gradeQuizAttempt,
   gradeSubmission,
   issueCertificate,
   listAnnouncements,
@@ -23,15 +32,27 @@ import {
   listAssignments,
   listAssignmentSubmissions,
   listCertificates,
+  listCourseChapters,
   listDirectMessages,
+  listLessonResources,
   listMaterials,
+  listQuizResults,
   listQuizzes,
   listSessionFeedback,
   listSessions,
   markDirectMessageRead,
+  reorderCourseChapters,
+  reorderMaterials,
+  saveLessonNote,
   sendDirectMessage,
   submitAssignment,
   submitSessionFeedback,
+  toggleLessonBookmark,
+  updateAssignment,
+  updateCourseChapter,
+  updateLessonResource,
+  updateMaterial,
+  updateQuiz,
   updateSession,
   upsertBatchAttendance,
 } from "../services/learning.service.js";
@@ -64,6 +85,19 @@ export async function getMyCohortsController(req: Request, res: Response, next: 
 export async function getCohortProgressController(req: Request, res: Response, next: NextFunction) {
   try {
     const data = await getCohortProgress(requireUser(req), String(req.params.cohortId));
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function evaluateCompletionController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = requireUser(req);
+    const data = await evaluateCourseCompletionRules(
+      user.id,
+      String(req.params.cohortId)
+    );
     res.json(data);
   } catch (err) {
     next(err);
@@ -146,9 +180,166 @@ export async function deleteMaterialController(req: Request, res: Response, next
   }
 }
 
+export async function updateMaterialController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const updated = await updateMaterial(
+      requireUser(req),
+      String(req.params.id),
+      req.body
+    );
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function duplicateMaterialController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const created = await duplicateMaterial(requireUser(req), String(req.params.id));
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reorderMaterialsController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const items = await reorderMaterials(
+      requireUser(req),
+      String(req.body.cohortId),
+      req.body.orderedIds,
+      req.body.chapterId ? String(req.body.chapterId) : undefined
+    );
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function completeMaterialController(req: Request, res: Response, next: NextFunction) {
   try {
     const result = await completeMaterial(requireUser(req), String(req.params.id));
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function toggleLessonBookmarkController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await toggleLessonBookmark(requireUser(req), String(req.params.id));
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function saveLessonNoteController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await saveLessonNote(
+      requireUser(req),
+      String(req.params.id),
+      String(req.body.content ?? "")
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Phase 2: Course Chapters / Modules
+export async function listChaptersController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const items = await listCourseChapters(requireUser(req), requireCohortIdQuery(req));
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createChapterController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const created = await createCourseChapter(requireUser(req), req.body);
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateChapterController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const updated = await updateCourseChapter(
+      requireUser(req),
+      String(req.params.id),
+      req.body
+    );
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteChapterController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await deleteCourseChapter(requireUser(req), String(req.params.id));
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reorderChaptersController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const items = await reorderCourseChapters(
+      requireUser(req),
+      String(req.body.cohortId),
+      req.body.orderedIds
+    );
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Phase 4: Lesson Downloadable Resources
+export async function listLessonResourcesController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const items = await listLessonResources(requireUser(req), String(req.params.id));
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createLessonResourceController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const created = await createLessonResource(
+      requireUser(req),
+      String(req.params.id),
+      req.body
+    );
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateLessonResourceController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const updated = await updateLessonResource(
+      requireUser(req),
+      String(req.params.id),
+      req.body
+    );
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteLessonResourceController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await deleteLessonResource(requireUser(req), String(req.params.id));
     res.json(result);
   } catch (err) {
     next(err);
@@ -168,6 +359,28 @@ export async function createAssignmentController(req: Request, res: Response, ne
   try {
     const created = await createAssignment(requireUser(req), req.body);
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateAssignmentController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const updated = await updateAssignment(
+      requireUser(req),
+      String(req.params.id),
+      req.body
+    );
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteAssignmentController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await deleteAssignment(requireUser(req), String(req.params.id));
+    res.json(result);
   } catch (err) {
     next(err);
   }
@@ -355,6 +568,50 @@ export async function attemptQuizController(req: Request, res: Response, next: N
       req.body.answers
     );
     res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateQuizController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const updated = await updateQuiz(
+      requireUser(req),
+      String(req.params.id),
+      req.body
+    );
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteQuizController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await deleteQuiz(requireUser(req), String(req.params.id));
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listQuizResultsController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const items = await listQuizResults(requireUser(req), String(req.params.id));
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function gradeQuizAttemptController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const updated = await gradeQuizAttempt(
+      requireUser(req),
+      String(req.params.id),
+      req.body
+    );
+    res.json(updated);
   } catch (err) {
     next(err);
   }

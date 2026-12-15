@@ -493,12 +493,18 @@ export async function listMaterials(
 ) {
   await assertCohortAccess(user, cohortId);
   const { query } = getDeps();
+  await ensureELearningSchema(query);
   const res = await query(
     `
-      SELECT id, cohort_id, title, type, category, url, media_id, added_by, added_at
-      FROM learning_materials
-      WHERE cohort_id = $1
-      ORDER BY added_at DESC
+      SELECT lm.id, lm.cohort_id, lm.chapter_id, lm.title, lm.type, lm.category, lm.url, lm.media_id,
+             lm.module_name, lm.lesson_order, lm.description, lm.content_markdown,
+             lm.video_thumbnail_url, lm.video_transcript, lm.video_captions_url,
+             lm.practical_instructions, lm.learning_objectives, lm.is_locked,
+             lm.duration_minutes, lm.added_by, lm.added_at,
+             (SELECT COUNT(*)::int FROM lesson_resources lr WHERE lr.lesson_id = lm.id) AS resource_count
+      FROM learning_materials lm
+      WHERE lm.cohort_id = $1
+      ORDER BY lm.lesson_order ASC, lm.added_at ASC
     `,
     [cohortId]
   );
@@ -509,14 +515,22 @@ export async function createMaterial(
   user: AuthenticatedRequestUser,
   input: {
     cohortId: string;
+    chapterId?: string;
     title: string;
     type: string;
-    category: string;
+    category?: string;
     url?: string;
     mediaId?: string;
     moduleName?: string;
     lessonOrder?: number;
     description?: string;
+    contentMarkdown?: string;
+    videoThumbnailUrl?: string;
+    videoTranscript?: string;
+    videoCaptionsUrl?: string;
+    practicalInstructions?: string;
+    learningObjectives?: string[];
+    isLocked?: boolean;
     durationMinutes?: number;
   }
 ) {
@@ -524,26 +538,62 @@ export async function createMaterial(
   const { query } = getDeps();
   await ensureELearningSchema(query);
 
+  let resolvedModuleName = input.moduleName?.trim() || "Chapter 1";
+  let resolvedChapterId: string | null = null;
+  if (input.chapterId) {
+    const chapRes = await query<{ id: string; title: string }>(
+      "SELECT id, title FROM course_chapters WHERE id = $1 AND cohort_id = $2",
+      [input.chapterId, input.cohortId]
+    );
+    const chapter = chapRes.rows[0];
+    if (!chapter) {
+      throw new NotFoundError("Chapter not found in this cohort");
+    }
+    resolvedChapterId = chapter.id;
+    resolvedModuleName = chapter.title;
+  }
+
+  let resolvedOrder = input.lessonOrder;
+  if (!resolvedOrder) {
+    const maxRes = await query<{ max_order: number }>(
+      resolvedChapterId
+        ? "SELECT COALESCE(MAX(lesson_order), 0)::int AS max_order FROM learning_materials WHERE cohort_id = $1 AND chapter_id = $2"
+        : "SELECT COALESCE(MAX(lesson_order), 0)::int AS max_order FROM learning_materials WHERE cohort_id = $1",
+      resolvedChapterId ? [input.cohortId, resolvedChapterId] : [input.cohortId]
+    );
+    resolvedOrder = (maxRes.rows[0]?.max_order ?? 0) + 1;
+  }
+
   const res = await query<{ id: string }>(
     `
       INSERT INTO learning_materials (
-        cohort_id, title, type, category, url, media_id, added_by,
-        module_name, lesson_order, description, duration_minutes
+        cohort_id, chapter_id, title, type, category, url, media_id, added_by,
+        module_name, lesson_order, description, content_markdown,
+        video_thumbnail_url, video_transcript, video_captions_url,
+        practical_instructions, learning_objectives, is_locked, duration_minutes
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text[], $18, $19)
       RETURNING *
     `,
     [
       input.cohortId,
-      input.title,
+      resolvedChapterId,
+      input.title.trim(),
       input.type,
-      input.category,
+      input.category?.trim() || "Course Lesson",
       input.url ?? null,
       input.mediaId ?? null,
       user.id,
-      input.moduleName?.trim() || "Module 1",
-      input.lessonOrder ?? 1,
+      resolvedModuleName,
+      resolvedOrder,
       input.description?.trim() || null,
+      input.contentMarkdown ?? null,
+      input.videoThumbnailUrl?.trim() || null,
+      input.videoTranscript ?? null,
+      input.videoCaptionsUrl?.trim() || null,
+      input.practicalInstructions ?? null,
+      input.learningObjectives ?? [],
+      input.isLocked ?? false,
       input.durationMinutes ?? null,
     ]
   );
@@ -556,6 +606,260 @@ export async function createMaterial(
   });
 
   return res.rows[0];
+}
+
+export async function updateMaterial(
+  user: AuthenticatedRequestUser,
+  materialId: string,
+  input: {
+    chapterId?: string | null;
+    title?: string;
+    type?: string;
+    category?: string;
+    url?: string | null;
+    mediaId?: string | null;
+    moduleName?: string;
+    lessonOrder?: number;
+    description?: string | null;
+    contentMarkdown?: string | null;
+    videoThumbnailUrl?: string | null;
+    videoTranscript?: string | null;
+    videoCaptionsUrl?: string | null;
+    practicalInstructions?: string | null;
+    learningObjectives?: string[];
+    isLocked?: boolean;
+    durationMinutes?: number | null;
+  }
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
+    [materialId]
+  );
+  const mat = existing.rows[0];
+  if (!mat) throw new NotFoundError("Learning material not found");
+  await assertCohortAccess(user, mat.cohort_id);
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
+  if (input.chapterId !== undefined) {
+    if (input.chapterId === null) {
+      params.push(null);
+      sets.push(`chapter_id = $${params.length}`);
+    } else {
+      const chapRes = await query<{ id: string; title: string }>(
+        "SELECT id, title FROM course_chapters WHERE id = $1 AND cohort_id = $2",
+        [input.chapterId, mat.cohort_id]
+      );
+      const chap = chapRes.rows[0];
+      if (!chap) throw new NotFoundError("Chapter not found in this cohort");
+      params.push(chap.id);
+      sets.push(`chapter_id = $${params.length}`);
+      if (input.moduleName === undefined) {
+        params.push(chap.title);
+        sets.push(`module_name = $${params.length}`);
+      }
+    }
+  }
+  if (input.title !== undefined) {
+    params.push(input.title.trim());
+    sets.push(`title = $${params.length}`);
+  }
+  if (input.type !== undefined) {
+    params.push(input.type);
+    sets.push(`type = $${params.length}`);
+  }
+  if (input.category !== undefined) {
+    params.push(input.category.trim());
+    sets.push(`category = $${params.length}`);
+  }
+  if (input.url !== undefined) {
+    params.push(input.url ? input.url.trim() : null);
+    sets.push(`url = $${params.length}`);
+  }
+  if (input.mediaId !== undefined) {
+    params.push(input.mediaId ?? null);
+    sets.push(`media_id = $${params.length}`);
+  }
+  if (input.moduleName !== undefined) {
+    params.push(input.moduleName.trim());
+    sets.push(`module_name = $${params.length}`);
+  }
+  if (input.lessonOrder !== undefined) {
+    params.push(input.lessonOrder);
+    sets.push(`lesson_order = $${params.length}`);
+  }
+  if (input.description !== undefined) {
+    params.push(input.description ? input.description.trim() : null);
+    sets.push(`description = $${params.length}`);
+  }
+  if (input.contentMarkdown !== undefined) {
+    params.push(input.contentMarkdown ?? null);
+    sets.push(`content_markdown = $${params.length}`);
+  }
+  if (input.videoThumbnailUrl !== undefined) {
+    params.push(input.videoThumbnailUrl ? input.videoThumbnailUrl.trim() : null);
+    sets.push(`video_thumbnail_url = $${params.length}`);
+  }
+  if (input.videoTranscript !== undefined) {
+    params.push(input.videoTranscript ?? null);
+    sets.push(`video_transcript = $${params.length}`);
+  }
+  if (input.videoCaptionsUrl !== undefined) {
+    params.push(input.videoCaptionsUrl ? input.videoCaptionsUrl.trim() : null);
+    sets.push(`video_captions_url = $${params.length}`);
+  }
+  if (input.practicalInstructions !== undefined) {
+    params.push(input.practicalInstructions ?? null);
+    sets.push(`practical_instructions = $${params.length}`);
+  }
+  if (input.learningObjectives !== undefined) {
+    params.push(input.learningObjectives);
+    sets.push(`learning_objectives = $${params.length}::text[]`);
+  }
+  if (input.isLocked !== undefined) {
+    params.push(input.isLocked);
+    sets.push(`is_locked = $${params.length}`);
+  }
+  if (input.durationMinutes !== undefined) {
+    params.push(input.durationMinutes ?? null);
+    sets.push(`duration_minutes = $${params.length}`);
+  }
+
+  if (sets.length === 0) {
+    throw new ValidationError("No lesson fields provided to update");
+  }
+
+  params.push(materialId);
+  const res = await query(
+    `UPDATE learning_materials SET ${sets.join(", ")} WHERE id = $${params.length} RETURNING *`,
+    params
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${mat.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return res.rows[0];
+}
+
+export async function duplicateMaterial(
+  user: AuthenticatedRequestUser,
+  materialId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<Record<string, unknown>>(
+    "SELECT * FROM learning_materials WHERE id = $1",
+    [materialId]
+  );
+  const src = existing.rows[0];
+  if (!src) throw new NotFoundError("Learning material not found");
+  const cohortId = String(src.cohort_id);
+  await assertCohortAccess(user, cohortId);
+
+  const chapterId = src.chapter_id ? String(src.chapter_id) : null;
+  const maxRes = await query<{ max_order: number }>(
+    chapterId
+      ? "SELECT COALESCE(MAX(lesson_order), 0)::int AS max_order FROM learning_materials WHERE cohort_id = $1 AND chapter_id = $2"
+      : "SELECT COALESCE(MAX(lesson_order), 0)::int AS max_order FROM learning_materials WHERE cohort_id = $1",
+    chapterId ? [cohortId, chapterId] : [cohortId]
+  );
+  const nextOrder = (maxRes.rows[0]?.max_order ?? 0) + 1;
+
+  const res = await query(
+    `
+      INSERT INTO learning_materials (
+        cohort_id, chapter_id, title, type, category, url, media_id, added_by,
+        module_name, lesson_order, description, content_markdown,
+        video_thumbnail_url, video_transcript, video_captions_url,
+        practical_instructions, learning_objectives, is_locked, duration_minutes
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text[], $18, $19)
+      RETURNING *
+    `,
+    [
+      cohortId,
+      chapterId,
+      `${String(src.title)} (Copy)`,
+      String(src.type),
+      String(src.category ?? "Course Lesson"),
+      src.url ?? null,
+      src.media_id ?? null,
+      user.id,
+      String(src.module_name ?? "Chapter 1"),
+      nextOrder,
+      src.description ?? null,
+      src.content_markdown ?? null,
+      src.video_thumbnail_url ?? null,
+      src.video_transcript ?? null,
+      src.video_captions_url ?? null,
+      src.practical_instructions ?? null,
+      Array.isArray(src.learning_objectives) ? src.learning_objectives : [],
+      Boolean(src.is_locked ?? false),
+      src.duration_minutes ?? null,
+    ]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${cohortId}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return res.rows[0];
+}
+
+export async function reorderMaterials(
+  user: AuthenticatedRequestUser,
+  cohortId: string,
+  orderedIds: string[],
+  chapterId?: string
+) {
+  await assertCohortAccess(user, cohortId);
+  const { transaction } = getDeps();
+
+  await transaction(async (tx) => {
+    await ensureELearningSchema(tx.query);
+    for (let i = 0; i < orderedIds.length; i += 1) {
+      if (chapterId) {
+        await tx.query(
+          `
+            UPDATE learning_materials
+            SET lesson_order = $1, chapter_id = $2
+            WHERE id = $3 AND cohort_id = $4
+          `,
+          [i + 1, chapterId, orderedIds[i], cohortId]
+        );
+      } else {
+        await tx.query(
+          `
+            UPDATE learning_materials
+            SET lesson_order = $1
+            WHERE id = $2 AND cohort_id = $3
+          `,
+          [i + 1, orderedIds[i], cohortId]
+        );
+      }
+    }
+  });
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${cohortId}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return listMaterials(user, cohortId);
 }
 
 export async function deleteMaterial(
@@ -607,12 +911,53 @@ export async function completeMaterial(
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
 
-  return { materialId: mat.id, completed: true, progressPercent };
+  // Phase 10: Check automated course completion & certificate issuance rules
+  const completionCheck = await evaluateCourseCompletionRules(user.id, mat.cohort_id).catch(
+    () => null
+  );
+
+  return {
+    materialId: mat.id,
+    completed: true,
+    progressPercent,
+    courseCompleted: completionCheck?.eligible ?? false,
+    certificateIssued: Boolean(completionCheck?.certificate),
+  };
 }
 
 // ============================================================================
-// ASSIGNMENTS & SUBMISSIONS
+// ASSIGNMENTS & SUBMISSIONS (PHASE 6 EXTENDED)
 // ============================================================================
+
+function mapAssignmentRow(row: Record<string, unknown>) {
+  return {
+    id: String(row.id),
+    cohortId: String(row.cohort_id),
+    chapterId: row.chapter_id ? String(row.chapter_id) : null,
+    lessonId: row.lesson_id ? String(row.lesson_id) : null,
+    title: String(row.title),
+    description: String(row.description ?? ""),
+    instructions: row.instructions ? String(row.instructions) : "",
+    assignmentType: String(row.assignment_type ?? "written"),
+    dueDate: String(row.due_date),
+    maxScore: Number(row.max_score ?? 100),
+    passingScore: Number(row.passing_score ?? 60),
+    submissionFormat: String(row.submission_format ?? "text_or_file"),
+    allowedFileTypes: Array.isArray(row.allowed_file_types)
+      ? (row.allowed_file_types as unknown[]).map((v) => String(v))
+      : ["pdf", "docx", "pptx", "zip", "png", "jpg"],
+    maxFileSizeMb: Number(row.max_file_size_mb ?? 15),
+    maxAttempts: Number(row.max_attempts ?? 2),
+    latePolicy: String(row.late_policy ?? "allow_with_flag"),
+    rubric: Array.isArray(row.rubric_json) ? row.rubric_json : [],
+    resourceUrl: row.resource_url ? String(row.resource_url) : null,
+    submissionCount: Number(row.submission_count ?? 0),
+    gradedCount: Number(row.graded_count ?? 0),
+    lateCount: Number(row.late_count ?? 0),
+    createdBy: String(row.created_by ?? ""),
+    createdAt: String(row.created_at),
+  };
+}
 
 export async function listAssignments(
   user: AuthenticatedRequestUser,
@@ -620,54 +965,250 @@ export async function listAssignments(
 ) {
   await assertCohortAccess(user, cohortId);
   const { query } = getDeps();
-  const res = await query(
+  await ensureELearningSchema(query);
+  const res = await query<Record<string, unknown>>(
     `
-      SELECT id, cohort_id, title, description, due_date, max_score, created_by, created_at
-      FROM assignments
-      WHERE cohort_id = $1
-      ORDER BY due_date ASC
+      SELECT a.*,
+        (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = a.id) AS submission_count,
+        (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') AS graded_count,
+        (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = a.id AND (s.is_late = TRUE OR s.status = 'late')) AS late_count
+      FROM assignments a
+      WHERE a.cohort_id = $1
+      ORDER BY a.due_date ASC
     `,
     [cohortId]
   );
-  return res.rows;
+  return res.rows.map(mapAssignmentRow);
 }
 
 export async function createAssignment(
   user: AuthenticatedRequestUser,
   input: {
     cohortId: string;
+    chapterId?: string;
+    lessonId?: string;
     title: string;
     description: string;
+    instructions?: string;
+    assignmentType?: string;
     dueDate: string;
     maxScore: number;
+    passingScore?: number;
+    submissionFormat?: string;
+    allowedFileTypes?: string[];
+    maxFileSizeMb?: number;
+    maxAttempts?: number;
+    latePolicy?: string;
+    rubric?: Array<{ criterion: string; maxMarks: number; description?: string }>;
+    resourceUrl?: string;
   }
 ) {
   await assertCohortAccess(user, input.cohortId);
   const { query } = getDeps();
-  const res = await query<{ id: string }>(
+  await ensureELearningSchema(query);
+  const res = await query<Record<string, unknown>>(
     `
-      INSERT INTO assignments (cohort_id, title, description, due_date, max_score, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6)
-      RETURNING *
+      INSERT INTO assignments (
+        cohort_id, chapter_id, lesson_id, title, description, instructions,
+        assignment_type, due_date, max_score, passing_score, submission_format,
+        allowed_file_types, max_file_size_mb, max_attempts, late_policy,
+        rubric_json, resource_url, created_by
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[], $13, $14, $15, $16::jsonb, $17, $18)
+      RETURNING *, 0::int AS submission_count, 0::int AS graded_count, 0::int AS late_count
     `,
     [
       input.cohortId,
-      input.title,
-      input.description,
+      input.chapterId ?? null,
+      input.lessonId ?? null,
+      input.title.trim(),
+      input.description.trim(),
+      input.instructions?.trim() || null,
+      input.assignmentType ?? "written",
       input.dueDate,
       input.maxScore,
+      input.passingScore ?? Math.round(input.maxScore * 0.6),
+      input.submissionFormat ?? "text_or_file",
+      input.allowedFileTypes ?? ["pdf", "docx", "pptx", "zip", "png", "jpg"],
+      input.maxFileSizeMb ?? 15,
+      input.maxAttempts ?? 2,
+      input.latePolicy ?? "allow_with_flag",
+      JSON.stringify(input.rubric ?? []),
+      input.resourceUrl?.trim() || null,
       user.id,
     ]
   );
 
+  const row = res.rows[0];
+  if (!row) throw new NotFoundError("Assignment creation returned no row");
+
   realtimeService.broadcastInvalidation({
-    rooms: [`cohort:${input.cohortId}`],
+    rooms: [`cohort:${input.cohortId}`, "role:applicant", "role:participant"],
     entity: "learning",
     scope: "cohort",
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
 
-  return res.rows[0];
+  return mapAssignmentRow(row);
+}
+
+export async function updateAssignment(
+  user: AuthenticatedRequestUser,
+  assignmentId: string,
+  input: {
+    chapterId?: string | null;
+    lessonId?: string | null;
+    title?: string;
+    description?: string;
+    instructions?: string | null;
+    assignmentType?: string;
+    dueDate?: string;
+    maxScore?: number;
+    passingScore?: number;
+    submissionFormat?: string;
+    allowedFileTypes?: string[];
+    maxFileSizeMb?: number;
+    maxAttempts?: number;
+    latePolicy?: string;
+    rubric?: Array<{ criterion: string; maxMarks: number; description?: string }>;
+    resourceUrl?: string | null;
+  }
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM assignments WHERE id = $1",
+    [assignmentId]
+  );
+  const assign = existing.rows[0];
+  if (!assign) throw new NotFoundError("Assignment not found");
+  await assertCohortAccess(user, assign.cohort_id);
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
+  if (input.chapterId !== undefined) {
+    params.push(input.chapterId ?? null);
+    sets.push(`chapter_id = $${params.length}`);
+  }
+  if (input.lessonId !== undefined) {
+    params.push(input.lessonId ?? null);
+    sets.push(`lesson_id = $${params.length}`);
+  }
+  if (input.title !== undefined) {
+    params.push(input.title.trim());
+    sets.push(`title = $${params.length}`);
+  }
+  if (input.description !== undefined) {
+    params.push(input.description.trim());
+    sets.push(`description = $${params.length}`);
+  }
+  if (input.instructions !== undefined) {
+    params.push(input.instructions ? input.instructions.trim() : null);
+    sets.push(`instructions = $${params.length}`);
+  }
+  if (input.assignmentType !== undefined) {
+    params.push(input.assignmentType);
+    sets.push(`assignment_type = $${params.length}`);
+  }
+  if (input.dueDate !== undefined) {
+    params.push(input.dueDate);
+    sets.push(`due_date = $${params.length}`);
+  }
+  if (input.maxScore !== undefined) {
+    params.push(input.maxScore);
+    sets.push(`max_score = $${params.length}`);
+  }
+  if (input.passingScore !== undefined) {
+    params.push(input.passingScore);
+    sets.push(`passing_score = $${params.length}`);
+  }
+  if (input.submissionFormat !== undefined) {
+    params.push(input.submissionFormat);
+    sets.push(`submission_format = $${params.length}`);
+  }
+  if (input.allowedFileTypes !== undefined) {
+    params.push(input.allowedFileTypes);
+    sets.push(`allowed_file_types = $${params.length}::text[]`);
+  }
+  if (input.maxFileSizeMb !== undefined) {
+    params.push(input.maxFileSizeMb);
+    sets.push(`max_file_size_mb = $${params.length}`);
+  }
+  if (input.maxAttempts !== undefined) {
+    params.push(input.maxAttempts);
+    sets.push(`max_attempts = $${params.length}`);
+  }
+  if (input.latePolicy !== undefined) {
+    params.push(input.latePolicy);
+    sets.push(`late_policy = $${params.length}`);
+  }
+  if (input.rubric !== undefined) {
+    params.push(JSON.stringify(input.rubric));
+    sets.push(`rubric_json = $${params.length}::jsonb`);
+  }
+  if (input.resourceUrl !== undefined) {
+    params.push(input.resourceUrl ? input.resourceUrl.trim() : null);
+    sets.push(`resource_url = $${params.length}`);
+  }
+
+  if (sets.length === 0) {
+    throw new ValidationError("No assignment fields provided to update");
+  }
+
+  params.push(assign.id);
+  const res = await query<Record<string, unknown>>(
+    `
+      UPDATE assignments
+      SET ${sets.join(", ")}
+      WHERE id = $${params.length}
+      RETURNING *,
+        (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = assignments.id) AS submission_count,
+        (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = assignments.id AND s.status = 'graded') AS graded_count,
+        (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = assignments.id AND (s.is_late = TRUE OR s.status = 'late')) AS late_count
+    `,
+    params
+  );
+
+  const row = res.rows[0];
+  if (!row) throw new NotFoundError("Assignment not found");
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${assign.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return mapAssignmentRow(row);
+}
+
+export async function deleteAssignment(
+  user: AuthenticatedRequestUser,
+  assignmentId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM assignments WHERE id = $1",
+    [assignmentId]
+  );
+  const assign = existing.rows[0];
+  if (!assign) throw new NotFoundError("Assignment not found");
+  await assertCohortAccess(user, assign.cohort_id);
+
+  await query("DELETE FROM assignments WHERE id = $1", [assign.id]);
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${assign.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return { deleted: true, id: assign.id };
 }
 
 export async function listAssignmentSubmissions(
@@ -675,36 +1216,70 @@ export async function listAssignmentSubmissions(
   assignmentId: string
 ) {
   const { query } = getDeps();
-  const assignRes = await query<{ id: string; cohort_id: string }>(
-    "SELECT id, cohort_id FROM assignments WHERE id = $1",
+  await ensureELearningSchema(query);
+  const assignRes = await query<{ id: string; cohort_id: string; max_score: number }>(
+    "SELECT id, cohort_id, max_score FROM assignments WHERE id = $1",
     [assignmentId]
   );
   const assign = assignRes.rows[0];
   if (!assign) throw new NotFoundError("Assignment not found");
   await assertCohortAccess(user, assign.cohort_id);
 
-  if (user.role === "participant") {
-    const res = await query(
-      `
-        SELECT id, assignment_id, participant_id, status, submitted_at, text_response, score, feedback, graded_at
-        FROM submissions
-        WHERE assignment_id = $1 AND participant_id = $2
-      `,
-      [assign.id, user.id]
-    );
-    return res.rows;
-  }
-
-  const res = await query(
+  const isLearner = user.role === "participant" || user.role === "applicant";
+  const res = await query<Record<string, unknown>>(
     `
-      SELECT id, assignment_id, participant_id, status, submitted_at, text_response, score, feedback, graded_by, graded_at
-      FROM submissions
-      WHERE assignment_id = $1
-      ORDER BY submitted_at DESC NULLS LAST
+      SELECT s.id, s.assignment_id, s.participant_id, s.status::text AS status,
+             s.attempt_number, s.is_late, s.submitted_at, s.text_response,
+             s.score, s.feedback, s.feedback_document_id, s.rubric_scores_json,
+             s.graded_by, s.graded_at,
+             CONCAT(u.first_name, ' ', u.last_name) AS learner_name,
+             u.email AS learner_email,
+             fd.file_name AS feedback_file_name,
+             COALESCE(
+               (
+                 SELECT json_agg(
+                   json_build_object(
+                     'id', ud.id,
+                     'fileName', ud.file_name,
+                     'mimeType', ud.mime_type,
+                     'sizeBytes', ud.size_bytes
+                   )
+                 )
+                 FROM uploaded_documents ud
+                 WHERE ud.submission_id = s.id
+               ),
+               '[]'::json
+             ) AS documents
+      FROM submissions s
+      INNER JOIN users u ON u.id = s.participant_id
+      LEFT JOIN uploaded_documents fd ON fd.id = s.feedback_document_id
+      WHERE s.assignment_id = $1
+        ${isLearner ? "AND s.participant_id = $2" : ""}
+      ORDER BY s.submitted_at DESC NULLS LAST
     `,
-    [assign.id]
+    isLearner ? [assign.id, user.id] : [assign.id]
   );
-  return res.rows;
+
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    assignmentId: String(r.assignment_id),
+    participantId: String(r.participant_id),
+    learnerName: String(r.learner_name ?? "").trim(),
+    learnerEmail: String(r.learner_email ?? ""),
+    status: String(r.status),
+    attemptNumber: Number(r.attempt_number ?? 1),
+    isLate: Boolean(r.is_late ?? r.status === "late"),
+    submittedAt: r.submitted_at ? String(r.submitted_at) : null,
+    textResponse: r.text_response ? String(r.text_response) : "",
+    score: r.score !== null && r.score !== undefined ? Number(r.score) : null,
+    maxScore: Number(assign.max_score ?? 100),
+    feedback: r.feedback ? String(r.feedback) : "",
+    feedbackDocumentId: r.feedback_document_id ? String(r.feedback_document_id) : null,
+    feedbackFileName: r.feedback_file_name ? String(r.feedback_file_name) : null,
+    rubricScores: (r.rubric_scores_json as Record<string, number>) ?? {},
+    documents: Array.isArray(r.documents) ? r.documents : [],
+    gradedAt: r.graded_at ? String(r.graded_at) : null,
+  }));
 }
 
 export async function submitAssignment(
@@ -713,13 +1288,17 @@ export async function submitAssignment(
   input: { textResponse?: string; documentId?: string }
 ) {
   const { query, transaction } = getDeps();
+  await ensureELearningSchema(query);
   const assignRes = await query<{
     id: string;
     cohort_id: string;
     due_date: string | Date;
-  }>("SELECT id, cohort_id, due_date FROM assignments WHERE id = $1", [
-    assignmentId,
-  ]);
+    late_policy: string;
+    max_attempts: number;
+  }>(
+    "SELECT id, cohort_id, due_date, late_policy, max_attempts FROM assignments WHERE id = $1",
+    [assignmentId]
+  );
   const assign = assignRes.rows[0];
   if (!assign) throw new NotFoundError("Assignment not found");
   await assertCohortAccess(user, assign.cohort_id);
@@ -735,20 +1314,39 @@ export async function submitAssignment(
   }
 
   const isLate = Date.now() > new Date(assign.due_date).getTime();
-  const status = isLate ? "late" : "submitted";
+  if (isLate && assign.late_policy === "reject") {
+    throw new ValidationError("Late submissions are not accepted for this assignment");
+  }
+  const status =
+    isLate && assign.late_policy !== "allow_without_penalty" ? "late" : "submitted";
+
+  const existingSub = await query<{ attempt_number: number }>(
+    "SELECT attempt_number FROM submissions WHERE assignment_id = $1 AND participant_id = $2",
+    [assign.id, user.id]
+  );
+  const prevAttempts = Number(existingSub.rows[0]?.attempt_number ?? 0);
+  if (prevAttempts >= Number(assign.max_attempts ?? 2)) {
+    throw new ValidationError(
+      `Maximum submission attempts (${assign.max_attempts}) reached`
+    );
+  }
 
   const submission = await transaction(async (tx) => {
     const res = await tx.query<{ id: string; status: string }>(
       `
-        INSERT INTO submissions (assignment_id, participant_id, status, submitted_at, text_response)
-        VALUES ($1, $2, $3, NOW(), $4)
+        INSERT INTO submissions (
+          assignment_id, participant_id, status, attempt_number, is_late, submitted_at, text_response
+        )
+        VALUES ($1, $2, $3, 1, $4, NOW(), $5)
         ON CONFLICT (assignment_id, participant_id) DO UPDATE
         SET status = EXCLUDED.status,
+            attempt_number = submissions.attempt_number + 1,
+            is_late = EXCLUDED.is_late,
             submitted_at = NOW(),
             text_response = COALESCE(EXCLUDED.text_response, submissions.text_response)
         RETURNING *
       `,
-      [assign.id, user.id, status, input.textResponse ?? null]
+      [assign.id, user.id, status, isLate, input.textResponse ?? null]
     );
 
     const sub = res.rows[0];
@@ -774,9 +1372,16 @@ export async function submitAssignment(
 export async function gradeSubmission(
   user: AuthenticatedRequestUser,
   submissionId: string,
-  input: { score: number; feedback?: string }
+  input: {
+    score: number;
+    feedback?: string;
+    feedbackDocumentId?: string | null;
+    rubricScores?: Record<string, number>;
+    status?: "graded" | "returned_for_revision" | "under_review";
+  }
 ) {
   const { query } = getDeps();
+  await ensureELearningSchema(query);
   const subRes = await query<{
     id: string;
     participant_id: string;
@@ -801,25 +1406,43 @@ export async function gradeSubmission(
     );
   }
 
+  const nextStatus = input.status ?? "graded";
+
   const updated = await query(
     `
       UPDATE submissions
       SET score = $1,
           feedback = $2,
-          status = 'graded',
-          graded_by = $3,
+          feedback_document_id = COALESCE($3, feedback_document_id),
+          rubric_scores_json = COALESCE($4::jsonb, rubric_scores_json),
+          status = $5::submission_status,
+          graded_by = $6,
           graded_at = NOW()
-      WHERE id = $4
+      WHERE id = $7
       RETURNING *
     `,
-    [input.score, input.feedback ?? null, user.id, sub.id]
+    [
+      input.score,
+      input.feedback ?? null,
+      input.feedbackDocumentId ?? null,
+      input.rubricScores ? JSON.stringify(input.rubricScores) : null,
+      nextStatus,
+      user.id,
+      sub.id,
+    ]
   );
 
   realtimeService.emitToRooms(
     [`user:${sub.participant_id}`],
     SOCKET_EVENTS.NOTIFICATION_NEW,
-    { category: "Training", submissionId: sub.id, score: input.score }
+    { category: "Training", submissionId: sub.id, score: input.score, status: nextStatus }
   );
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${sub.participant_id}`, `cohort:${sub.cohort_id}`],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
 
   return updated.rows[0];
 }
@@ -1202,11 +1825,57 @@ let eLearningSchemaReady = false;
 async function ensureELearningSchema(query: QueryExecutor["query"]): Promise<void> {
   if (eLearningSchemaReady) return;
   await query(`
+    CREATE TABLE IF NOT EXISTS course_chapters (
+      id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      cohort_id           UUID NOT NULL REFERENCES cohorts(id) ON DELETE CASCADE,
+      title               TEXT NOT NULL,
+      description         TEXT,
+      cover_image_url     TEXT,
+      learning_objectives TEXT[] NOT NULL DEFAULT '{}'::text[],
+      chapter_order       INT NOT NULL DEFAULT 1,
+      created_by          UUID REFERENCES users(id) ON DELETE SET NULL,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await query(`
+    CREATE INDEX IF NOT EXISTS idx_course_chapters_cohort_order
+    ON course_chapters (cohort_id, chapter_order, created_at)
+  `);
+  await query(`
     ALTER TABLE learning_materials
+    ADD COLUMN IF NOT EXISTS chapter_id UUID REFERENCES course_chapters(id) ON DELETE SET NULL,
     ADD COLUMN IF NOT EXISTS module_name TEXT NOT NULL DEFAULT 'Module 1',
     ADD COLUMN IF NOT EXISTS lesson_order INT NOT NULL DEFAULT 1,
     ADD COLUMN IF NOT EXISTS description TEXT,
+    ADD COLUMN IF NOT EXISTS content_markdown TEXT,
+    ADD COLUMN IF NOT EXISTS video_thumbnail_url TEXT,
+    ADD COLUMN IF NOT EXISTS video_transcript TEXT,
+    ADD COLUMN IF NOT EXISTS video_captions_url TEXT,
+    ADD COLUMN IF NOT EXISTS practical_instructions TEXT,
+    ADD COLUMN IF NOT EXISTS learning_objectives TEXT[] NOT NULL DEFAULT '{}'::text[],
+    ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS duration_minutes INT
+  `);
+  await query(`
+    CREATE TABLE IF NOT EXISTS lesson_resources (
+      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      lesson_id      UUID NOT NULL REFERENCES learning_materials(id) ON DELETE CASCADE,
+      media_id       UUID REFERENCES media_items(id) ON DELETE SET NULL,
+      document_id    UUID REFERENCES uploaded_documents(id) ON DELETE SET NULL,
+      file_name      TEXT NOT NULL,
+      description    TEXT,
+      file_type      TEXT NOT NULL,
+      size_bytes     BIGINT NOT NULL DEFAULT 0,
+      url            TEXT,
+      allow_download BOOLEAN NOT NULL DEFAULT TRUE,
+      uploaded_by    UUID REFERENCES users(id) ON DELETE SET NULL,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await query(`
+    CREATE INDEX IF NOT EXISTS idx_lesson_resources_lesson
+    ON lesson_resources (lesson_id, created_at)
   `);
   await query(`
     CREATE TABLE IF NOT EXISTS course_quizzes (
@@ -1221,6 +1890,21 @@ async function ensureELearningSchema(query: QueryExecutor["query"]): Promise<voi
     )
   `);
   await query(`
+    ALTER TABLE course_quizzes
+    ADD COLUMN IF NOT EXISTS chapter_id UUID REFERENCES course_chapters(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS lesson_id UUID REFERENCES learning_materials(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS instructions TEXT,
+    ADD COLUMN IF NOT EXISTS time_limit_minutes INT,
+    ADD COLUMN IF NOT EXISTS total_marks NUMERIC(8,2) NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 3,
+    ADD COLUMN IF NOT EXISTS available_from TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS available_until TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS randomize_questions BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS show_results_immediately BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS allow_answer_review BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  `);
+  await query(`
     CREATE TABLE IF NOT EXISTS quiz_attempts (
       id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       quiz_id        UUID NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE,
@@ -1232,14 +1916,923 @@ async function ensureELearningSchema(query: QueryExecutor["query"]): Promise<voi
       submitted_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  await query(`
+    ALTER TABLE quiz_attempts
+    ADD COLUMN IF NOT EXISTS attempt_number INT NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS percentage INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS grading_status TEXT NOT NULL DEFAULT 'auto_graded',
+    ADD COLUMN IF NOT EXISTS graded_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS graded_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS feedback TEXT
+  `);
+  await query(`
+    ALTER TABLE assignments
+    ADD COLUMN IF NOT EXISTS chapter_id UUID REFERENCES course_chapters(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS lesson_id UUID REFERENCES learning_materials(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS instructions TEXT,
+    ADD COLUMN IF NOT EXISTS assignment_type TEXT NOT NULL DEFAULT 'written',
+    ADD COLUMN IF NOT EXISTS passing_score INT NOT NULL DEFAULT 60,
+    ADD COLUMN IF NOT EXISTS submission_format TEXT NOT NULL DEFAULT 'text_or_file',
+    ADD COLUMN IF NOT EXISTS allowed_file_types TEXT[] NOT NULL DEFAULT ARRAY['pdf','docx','pptx','zip','png','jpg']::text[],
+    ADD COLUMN IF NOT EXISTS max_file_size_mb INT NOT NULL DEFAULT 15,
+    ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 2,
+    ADD COLUMN IF NOT EXISTS late_policy TEXT NOT NULL DEFAULT 'allow_with_flag',
+    ADD COLUMN IF NOT EXISTS rubric_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS resource_url TEXT
+  `);
+  await query(`
+    ALTER TABLE submissions
+    ADD COLUMN IF NOT EXISTS attempt_number INT NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS is_late BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS feedback_document_id UUID REFERENCES uploaded_documents(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS rubric_scores_json JSONB NOT NULL DEFAULT '{}'::jsonb
+  `);
+  await query(`ALTER TYPE submission_status ADD VALUE IF NOT EXISTS 'under_review'`);
+  await query(`ALTER TYPE submission_status ADD VALUE IF NOT EXISTS 'returned_for_revision'`);
+  await query(`
+    CREATE TABLE IF NOT EXISTS lesson_bookmarks (
+      material_id    UUID NOT NULL REFERENCES learning_materials(id) ON DELETE CASCADE,
+      participant_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (material_id, participant_id)
+    )
+  `);
+  await query(`
+    CREATE TABLE IF NOT EXISTS lesson_notes (
+      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      material_id    UUID NOT NULL REFERENCES learning_materials(id) ON DELETE CASCADE,
+      participant_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      content        TEXT NOT NULL DEFAULT '',
+      updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (material_id, participant_id)
+    )
+  `);
   eLearningSchemaReady = true;
 }
 
-interface QuizQuestion {
+// ============================================================================
+// PHASE 2: COURSE CHAPTERS / MODULES CRUD & REORDER
+// ============================================================================
+
+function mapChapterRow(row: Record<string, unknown>) {
+  return {
+    id: String(row.id),
+    cohortId: String(row.cohort_id),
+    title: String(row.title),
+    description: row.description ? String(row.description) : "",
+    coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : undefined,
+    learningObjectives: Array.isArray(row.learning_objectives)
+      ? (row.learning_objectives as unknown[]).map((o) => String(o))
+      : [],
+    chapterOrder: Number(row.chapter_order ?? 1),
+    lessonCount: Number(row.lesson_count ?? 0),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+export async function listCourseChapters(
+  user: AuthenticatedRequestUser,
+  cohortId: string
+) {
+  await assertCohortAccess(user, cohortId);
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const res = await query<Record<string, unknown>>(
+    `
+      SELECT
+        cc.id,
+        cc.cohort_id,
+        cc.title,
+        cc.description,
+        cc.cover_image_url,
+        cc.learning_objectives,
+        cc.chapter_order,
+        cc.created_at,
+        cc.updated_at,
+        (
+          SELECT COUNT(*)::int
+          FROM learning_materials lm
+          WHERE lm.cohort_id = cc.cohort_id
+            AND (lm.chapter_id = cc.id OR (lm.chapter_id IS NULL AND lm.module_name = cc.title))
+        ) AS lesson_count
+      FROM course_chapters cc
+      WHERE cc.cohort_id = $1
+      ORDER BY cc.chapter_order ASC, cc.created_at ASC
+    `,
+    [cohortId]
+  );
+
+  return res.rows.map(mapChapterRow);
+}
+
+export async function createCourseChapter(
+  user: AuthenticatedRequestUser,
+  input: {
+    cohortId: string;
+    title: string;
+    description?: string;
+    coverImageUrl?: string;
+    learningObjectives?: string[];
+    chapterOrder?: number;
+  }
+) {
+  await assertCohortAccess(user, input.cohortId);
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  let nextOrder = input.chapterOrder;
+  if (!nextOrder) {
+    const maxRes = await query<{ max_order: number }>(
+      "SELECT COALESCE(MAX(chapter_order), 0)::int AS max_order FROM course_chapters WHERE cohort_id = $1",
+      [input.cohortId]
+    );
+    nextOrder = (maxRes.rows[0]?.max_order ?? 0) + 1;
+  }
+
+  const res = await query<Record<string, unknown>>(
+    `
+      INSERT INTO course_chapters (
+        cohort_id, title, description, cover_image_url, learning_objectives, chapter_order, created_by
+      )
+      VALUES ($1, $2, $3, $4, $5::text[], $6, $7)
+      RETURNING *, 0::int AS lesson_count
+    `,
+    [
+      input.cohortId,
+      input.title.trim(),
+      input.description?.trim() || null,
+      input.coverImageUrl?.trim() || null,
+      input.learningObjectives ?? [],
+      nextOrder,
+      user.id,
+    ]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${input.cohortId}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  const createdRow = res.rows[0];
+  if (!createdRow) {
+    throw new NotFoundError("Chapter creation returned no row");
+  }
+  return mapChapterRow(createdRow);
+}
+
+export async function updateCourseChapter(
+  user: AuthenticatedRequestUser,
+  chapterId: string,
+  input: {
+    title?: string;
+    description?: string | null;
+    coverImageUrl?: string | null;
+    learningObjectives?: string[];
+    chapterOrder?: number;
+  }
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string; title: string }>(
+    "SELECT id, cohort_id, title FROM course_chapters WHERE id = $1",
+    [chapterId]
+  );
+  const chap = existing.rows[0];
+  if (!chap) throw new NotFoundError("Chapter not found");
+  await assertCohortAccess(user, chap.cohort_id);
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
+  if (input.title !== undefined) {
+    params.push(input.title.trim());
+    sets.push(`title = $${params.length}`);
+  }
+  if (input.description !== undefined) {
+    params.push(input.description ? input.description.trim() : null);
+    sets.push(`description = $${params.length}`);
+  }
+  if (input.coverImageUrl !== undefined) {
+    params.push(input.coverImageUrl ? input.coverImageUrl.trim() : null);
+    sets.push(`cover_image_url = $${params.length}`);
+  }
+  if (input.learningObjectives !== undefined) {
+    params.push(input.learningObjectives);
+    sets.push(`learning_objectives = $${params.length}::text[]`);
+  }
+  if (input.chapterOrder !== undefined) {
+    params.push(input.chapterOrder);
+    sets.push(`chapter_order = $${params.length}`);
+  }
+
+  if (sets.length === 0) {
+    throw new ValidationError("No chapter fields provided to update");
+  }
+
+  sets.push("updated_at = NOW()");
+  params.push(chapterId);
+
+  const res = await query<Record<string, unknown>>(
+    `
+      UPDATE course_chapters
+      SET ${sets.join(", ")}
+      WHERE id = $${params.length}
+      RETURNING *,
+        (SELECT COUNT(*)::int FROM learning_materials lm WHERE lm.chapter_id = course_chapters.id) AS lesson_count
+    `,
+    params
+  );
+
+  // Keep linked lessons' module_name in sync when chapter title changes
+  if (input.title !== undefined && input.title.trim() !== chap.title) {
+    await query(
+      `
+        UPDATE learning_materials
+        SET module_name = $1
+        WHERE cohort_id = $2 AND (chapter_id = $3 OR (chapter_id IS NULL AND module_name = $4))
+      `,
+      [input.title.trim(), chap.cohort_id, chap.id, chap.title]
+    );
+  }
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${chap.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  const createdRow = res.rows[0];
+  if (!createdRow) {
+    throw new NotFoundError("Chapter creation returned no row");
+  }
+  return mapChapterRow(createdRow);
+}
+
+export async function deleteCourseChapter(
+  user: AuthenticatedRequestUser,
+  chapterId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM course_chapters WHERE id = $1",
+    [chapterId]
+  );
+  const chap = existing.rows[0];
+  if (!chap) throw new NotFoundError("Chapter not found");
+  await assertCohortAccess(user, chap.cohort_id);
+
+  await query("DELETE FROM course_chapters WHERE id = $1", [chap.id]);
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${chap.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return { deleted: true, id: chap.id };
+}
+
+export async function reorderCourseChapters(
+  user: AuthenticatedRequestUser,
+  cohortId: string,
+  orderedIds: string[]
+) {
+  await assertCohortAccess(user, cohortId);
+  const { transaction } = getDeps();
+
+  await transaction(async (tx) => {
+    await ensureELearningSchema(tx.query);
+    for (let i = 0; i < orderedIds.length; i += 1) {
+      await tx.query(
+        `
+          UPDATE course_chapters
+          SET chapter_order = $1, updated_at = NOW()
+          WHERE id = $2 AND cohort_id = $3
+        `,
+        [i + 1, orderedIds[i], cohortId]
+      );
+    }
+  });
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${cohortId}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return listCourseChapters(user, cohortId);
+}
+
+// ============================================================================
+// PHASE 4: LESSON DOWNLOADABLE RESOURCES (NEON S3 + POSTGRESQL)
+// ============================================================================
+
+function mapLessonResourceRow(row: Record<string, unknown>) {
+  return {
+    id: String(row.id),
+    lessonId: String(row.lesson_id),
+    mediaId: row.media_id ? String(row.media_id) : null,
+    documentId: row.document_id ? String(row.document_id) : null,
+    fileName: String(row.file_name),
+    description: row.description ? String(row.description) : "",
+    fileType: String(row.file_type),
+    sizeBytes: Number(row.size_bytes ?? 0),
+    url: row.url ? String(row.url) : null,
+    allowDownload: Boolean(row.allow_download ?? true),
+    uploadedBy: row.uploaded_by ? String(row.uploaded_by) : null,
+    createdAt: String(row.created_at),
+  };
+}
+
+export async function listLessonResources(
+  user: AuthenticatedRequestUser,
+  lessonId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const lessonRes = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
+    [lessonId]
+  );
+  const lesson = lessonRes.rows[0];
+  if (!lesson) throw new NotFoundError("Lesson not found");
+  await assertCohortAccess(user, lesson.cohort_id);
+
+  const res = await query<Record<string, unknown>>(
+    `
+      SELECT id, lesson_id, media_id, document_id, file_name, description,
+             file_type, size_bytes, url, allow_download, uploaded_by, created_at
+      FROM lesson_resources
+      WHERE lesson_id = $1
+      ORDER BY created_at DESC
+    `,
+    [lesson.id]
+  );
+
+  return res.rows.map(mapLessonResourceRow);
+}
+
+export async function createLessonResource(
+  user: AuthenticatedRequestUser,
+  lessonId: string,
+  input: {
+    fileName: string;
+    description?: string;
+    fileType: string;
+    sizeBytes?: number;
+    url?: string;
+    mediaId?: string;
+    documentId?: string;
+    allowDownload?: boolean;
+  }
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const lessonRes = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
+    [lessonId]
+  );
+  const lesson = lessonRes.rows[0];
+  if (!lesson) throw new NotFoundError("Lesson not found");
+  await assertCohortAccess(user, lesson.cohort_id);
+
+  const res = await query<Record<string, unknown>>(
+    `
+      INSERT INTO lesson_resources (
+        lesson_id, media_id, document_id, file_name, description,
+        file_type, size_bytes, url, allow_download, uploaded_by
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      RETURNING *
+    `,
+    [
+      lesson.id,
+      input.mediaId ?? null,
+      input.documentId ?? null,
+      input.fileName.trim(),
+      input.description?.trim() || null,
+      input.fileType.trim(),
+      input.sizeBytes ?? 0,
+      input.url?.trim() || null,
+      input.allowDownload ?? true,
+      user.id,
+    ]
+  );
+
+  const row = res.rows[0];
+  if (!row) throw new NotFoundError("Failed to create lesson resource");
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${lesson.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return mapLessonResourceRow(row);
+}
+
+export async function updateLessonResource(
+  user: AuthenticatedRequestUser,
+  resourceId: string,
+  input: {
+    fileName?: string;
+    description?: string | null;
+    allowDownload?: boolean;
+  }
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string }>(
+    `
+      SELECT lr.id, lm.cohort_id
+      FROM lesson_resources lr
+      INNER JOIN learning_materials lm ON lm.id = lr.lesson_id
+      WHERE lr.id = $1
+    `,
+    [resourceId]
+  );
+  const resRow = existing.rows[0];
+  if (!resRow) throw new NotFoundError("Lesson resource not found");
+  await assertCohortAccess(user, resRow.cohort_id);
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
+  if (input.fileName !== undefined) {
+    params.push(input.fileName.trim());
+    sets.push(`file_name = $${params.length}`);
+  }
+  if (input.description !== undefined) {
+    params.push(input.description ? input.description.trim() : null);
+    sets.push(`description = $${params.length}`);
+  }
+  if (input.allowDownload !== undefined) {
+    params.push(input.allowDownload);
+    sets.push(`allow_download = $${params.length}`);
+  }
+  if (sets.length === 0) {
+    throw new ValidationError("No resource fields provided to update");
+  }
+
+  params.push(resRow.id);
+  const updated = await query<Record<string, unknown>>(
+    `UPDATE lesson_resources SET ${sets.join(", ")} WHERE id = $${params.length} RETURNING *`,
+    params
+  );
+
+  const row = updated.rows[0];
+  if (!row) throw new NotFoundError("Lesson resource not found");
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${resRow.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return mapLessonResourceRow(row);
+}
+
+export async function deleteLessonResource(
+  user: AuthenticatedRequestUser,
+  resourceId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string }>(
+    `
+      SELECT lr.id, lm.cohort_id
+      FROM lesson_resources lr
+      INNER JOIN learning_materials lm ON lm.id = lr.lesson_id
+      WHERE lr.id = $1
+    `,
+    [resourceId]
+  );
+  const resRow = existing.rows[0];
+  if (!resRow) throw new NotFoundError("Lesson resource not found");
+  await assertCohortAccess(user, resRow.cohort_id);
+
+  await query("DELETE FROM lesson_resources WHERE id = $1", [resRow.id]);
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${resRow.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return { deleted: true, id: resRow.id };
+}
+
+// ============================================================================
+// PHASE 9: LEARNER LESSON BOOKMARKS & PERSONAL NOTES
+// ============================================================================
+
+export async function toggleLessonBookmark(
+  user: AuthenticatedRequestUser,
+  lessonId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const lessonRes = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
+    [lessonId]
+  );
+  const lesson = lessonRes.rows[0];
+  if (!lesson) throw new NotFoundError("Lesson not found");
+  await assertCohortAccess(user, lesson.cohort_id);
+
+  const existing = await query<{ material_id: string }>(
+    "SELECT material_id FROM lesson_bookmarks WHERE material_id = $1 AND participant_id = $2",
+    [lesson.id, user.id]
+  );
+
+  if (existing.rows.length > 0) {
+    await query(
+      "DELETE FROM lesson_bookmarks WHERE material_id = $1 AND participant_id = $2",
+      [lesson.id, user.id]
+    );
+    return { lessonId: lesson.id, bookmarked: false };
+  }
+
+  await query(
+    "INSERT INTO lesson_bookmarks (material_id, participant_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [lesson.id, user.id]
+  );
+  return { lessonId: lesson.id, bookmarked: true };
+}
+
+export async function saveLessonNote(
+  user: AuthenticatedRequestUser,
+  lessonId: string,
+  content: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const lessonRes = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
+    [lessonId]
+  );
+  const lesson = lessonRes.rows[0];
+  if (!lesson) throw new NotFoundError("Lesson not found");
+  await assertCohortAccess(user, lesson.cohort_id);
+
+  const res = await query<{ material_id: string; content: string; updated_at: string }>(
+    `
+      INSERT INTO lesson_notes (material_id, participant_id, content, updated_at)
+      VALUES ($1, $2, $3, NOW())
+      ON CONFLICT (material_id, participant_id) DO UPDATE
+      SET content = EXCLUDED.content,
+          updated_at = NOW()
+      RETURNING material_id, content, updated_at
+    `,
+    [lesson.id, user.id, content]
+  );
+
+  return {
+    lessonId: lesson.id,
+    content: res.rows[0]?.content ?? content,
+    updatedAt: String(res.rows[0]?.updated_at ?? new Date().toISOString()),
+  };
+}
+
+// ============================================================================
+// PHASE 10: AUTOMATED COURSE COMPLETION RULES & PUBLIC CERTIFICATE VERIFICATION
+// ============================================================================
+
+export async function evaluateCourseCompletionRules(
+  participantId: string,
+  cohortId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  // Resolve cohort, activity, program, and course completionRules
+  const metaRes = await query<Record<string, unknown>>(
+    `
+      SELECT c.id AS cohort_id, c.name AS cohort_name, c.activity_id,
+             pa.program_id, p.name AS program_name,
+             (
+               SELECT o.course_meta_json
+               FROM opportunities o
+               WHERE o.activity_id = c.activity_id OR o.program_id = pa.program_id
+               ORDER BY (o.activity_id = c.activity_id) DESC, o.updated_at DESC
+               LIMIT 1
+             ) AS course_meta_json
+      FROM cohorts c
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      INNER JOIN programs p ON p.id = pa.program_id
+      WHERE c.id = $1
+    `,
+    [cohortId]
+  );
+  const meta = metaRes.rows[0];
+  if (!meta) throw new NotFoundError("Cohort not found");
+
+  const courseMeta = (meta.course_meta_json as Record<string, unknown>) ?? {};
+  const rulesRaw = (courseMeta.completionRules as Record<string, unknown>) ?? {};
+  const certificateEnabled = courseMeta.certificateEnabled !== false;
+  const rules = {
+    requireAllLessons: rulesRaw.requireAllLessons !== false,
+    requireQuizzes: rulesRaw.requireQuizzes !== false,
+    requireAssignments: rulesRaw.requireAssignments !== false,
+    minOverallScore: Number(rulesRaw.minOverallScore ?? 70),
+  };
+
+  const [lessonsRes, quizzesRes, assignmentsRes, existingCertRes] = await Promise.all([
+    query<{ total: number; completed: number }>(
+      `
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (
+            WHERE EXISTS (
+              SELECT 1 FROM material_completions mc
+              WHERE mc.material_id = lm.id AND mc.participant_id = $2
+            )
+          )::int AS completed
+        FROM learning_materials lm
+        WHERE lm.cohort_id = $1
+      `,
+      [cohortId, participantId]
+    ),
+    query<{ total: number; passed_count: number; avg_pct: number | null }>(
+      `
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (
+            WHERE EXISTS (
+              SELECT 1 FROM quiz_attempts qa
+              WHERE qa.quiz_id = q.id AND qa.participant_id = $2 AND qa.passed = TRUE
+            )
+          )::int AS passed_count,
+          ROUND(AVG((
+            SELECT MAX(qa.percentage)
+            FROM quiz_attempts qa
+            WHERE qa.quiz_id = q.id AND qa.participant_id = $2
+          )))::int AS avg_pct
+        FROM course_quizzes q
+        WHERE q.cohort_id = $1
+      `,
+      [cohortId, participantId]
+    ),
+    query<{ total: number; submitted_count: number; avg_pct: number | null }>(
+      `
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (
+            WHERE EXISTS (
+              SELECT 1 FROM submissions s
+              WHERE s.assignment_id = a.id AND s.participant_id = $2
+                AND s.status IN ('submitted', 'late', 'graded', 'under_review')
+            )
+          )::int AS submitted_count,
+          ROUND(AVG((
+            SELECT CASE WHEN a.max_score > 0 AND s.score IS NOT NULL
+              THEN (s.score::numeric / a.max_score::numeric) * 100
+              ELSE NULL END
+            FROM submissions s
+            WHERE s.assignment_id = a.id AND s.participant_id = $2
+            LIMIT 1
+          )))::int AS avg_pct
+        FROM assignments a
+        WHERE a.cohort_id = $1
+      `,
+      [cohortId, participantId]
+    ),
+    query<Record<string, unknown>>(
+      "SELECT * FROM certificates WHERE participant_id = $1 AND cohort_id = $2 LIMIT 1",
+      [participantId, cohortId]
+    ),
+  ]);
+
+  const totalLessons = Number(lessonsRes.rows[0]?.total ?? 0);
+  const completedLessons = Number(lessonsRes.rows[0]?.completed ?? 0);
+  const totalQuizzes = Number(quizzesRes.rows[0]?.total ?? 0);
+  const passedQuizzes = Number(quizzesRes.rows[0]?.passed_count ?? 0);
+  const totalAssignments = Number(assignmentsRes.rows[0]?.total ?? 0);
+  const submittedAssignments = Number(assignmentsRes.rows[0]?.submitted_count ?? 0);
+
+  const scoreSamples: number[] = [];
+  if (quizzesRes.rows[0]?.avg_pct !== null && quizzesRes.rows[0]?.avg_pct !== undefined) {
+    scoreSamples.push(Number(quizzesRes.rows[0].avg_pct));
+  }
+  if (
+    assignmentsRes.rows[0]?.avg_pct !== null &&
+    assignmentsRes.rows[0]?.avg_pct !== undefined
+  ) {
+    scoreSamples.push(Number(assignmentsRes.rows[0].avg_pct));
+  }
+  const overallScore =
+    scoreSamples.length > 0
+      ? Math.round(scoreSamples.reduce((a, b) => a + b, 0) / scoreSamples.length)
+      : 100;
+
+  const lessonsOk =
+    !rules.requireAllLessons || (totalLessons > 0 && completedLessons >= totalLessons);
+  const quizzesOk = !rules.requireQuizzes || totalQuizzes === 0 || passedQuizzes >= totalQuizzes;
+  const assignmentsOk =
+    !rules.requireAssignments ||
+    totalAssignments === 0 ||
+    submittedAssignments >= totalAssignments;
+  const scoreOk = scoreSamples.length === 0 || overallScore >= rules.minOverallScore;
+
+  const hasAnyContent = totalLessons > 0 || totalQuizzes > 0 || totalAssignments > 0;
+  const eligible =
+    hasAnyContent && lessonsOk && quizzesOk && assignmentsOk && scoreOk;
+
+  let certificate = existingCertRes.rows[0] ?? null;
+
+  if (eligible) {
+    await query(
+      `
+        UPDATE enrollments
+        SET status = 'completed', progress_percent = 100
+        WHERE participant_id = $1 AND cohort_id = $2
+      `,
+      [participantId, cohortId]
+    );
+
+    if (certificateEnabled && !certificate) {
+      const year = new Date().getFullYear();
+      const rand = crypto.randomBytes(4).toString("hex").toUpperCase();
+      const verificationCode = `SONGA-${year}-${rand}`;
+      const certTitle = `${String(meta.cohort_name)} — ${String(meta.program_name)}`;
+
+      const inserted = await query<Record<string, unknown>>(
+        `
+          INSERT INTO certificates (
+            participant_id, cohort_id, title, issued_at, status, verification_code
+          )
+          VALUES ($1, $2, $3, NOW(), 'issued', $4)
+          RETURNING *
+        `,
+        [participantId, cohortId, certTitle, verificationCode]
+      );
+      certificate = inserted.rows[0] ?? null;
+
+      realtimeService.emitToRooms(
+        [`user:${participantId}`],
+        SOCKET_EVENTS.NOTIFICATION_NEW,
+        {
+          category: "Certificate",
+          cohortId,
+          verificationCode,
+        }
+      );
+    }
+
+    realtimeService.broadcastInvalidation({
+      rooms: [`user:${participantId}`, `cohort:${cohortId}`],
+      entity: "learning",
+      scope: "cohort",
+      domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+    });
+  }
+
+  return {
+    cohortId,
+    eligible,
+    certificateEnabled,
+    rules,
+    metrics: {
+      totalLessons,
+      completedLessons,
+      totalQuizzes,
+      passedQuizzes,
+      totalAssignments,
+      submittedAssignments,
+      overallScore,
+    },
+    checks: [
+      {
+        key: "lessons",
+        label: "Complete all required lessons",
+        passed: lessonsOk && totalLessons > 0,
+        detail: `${completedLessons}/${totalLessons} lessons`,
+      },
+      {
+        key: "quizzes",
+        label: "Pass required quizzes",
+        passed: quizzesOk,
+        detail:
+          totalQuizzes === 0
+            ? "No required quizzes"
+            : `${passedQuizzes}/${totalQuizzes} passed`,
+      },
+      {
+        key: "assignments",
+        label: "Submit required assignments",
+        passed: assignmentsOk,
+        detail:
+          totalAssignments === 0
+            ? "No required assignments"
+            : `${submittedAssignments}/${totalAssignments} submitted`,
+      },
+      {
+        key: "score",
+        label: `Minimum overall score (${rules.minOverallScore}%)`,
+        passed: scoreOk,
+        detail: `${overallScore}%`,
+      },
+    ],
+    certificate: certificate
+      ? {
+          id: String(certificate.id),
+          verificationCode: String(certificate.verification_code),
+          status: String(certificate.status),
+          issuedAt: certificate.issued_at ? String(certificate.issued_at) : null,
+        }
+      : null,
+  };
+}
+
+export async function verifyCertificateByCode(code: string) {
+  const { query } = getDeps();
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) {
+    throw new NotFoundError("Certificate verification code is required");
+  }
+
+  const res = await query<Record<string, unknown>>(
+    `
+      SELECT cert.id, cert.verification_code, cert.status::text AS status,
+             cert.title, cert.issued_at, cert.created_at,
+             CONCAT(u.first_name, ' ', u.last_name) AS learner_name,
+             c.name AS cohort_name,
+             p.name AS program_name
+      FROM certificates cert
+      INNER JOIN users u ON u.id = cert.participant_id
+      INNER JOIN cohorts c ON c.id = cert.cohort_id
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      INNER JOIN programs p ON p.id = pa.program_id
+      WHERE UPPER(cert.verification_code) = $1
+      LIMIT 1
+    `,
+    [normalized]
+  );
+
+  const row = res.rows[0];
+  if (!row) {
+    return {
+      valid: false,
+      verificationCode: normalized,
+      message: "No certificate found matching this verification code.",
+    };
+  }
+
+  const status = String(row.status);
+  const valid = status === "issued" || status === "approved";
+
+  return {
+    valid,
+    verificationCode: String(row.verification_code),
+    status,
+    learnerName: String(row.learner_name ?? "").trim(),
+    courseTitle: String(row.cohort_name ?? row.title ?? ""),
+    programName: String(row.program_name ?? ""),
+    issuedAt: row.issued_at ? String(row.issued_at) : String(row.created_at),
+    organization: "Songa Scholars Foundation",
+  };
+}
+
+export type QuizQuestionType =
+  | "multiple_choice"
+  | "multi_select"
+  | "true_false"
+  | "short_answer"
+  | "fill_blank"
+  | "matching";
+
+export interface QuizQuestion {
   id: string;
+  type?: QuizQuestionType;
   prompt: string;
-  options: string[];
-  correctIndex: number;
+  options?: string[];
+  correctIndex?: number;
+  correctIndices?: number[];
+  acceptedAnswers?: string[];
+  matchingPairs?: Array<{ left: string; right: string }>;
+  marks?: number;
+  explanation?: string;
+  imageUrl?: string;
+  difficulty?: "easy" | "medium" | "hard";
 }
 
 export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
@@ -1265,6 +2858,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
        INNER JOIN programs p ON p.id = o.program_id
        LEFT JOIN media_items m ON m.id = o.cover_media_id
        WHERE o.status != 'draft'
+         AND COALESCE(o.publish_status, 'published') = 'published'
        ORDER BY o.deadline ASC NULLS LAST, o.created_at DESC
        LIMIT 100`
     ),
@@ -1349,8 +2943,11 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
     cohortIds.length > 0
       ? query<Record<string, unknown>>(
-          `SELECT lm.id, lm.cohort_id, lm.title, lm.type::text AS type, lm.category,
+          `SELECT lm.id, lm.cohort_id, lm.chapter_id, lm.title, lm.type::text AS type, lm.category,
                   lm.url, lm.module_name, lm.lesson_order, lm.description,
+                  lm.content_markdown, lm.video_thumbnail_url, lm.video_transcript,
+                  lm.video_captions_url, lm.practical_instructions, lm.learning_objectives,
+                  COALESCE(lm.is_locked, FALSE) AS is_locked,
                   lm.duration_minutes, lm.added_at, m.url AS media_url
            FROM learning_materials lm
            LEFT JOIN media_items m ON m.id = lm.media_id
@@ -1481,20 +3078,104 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     mentorsByCohort.set(cid, list);
   }
 
-  const materials = materialsRes.rows.map((m) => ({
-    id: String(m.id),
-    cohortId: String(m.cohort_id),
-    title: String(m.title),
-    type: String(m.type),
-    category: String(m.category),
-    url: m.url ? String(m.url) : m.media_url ? String(m.media_url) : null,
-    moduleName: String(m.module_name ?? "Module 1"),
-    lessonOrder: Number(m.lesson_order ?? 1),
-    description: m.description ? String(m.description) : "",
-    durationMinutes: m.duration_minutes ? Number(m.duration_minutes) : null,
-    completed: completedMaterialIds.has(String(m.id)),
-    addedAt: String(m.added_at),
+  const [chaptersRes, lessonResourcesRes, bookmarksRes, notesRes] = await Promise.all([
+    cohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT id, cohort_id, title, description, cover_image_url, learning_objectives, chapter_order
+           FROM course_chapters
+           WHERE cohort_id = ANY($1::uuid[])
+           ORDER BY chapter_order ASC, created_at ASC`,
+          [cohortIds]
+        )
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    cohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT lr.id, lr.lesson_id, lr.document_id, lr.file_name, lr.description,
+                  lr.file_type, lr.size_bytes, lr.url, lr.allow_download, lr.created_at
+           FROM lesson_resources lr
+           INNER JOIN learning_materials lm ON lm.id = lr.lesson_id
+           WHERE lm.cohort_id = ANY($1::uuid[])
+           ORDER BY lr.created_at ASC`,
+          [cohortIds]
+        )
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    query<{ material_id: string }>(
+      "SELECT material_id FROM lesson_bookmarks WHERE participant_id = $1",
+      [user.id]
+    ),
+    query<{ material_id: string; content: string; updated_at: string }>(
+      "SELECT material_id, content, updated_at FROM lesson_notes WHERE participant_id = $1",
+      [user.id]
+    ),
+  ]);
+
+  const bookmarkedLessonIds = new Set(bookmarksRes.rows.map((b) => String(b.material_id)));
+  const noteByLessonId = new Map(
+    notesRes.rows.map((n) => [String(n.material_id), String(n.content ?? "")])
+  );
+  const resourcesByLessonId = new Map<string, Array<Record<string, unknown>>>();
+  for (const r of lessonResourcesRes.rows) {
+    const lid = String(r.lesson_id);
+    const list = resourcesByLessonId.get(lid) ?? [];
+    list.push({
+      id: String(r.id),
+      lessonId: lid,
+      documentId: r.document_id ? String(r.document_id) : null,
+      fileName: String(r.file_name),
+      description: r.description ? String(r.description) : "",
+      fileType: String(r.file_type),
+      sizeBytes: Number(r.size_bytes ?? 0),
+      url: r.url ? String(r.url) : null,
+      allowDownload: Boolean(r.allow_download ?? true),
+      createdAt: String(r.created_at),
+    });
+    resourcesByLessonId.set(lid, list);
+  }
+
+  const chapters = chaptersRes.rows.map((ch) => ({
+    id: String(ch.id),
+    cohortId: String(ch.cohort_id),
+    title: String(ch.title),
+    description: ch.description ? String(ch.description) : "",
+    coverImageUrl: ch.cover_image_url ? String(ch.cover_image_url) : null,
+    learningObjectives: Array.isArray(ch.learning_objectives)
+      ? (ch.learning_objectives as unknown[]).map((o) => String(o))
+      : [],
+    chapterOrder: Number(ch.chapter_order ?? 1),
   }));
+
+  const materials = materialsRes.rows.map((m) => {
+    const id = String(m.id);
+    return {
+      id,
+      cohortId: String(m.cohort_id),
+      chapterId: m.chapter_id ? String(m.chapter_id) : null,
+      title: String(m.title),
+      type: String(m.type),
+      category: String(m.category),
+      url: m.url ? String(m.url) : m.media_url ? String(m.media_url) : null,
+      moduleName: String(m.module_name ?? "Module 1"),
+      lessonOrder: Number(m.lesson_order ?? 1),
+      description: m.description ? String(m.description) : "",
+      contentMarkdown: m.content_markdown ? String(m.content_markdown) : "",
+      videoThumbnailUrl: m.video_thumbnail_url ? String(m.video_thumbnail_url) : null,
+      videoTranscript: m.video_transcript ? String(m.video_transcript) : "",
+      videoCaptionsUrl: m.video_captions_url ? String(m.video_captions_url) : null,
+      practicalInstructions: m.practical_instructions
+        ? String(m.practical_instructions)
+        : "",
+      learningObjectives: Array.isArray(m.learning_objectives)
+        ? (m.learning_objectives as unknown[]).map((o) => String(o))
+        : [],
+      isLocked: Boolean(m.is_locked ?? false),
+      durationMinutes: m.duration_minutes ? Number(m.duration_minutes) : null,
+      completed: completedMaterialIds.has(id),
+      bookmarked: bookmarkedLessonIds.has(id),
+      personalNote: noteByLessonId.get(id) ?? "",
+      resources: resourcesByLessonId.get(id) ?? [],
+      addedAt: String(m.added_at),
+    };
+  });
 
   const assignments = assignmentsRes.rows.map((a) => {
     const sub = submissionByAssignment.get(String(a.id));
@@ -1554,17 +3235,58 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     };
   });
 
+  const certByCohort = new Map(
+    certsRes.rows.map((c) => [
+      String(c.cohort_id),
+      { id: String(c.id), status: String(c.status) },
+    ])
+  );
+  const coverByActivity = new Map<string, string>();
+  const coverByProgram = new Map<string, string>();
+  for (const o of oppsRes.rows) {
+    if (o.cover_image_url) {
+      const img = String(o.cover_image_url);
+      if (o.activity_id && !coverByActivity.has(String(o.activity_id))) {
+        coverByActivity.set(String(o.activity_id), img);
+      }
+      if (o.program_id && !coverByProgram.has(String(o.program_id))) {
+        coverByProgram.set(String(o.program_id), img);
+      }
+    }
+  }
+
   const enrolledCourses = enrollsRes.rows.map((e) => {
     const cid = String(e.cohort_id);
     const cohortMats = materials.filter((m) => m.cohortId === cid);
     const completedCount = cohortMats.filter((m) => m.completed).length;
+    const totalLessons = cohortMats.length;
+    const nextLesson = cohortMats.find((m) => !m.completed) ?? cohortMats[0] ?? null;
+    const chapterSet = new Set(cohortMats.map((m) => m.moduleName || "Chapter 1"));
+    const completedMinutes = cohortMats
+      .filter((m) => m.completed)
+      .reduce((sum, m) => sum + Number(m.durationMinutes ?? 15), 0);
+    const totalMinutes = cohortMats.reduce(
+      (sum, m) => sum + Number(m.durationMinutes ?? 15),
+      0
+    );
+    const rawEnrollProgress = Number(e.progress_percent ?? 0);
+    const computedProgress =
+      totalLessons > 0
+        ? Math.round((completedCount / totalLessons) * 100)
+        : rawEnrollProgress;
+    const cert = certByCohort.get(cid) ?? null;
+    const coverImage =
+      (e.activity_id ? coverByActivity.get(String(e.activity_id)) : undefined) ??
+      coverByProgram.get(String(e.program_id)) ??
+      null;
+
     return {
       enrollmentId: String(e.enrollment_id),
       cohortId: cid,
       cohortName: String(e.cohort_name),
       cohortStatus: String(e.cohort_status),
       enrollmentStatus: String(e.enrollment_status),
-      progressPercent: Number(e.progress_percent ?? 0),
+      progressPercent: computedProgress,
       enrolledAt: String(e.enrolled_at),
       startDate: String(e.start_date),
       endDate: String(e.end_date),
@@ -1575,9 +3297,17 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       programName: String(e.program_name),
       programShortName: String(e.program_short_name),
       programSlug: String(e.program_slug),
+      coverImage,
       mentors: mentorsByCohort.get(cid) ?? [],
-      totalLessons: cohortMats.length,
+      totalChapters: chapterSet.size,
+      totalLessons,
       completedLessons: completedCount,
+      nextLessonId: nextLesson ? nextLesson.id : null,
+      nextLessonTitle: nextLesson ? nextLesson.title : null,
+      completedMinutes,
+      totalMinutes,
+      certificateId: cert ? cert.id : null,
+      certificateStatus: cert ? cert.status : null,
     };
   });
 
@@ -1702,6 +3432,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       updatedAt: String(a.updated_at),
     })),
     sessions,
+    chapters,
     materials,
     assignments,
     quizzes,
@@ -1742,6 +3473,43 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
   };
 }
 
+function computeQuizTotalMarks(questions: QuizQuestion[]): number {
+  return questions.reduce((sum, q) => sum + Number(q.marks ?? 1), 0);
+}
+
+function mapQuizRow(row: Record<string, unknown>) {
+  const qs = Array.isArray(row.questions_json)
+    ? (row.questions_json as QuizQuestion[])
+    : [];
+  const totalMarks =
+    Number(row.total_marks ?? 0) > 0
+      ? Number(row.total_marks)
+      : computeQuizTotalMarks(qs);
+  return {
+    id: String(row.id),
+    cohortId: String(row.cohort_id),
+    chapterId: row.chapter_id ? String(row.chapter_id) : null,
+    lessonId: row.lesson_id ? String(row.lesson_id) : null,
+    title: String(row.title),
+    description: row.description ? String(row.description) : "",
+    instructions: row.instructions ? String(row.instructions) : "",
+    timeLimitMinutes: row.time_limit_minutes ? Number(row.time_limit_minutes) : null,
+    totalMarks,
+    passingScore: Number(row.passing_score ?? 70),
+    maxAttempts: Number(row.max_attempts ?? 3),
+    availableFrom: row.available_from ? String(row.available_from) : null,
+    availableUntil: row.available_until ? String(row.available_until) : null,
+    randomizeQuestions: Boolean(row.randomize_questions ?? false),
+    showResultsImmediately: Boolean(row.show_results_immediately ?? true),
+    allowAnswerReview: Boolean(row.allow_answer_review ?? true),
+    questions: qs,
+    questionCount: qs.length,
+    attemptCount: Number(row.attempt_count ?? 0),
+    createdAt: String(row.created_at),
+    updatedAt: row.updated_at ? String(row.updated_at) : String(row.created_at),
+  };
+}
+
 export async function listQuizzes(
   user: AuthenticatedRequestUser,
   cohortId?: string
@@ -1752,21 +3520,45 @@ export async function listQuizzes(
     await assertCohortAccess(user, cohortId);
   }
   const res = cohortId
-    ? await query(
-        "SELECT * FROM course_quizzes WHERE cohort_id = $1 ORDER BY created_at ASC",
+    ? await query<Record<string, unknown>>(
+        `
+          SELECT q.*,
+            (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
+          FROM course_quizzes q
+          WHERE q.cohort_id = $1
+          ORDER BY q.created_at ASC
+        `,
         [cohortId]
       )
-    : await query("SELECT * FROM course_quizzes ORDER BY created_at DESC LIMIT 100");
-  return res.rows;
+    : await query<Record<string, unknown>>(
+        `
+          SELECT q.*,
+            (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
+          FROM course_quizzes q
+          ORDER BY q.created_at DESC
+          LIMIT 100
+        `
+      );
+  return res.rows.map(mapQuizRow);
 }
 
 export async function createQuiz(
   user: AuthenticatedRequestUser,
   input: {
     cohortId: string;
+    chapterId?: string;
+    lessonId?: string;
     title: string;
     description?: string;
+    instructions?: string;
+    timeLimitMinutes?: number;
     passingScore: number;
+    maxAttempts?: number;
+    availableFrom?: string;
+    availableUntil?: string;
+    randomizeQuestions?: boolean;
+    showResultsImmediately?: boolean;
+    allowAnswerReview?: boolean;
     questions: QuizQuestion[];
   }
 ) {
@@ -1774,19 +3566,42 @@ export async function createQuiz(
   const { query } = getDeps();
   await ensureELearningSchema(query);
 
-  const res = await query<{ id: string }>(
-    `INSERT INTO course_quizzes (cohort_id, title, description, questions_json, passing_score, created_by)
-     VALUES ($1, $2, $3, $4::jsonb, $5, $6)
-     RETURNING *`,
+  const totalMarks = computeQuizTotalMarks(input.questions);
+
+  const res = await query<Record<string, unknown>>(
+    `
+      INSERT INTO course_quizzes (
+        cohort_id, chapter_id, lesson_id, title, description, instructions,
+        time_limit_minutes, total_marks, passing_score, max_attempts,
+        available_from, available_until, randomize_questions,
+        show_results_immediately, allow_answer_review, questions_json, created_by
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17)
+      RETURNING *, 0::int AS attempt_count
+    `,
     [
       input.cohortId,
+      input.chapterId ?? null,
+      input.lessonId ?? null,
       input.title.trim(),
       input.description?.trim() || null,
-      JSON.stringify(input.questions),
+      input.instructions?.trim() || null,
+      input.timeLimitMinutes ?? null,
+      totalMarks,
       input.passingScore,
+      input.maxAttempts ?? 3,
+      input.availableFrom ?? null,
+      input.availableUntil ?? null,
+      input.randomizeQuestions ?? false,
+      input.showResultsImmediately ?? true,
+      input.allowAnswerReview ?? true,
+      JSON.stringify(input.questions),
       user.id,
     ]
   );
+
+  const row = res.rows[0];
+  if (!row) throw new NotFoundError("Quiz creation returned no row");
 
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${input.cohortId}`, "role:applicant", "role:participant"],
@@ -1795,13 +3610,283 @@ export async function createQuiz(
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
 
-  return res.rows[0];
+  return mapQuizRow(row);
+}
+
+export async function updateQuiz(
+  user: AuthenticatedRequestUser,
+  quizId: string,
+  input: {
+    chapterId?: string | null;
+    lessonId?: string | null;
+    title?: string;
+    description?: string | null;
+    instructions?: string | null;
+    timeLimitMinutes?: number | null;
+    passingScore?: number;
+    maxAttempts?: number;
+    availableFrom?: string | null;
+    availableUntil?: string | null;
+    randomizeQuestions?: boolean;
+    showResultsImmediately?: boolean;
+    allowAnswerReview?: boolean;
+    questions?: QuizQuestion[];
+  }
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM course_quizzes WHERE id = $1",
+    [quizId]
+  );
+  const quiz = existing.rows[0];
+  if (!quiz) throw new NotFoundError("Quiz not found");
+  await assertCohortAccess(user, quiz.cohort_id);
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
+  if (input.chapterId !== undefined) {
+    params.push(input.chapterId ?? null);
+    sets.push(`chapter_id = $${params.length}`);
+  }
+  if (input.lessonId !== undefined) {
+    params.push(input.lessonId ?? null);
+    sets.push(`lesson_id = $${params.length}`);
+  }
+  if (input.title !== undefined) {
+    params.push(input.title.trim());
+    sets.push(`title = $${params.length}`);
+  }
+  if (input.description !== undefined) {
+    params.push(input.description ? input.description.trim() : null);
+    sets.push(`description = $${params.length}`);
+  }
+  if (input.instructions !== undefined) {
+    params.push(input.instructions ? input.instructions.trim() : null);
+    sets.push(`instructions = $${params.length}`);
+  }
+  if (input.timeLimitMinutes !== undefined) {
+    params.push(input.timeLimitMinutes ?? null);
+    sets.push(`time_limit_minutes = $${params.length}`);
+  }
+  if (input.passingScore !== undefined) {
+    params.push(input.passingScore);
+    sets.push(`passing_score = $${params.length}`);
+  }
+  if (input.maxAttempts !== undefined) {
+    params.push(input.maxAttempts);
+    sets.push(`max_attempts = $${params.length}`);
+  }
+  if (input.availableFrom !== undefined) {
+    params.push(input.availableFrom ?? null);
+    sets.push(`available_from = $${params.length}`);
+  }
+  if (input.availableUntil !== undefined) {
+    params.push(input.availableUntil ?? null);
+    sets.push(`available_until = $${params.length}`);
+  }
+  if (input.randomizeQuestions !== undefined) {
+    params.push(input.randomizeQuestions);
+    sets.push(`randomize_questions = $${params.length}`);
+  }
+  if (input.showResultsImmediately !== undefined) {
+    params.push(input.showResultsImmediately);
+    sets.push(`show_results_immediately = $${params.length}`);
+  }
+  if (input.allowAnswerReview !== undefined) {
+    params.push(input.allowAnswerReview);
+    sets.push(`allow_answer_review = $${params.length}`);
+  }
+  if (input.questions !== undefined) {
+    params.push(JSON.stringify(input.questions));
+    sets.push(`questions_json = $${params.length}::jsonb`);
+    params.push(computeQuizTotalMarks(input.questions));
+    sets.push(`total_marks = $${params.length}`);
+  }
+
+  if (sets.length === 0) {
+    throw new ValidationError("No quiz fields provided to update");
+  }
+
+  sets.push("updated_at = NOW()");
+  params.push(quiz.id);
+
+  const res = await query<Record<string, unknown>>(
+    `
+      UPDATE course_quizzes
+      SET ${sets.join(", ")}
+      WHERE id = $${params.length}
+      RETURNING *,
+        (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = course_quizzes.id) AS attempt_count
+    `,
+    params
+  );
+
+  const row = res.rows[0];
+  if (!row) throw new NotFoundError("Quiz not found");
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${quiz.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return mapQuizRow(row);
+}
+
+export async function deleteQuiz(
+  user: AuthenticatedRequestUser,
+  quizId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{ id: string; cohort_id: string }>(
+    "SELECT id, cohort_id FROM course_quizzes WHERE id = $1",
+    [quizId]
+  );
+  const quiz = existing.rows[0];
+  if (!quiz) throw new NotFoundError("Quiz not found");
+  await assertCohortAccess(user, quiz.cohort_id);
+
+  await query("DELETE FROM course_quizzes WHERE id = $1", [quiz.id]);
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`cohort:${quiz.cohort_id}`, "role:applicant", "role:participant"],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return { deleted: true, id: quiz.id };
+}
+
+export async function listQuizResults(
+  user: AuthenticatedRequestUser,
+  quizId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const qRes = await query<{ id: string; cohort_id: string; title: string }>(
+    "SELECT id, cohort_id, title FROM course_quizzes WHERE id = $1",
+    [quizId]
+  );
+  const quiz = qRes.rows[0];
+  if (!quiz) throw new NotFoundError("Quiz not found");
+  await assertCohortAccess(user, quiz.cohort_id);
+
+  const res = await query<Record<string, unknown>>(
+    `
+      SELECT qa.id, qa.quiz_id, qa.participant_id, qa.attempt_number,
+             qa.answers_json, qa.score, qa.max_score, qa.percentage, qa.passed,
+             qa.grading_status, qa.feedback, qa.submitted_at, qa.graded_at,
+             CONCAT(u.first_name, ' ', u.last_name) AS learner_name,
+             u.email AS learner_email
+      FROM quiz_attempts qa
+      INNER JOIN users u ON u.id = qa.participant_id
+      WHERE qa.quiz_id = $1
+      ORDER BY qa.submitted_at DESC
+    `,
+    [quiz.id]
+  );
+
+  return res.rows.map((r) => {
+    const score = Number(r.score ?? 0);
+    const maxScore = Number(r.max_score ?? 0);
+    const percentage =
+      Number(r.percentage ?? 0) > 0
+        ? Number(r.percentage)
+        : maxScore > 0
+        ? Math.round((score / maxScore) * 100)
+        : 0;
+    return {
+      id: String(r.id),
+      quizId: String(r.quiz_id),
+      quizTitle: quiz.title,
+      participantId: String(r.participant_id),
+      learnerName: String(r.learner_name ?? "").trim(),
+      learnerEmail: String(r.learner_email ?? ""),
+      attemptNumber: Number(r.attempt_number ?? 1),
+      answers: (r.answers_json as Record<string, unknown>) ?? {},
+      score,
+      maxScore,
+      percentage,
+      passed: Boolean(r.passed),
+      gradingStatus: String(r.grading_status ?? "auto_graded"),
+      feedback: r.feedback ? String(r.feedback) : "",
+      submittedAt: String(r.submitted_at),
+      gradedAt: r.graded_at ? String(r.graded_at) : null,
+    };
+  });
+}
+
+export async function gradeQuizAttempt(
+  user: AuthenticatedRequestUser,
+  attemptId: string,
+  input: { score: number; feedback?: string }
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const existing = await query<{
+    id: string;
+    quiz_id: string;
+    cohort_id: string;
+    participant_id: string;
+    max_score: number;
+    passing_score: number;
+  }>(
+    `
+      SELECT qa.id, qa.quiz_id, q.cohort_id, qa.participant_id, qa.max_score, q.passing_score
+      FROM quiz_attempts qa
+      INNER JOIN course_quizzes q ON q.id = qa.quiz_id
+      WHERE qa.id = $1
+    `,
+    [attemptId]
+  );
+  const att = existing.rows[0];
+  if (!att) throw new NotFoundError("Quiz attempt not found");
+  await assertCohortAccess(user, att.cohort_id);
+
+  const maxScore = Math.max(1, Number(att.max_score ?? 1));
+  const clampedScore = Math.min(maxScore, Math.max(0, Math.round(input.score)));
+  const percentage = Math.round((clampedScore / maxScore) * 100);
+  const passed = percentage >= Number(att.passing_score ?? 70);
+
+  const updated = await query(
+    `
+      UPDATE quiz_attempts
+      SET score = $1,
+          percentage = $2,
+          passed = $3,
+          grading_status = 'graded',
+          graded_by = $4,
+          graded_at = NOW(),
+          feedback = $5
+      WHERE id = $6
+      RETURNING *
+    `,
+    [clampedScore, percentage, passed, user.id, input.feedback?.trim() || null, att.id]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${att.participant_id}`, `cohort:${att.cohort_id}`],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return updated.rows[0];
 }
 
 export async function attemptQuiz(
   user: AuthenticatedRequestUser,
   quizId: string,
-  answers: Record<string, number>
+  answers: Record<string, unknown>
 ) {
   const { query } = getDeps();
   await ensureELearningSchema(query);
@@ -1811,37 +3896,119 @@ export async function attemptQuiz(
     cohort_id: string;
     questions_json: QuizQuestion[];
     passing_score: number;
+    max_attempts: number;
   }>(
-    "SELECT id, cohort_id, questions_json, passing_score FROM course_quizzes WHERE id = $1",
+    "SELECT id, cohort_id, questions_json, passing_score, max_attempts FROM course_quizzes WHERE id = $1",
     [quizId]
   );
   const quiz = qRes.rows[0];
   if (!quiz) throw new NotFoundError("Quiz not found");
   await assertCohortAccess(user, quiz.cohort_id);
 
+  const priorRes = await query<{ count: number }>(
+    "SELECT COUNT(*)::int AS count FROM quiz_attempts WHERE quiz_id = $1 AND participant_id = $2",
+    [quiz.id, user.id]
+  );
+  const priorAttempts = priorRes.rows[0]?.count ?? 0;
+  const maxAttempts = Number(quiz.max_attempts ?? 3);
+  if (priorAttempts >= maxAttempts) {
+    throw new ValidationError(
+      `Maximum attempts (${maxAttempts}) reached for this quiz`
+    );
+  }
+
   const questions = Array.isArray(quiz.questions_json) ? quiz.questions_json : [];
-  const maxScore = questions.length;
+  let maxScore = 0;
   let score = 0;
+  let needsManualGrading = false;
+
   const review = questions.map((q) => {
-    const selected = answers[q.id];
-    const correct = selected === q.correctIndex;
-    if (correct) score += 1;
+    const qType = q.type ?? "multiple_choice";
+    const marks = Number(q.marks ?? 1);
+    maxScore += marks;
+    const rawAns = answers[q.id];
+    let correct = false;
+
+    if (qType === "multiple_choice" || qType === "true_false") {
+      correct = typeof rawAns === "number" && rawAns === q.correctIndex;
+    } else if (qType === "multi_select") {
+      const expected = [...(q.correctIndices ?? [])].sort((a, b) => a - b);
+      const selected = Array.isArray(rawAns)
+        ? [...rawAns.map((n) => Number(n))].sort((a, b) => a - b)
+        : [];
+      correct =
+        expected.length > 0 &&
+        expected.length === selected.length &&
+        expected.every((v, i) => v === selected[i]);
+    } else if (qType === "fill_blank") {
+      const text = typeof rawAns === "string" ? rawAns.trim().toLowerCase() : "";
+      const accepted = (q.acceptedAnswers ?? []).map((a) => a.trim().toLowerCase());
+      correct = text.length > 0 && accepted.includes(text);
+    } else if (qType === "short_answer") {
+      const accepted = (q.acceptedAnswers ?? []).map((a) => a.trim().toLowerCase());
+      if (accepted.length > 0) {
+        const text = typeof rawAns === "string" ? rawAns.trim().toLowerCase() : "";
+        correct = text.length > 0 && accepted.includes(text);
+      } else {
+        needsManualGrading = true;
+      }
+    } else if (qType === "matching") {
+      const pairs = q.matchingPairs ?? [];
+      const submittedMap =
+        rawAns && typeof rawAns === "object"
+          ? (rawAns as Record<string, string>)
+          : {};
+      correct =
+        pairs.length > 0 &&
+        pairs.every(
+          (p) =>
+            (submittedMap[p.left] ?? "").trim().toLowerCase() ===
+            p.right.trim().toLowerCase()
+        );
+    }
+
+    if (correct) score += marks;
+
     return {
       questionId: q.id,
-      selectedIndex: selected ?? null,
-      correctIndex: q.correctIndex,
+      type: qType,
+      selectedAnswer: rawAns ?? null,
+      correctIndex: q.correctIndex ?? null,
+      correctIndices: q.correctIndices ?? null,
+      acceptedAnswers: q.acceptedAnswers ?? null,
       correct,
+      marksAwarded: correct ? marks : 0,
+      maxMarks: marks,
+      explanation: q.explanation ?? null,
     };
   });
 
-  const pct = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
-  const passed = pct >= Number(quiz.passing_score ?? 70);
+  const roundedScore = Math.round(score);
+  const roundedMax = Math.max(1, Math.round(maxScore));
+  const pct = Math.round((roundedScore / roundedMax) * 100);
+  const passed = !needsManualGrading && pct >= Number(quiz.passing_score ?? 70);
+  const gradingStatus = needsManualGrading ? "pending_manual" : "auto_graded";
 
   const saved = await query(
-    `INSERT INTO quiz_attempts (quiz_id, participant_id, answers_json, score, max_score, passed)
-     VALUES ($1, $2, $3::jsonb, $4, $5, $6)
-     RETURNING *`,
-    [quiz.id, user.id, JSON.stringify(answers), score, maxScore, passed]
+    `
+      INSERT INTO quiz_attempts (
+        quiz_id, participant_id, attempt_number, answers_json,
+        score, max_score, percentage, passed, grading_status
+      )
+      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)
+      RETURNING *
+    `,
+    [
+      quiz.id,
+      user.id,
+      priorAttempts + 1,
+      JSON.stringify(answers),
+      roundedScore,
+      roundedMax,
+      pct,
+      passed,
+      gradingStatus,
+    ]
   );
 
   realtimeService.broadcastInvalidation({
@@ -1853,10 +4020,11 @@ export async function attemptQuiz(
 
   return {
     attempt: saved.rows[0],
-    score,
-    maxScore,
+    score: roundedScore,
+    maxScore: roundedMax,
     percent: pct,
     passed,
+    gradingStatus,
     review,
   };
 }
