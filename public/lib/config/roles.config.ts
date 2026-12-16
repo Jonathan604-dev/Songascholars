@@ -5,6 +5,7 @@ export interface DashboardNavItem {
   href: string;
   icon: string;
   section?: string;
+  children?: DashboardNavItem[];
 }
 
 export interface RoleDefinition {
@@ -97,7 +98,22 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
     programScopeLabel: "Assigned Programs",
     navItems: [
       { label: "Dashboard", href: "/coordinator", icon: "LayoutDashboard", section: "Overview" },
-      { label: "Courses", href: "/coordinator/programs", icon: "BookOpen", section: "Operations" },
+      {
+        label: "Course Management",
+        href: "/coordinator/programs",
+        icon: "BookOpen",
+        section: "Operations",
+        children: [
+          { label: "All Courses", href: "/coordinator/programs", icon: "BookOpen" },
+          { label: "Create New Course", href: "/coordinator/programs?action=create", icon: "Plus" },
+          { label: "Chapters & Modules", href: "/coordinator/programs?tab=curriculum", icon: "Layers" },
+          { label: "Quizzes & Exams", href: "/coordinator/assessments?tab=quizzes", icon: "ClipboardCheck" },
+          { label: "Assignments", href: "/coordinator/assessments?tab=assignments", icon: "FileCheck" },
+          { label: "Course Enrollments", href: "/coordinator/participants", icon: "Users" },
+          { label: "Certificates", href: "/coordinator/certificates", icon: "Award" },
+          { label: "Course Reports", href: "/coordinator/reports", icon: "BarChart3" },
+        ],
+      },
       { label: "Assessments & Grading", href: "/coordinator/assessments", icon: "ClipboardCheck", section: "Operations" },
       { label: "Applications", href: "/coordinator/applications", icon: "FileCheck", section: "Operations" },
       { label: "Participants", href: "/coordinator/participants", icon: "Users", section: "Operations" },

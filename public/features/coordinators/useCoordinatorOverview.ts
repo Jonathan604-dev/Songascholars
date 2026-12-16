@@ -3,7 +3,11 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { liveApplicationsApi, liveCoordinatorApi } from "@/lib/api/live-services";
-import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import {
+  buildScopedCacheKey,
+  getMemoryCachedEntry,
+  invalidateEntityCache,
+} from "@/lib/cache/idb-cache";
 import {
   connectRealtimeSocket,
   subscribeCacheInvalidation,
@@ -174,8 +178,13 @@ const RELEVANT_SOCKET_ENTITIES = new Set([
 ]);
 
 export function useCoordinatorOverview(userId: string | undefined) {
-  const [data, setData] = React.useState<CoordinatorOverviewData | null>(null);
-  const [isLoading, setIsLoading] = React.useState(true);
+  const initialCached = userId
+    ? getMemoryCachedEntry<CoordinatorOverviewData>(
+        buildScopedCacheKey(userId, "programs", "/programs/coordinator/overview")
+      )?.data ?? null
+    : null;
+  const [data, setData] = React.useState<CoordinatorOverviewData | null>(initialCached);
+  const [isLoading, setIsLoading] = React.useState(!initialCached);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [socketConnected, setSocketConnected] = React.useState(false);
@@ -228,7 +237,6 @@ export function useCoordinatorOverview(userId: string | undefined) {
 
     const onConnect = () => {
       setSocketConnected(true);
-      void fetchOverview({ forceFresh: true, silent: true });
     };
     const onDisconnect = () => setSocketConnected(false);
 

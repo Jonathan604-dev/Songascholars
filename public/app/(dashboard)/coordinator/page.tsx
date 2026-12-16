@@ -575,7 +575,7 @@ export default function CoordinatorDashboardPage() {
                               </p>
                             </div>
                             <Badge variant="orange">
-                              {app.status.replace(/_/g, " ")}
+                              {(app.status || "submitted").replace(/_/g, " ")}
                             </Badge>
                           </div>
 
@@ -739,7 +739,7 @@ export default function CoordinatorDashboardPage() {
                             <BookOpen className="h-3.5 w-3.5 text-[#EF863E]" />
                             <span>{act.name}</span>
                             <span className="text-[10px] font-bold uppercase text-[#64748B]">
-                              ({act.status.replace(/_/g, " ")})
+                              ({(act.status || "active").replace(/_/g, " ")})
                             </span>
                           </span>
                         ))}

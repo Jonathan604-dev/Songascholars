@@ -21,6 +21,7 @@ const CSRF_HEADER_NAME = "x-songa-csrf";
 
 let activeRefreshPromise: Promise<boolean> | null = null;
 let onUnauthorizedCallback: (() => void) | null = null;
+const inflightGets = new Map<string, Promise<unknown>>();
 
 export function setOnUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorizedCallback = handler;
@@ -95,6 +96,126 @@ export interface ApiFetchOptions extends Omit<RequestInit, "body"> {
   _isRetry?: boolean;
 }
 
+async function fetchAndCacheNetwork<T>(
+  path: string,
+  url: string,
+  method: string,
+  isGet: boolean,
+  userScope: string,
+  entity: string | undefined,
+  cacheKey: string | null,
+  cachedEtag: string | undefined,
+  options: ApiFetchOptions
+): Promise<T> {
+  const dedupeKey = isGet && !options._isRetry ? `${userScope}::${url}` : null;
+  if (dedupeKey && inflightGets.has(dedupeKey)) {
+    return inflightGets.get(dedupeKey) as Promise<T>;
+  }
+
+  const run = async (): Promise<T> => {
+    const headers: Record<string, string> = {
+      ...(options.headers as Record<string, string> | undefined),
+    };
+
+    if (options.body !== undefined && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    if (!isGet) {
+      const csrf = readCookie(CSRF_COOKIE_NAME);
+      if (csrf) headers[CSRF_HEADER_NAME] = csrf;
+    } else if (cachedEtag) {
+      headers["If-None-Match"] = cachedEtag;
+    }
+
+    const response = await fetch(url, {
+      ...options,
+      method,
+      credentials: "include",
+      headers,
+      body:
+        options.body !== undefined && typeof options.body !== "string"
+          ? JSON.stringify(options.body)
+          : (options.body as BodyInit | undefined),
+    });
+
+    // Conditional 304 Not Modified -> refresh TTL and return cached snapshot
+    if (response.status === 304 && cacheKey) {
+      const cached = await getCachedEntry<T>(cacheKey);
+      if (cached) {
+        const ttl =
+          options.ttlMs ??
+          (userScope === "public" ? DEFAULT_PUBLIC_TTL_MS : DEFAULT_PORTAL_TTL_MS);
+        await bumpCacheExpiry(cacheKey, ttl);
+        return cached.data;
+      }
+    }
+
+    // Single-flight transparent refresh on 401 Unauthorized
+    if (
+      response.status === 401 &&
+      !options._isRetry &&
+      !path.startsWith("/auth/login") &&
+      !path.startsWith("/auth/refresh")
+    ) {
+      const refreshed = await performSingleFlightRefresh();
+      if (refreshed) {
+        return apiFetch<T>(path, { ...options, _isRetry: true });
+      }
+
+      await clearPrivateIndexedDbCache();
+      onUnauthorizedCallback?.();
+      throw new ApiClientError("Session expired. Please sign in again.", 401, "UNAUTHORIZED");
+    }
+
+    if (!response.ok) {
+      let errorMessage = `Request failed with status ${response.status}`;
+      let errorCode = "API_ERROR";
+      let details: unknown;
+      try {
+        const errJson = (await response.json()) as {
+          error?: string;
+          code?: string;
+          details?: unknown;
+        };
+        if (errJson.error) errorMessage = errJson.error;
+        if (errJson.code) errorCode = errJson.code;
+        details = errJson.details;
+      } catch {
+        // Non-JSON error body
+      }
+      throw new ApiClientError(errorMessage, response.status, errorCode, details);
+    }
+
+    const data = (await response.json()) as T;
+
+    if (isGet && entity && !options.skipCache) {
+      await setCachedEntry({
+        userScope,
+        entity,
+        queryKey: path,
+        data,
+        etag: response.headers.get("etag") ?? undefined,
+        ttlMs: options.ttlMs,
+      });
+    } else if (!isGet && entity) {
+      await invalidateEntityCache(entity);
+    }
+
+    return data;
+  };
+
+  if (!dedupeKey) {
+    return run();
+  }
+
+  const p = run().finally(() => {
+    inflightGets.delete(dedupeKey);
+  });
+  inflightGets.set(dedupeKey, p);
+  return p;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {}
@@ -116,97 +237,31 @@ export async function apiFetch<T>(
       if (Date.now() < cached.expiresAt) {
         return cached.data;
       }
-    }
-  }
-
-  const headers: Record<string, string> = {
-    ...(options.headers as Record<string, string> | undefined),
-  };
-
-  if (options.body !== undefined && !headers["Content-Type"]) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  if (!isGet) {
-    const csrf = readCookie(CSRF_COOKIE_NAME);
-    if (csrf) headers[CSRF_HEADER_NAME] = csrf;
-  } else if (cachedEtag) {
-    headers["If-None-Match"] = cachedEtag;
-  }
-
-  const response = await fetch(url, {
-    ...options,
-    method,
-    credentials: "include",
-    headers,
-    body:
-      options.body !== undefined && typeof options.body !== "string"
-        ? JSON.stringify(options.body)
-        : (options.body as BodyInit | undefined),
-  });
-
-  // Conditional 304 Not Modified -> refresh TTL and return cached snapshot
-  if (response.status === 304 && cacheKey) {
-    const cached = await getCachedEntry<T>(cacheKey);
-    if (cached) {
-      const ttl =
-        options.ttlMs ??
-        (userScope === "public" ? DEFAULT_PUBLIC_TTL_MS : DEFAULT_PORTAL_TTL_MS);
-      await bumpCacheExpiry(cacheKey, ttl);
+      // True Stale-While-Revalidate: return stale data in 0ms and refresh silently in background
+      void fetchAndCacheNetwork<T>(
+        path,
+        url,
+        method,
+        isGet,
+        userScope,
+        entity,
+        cacheKey,
+        cachedEtag,
+        options
+      ).catch(() => undefined);
       return cached.data;
     }
   }
 
-  // Single-flight transparent refresh on 401 Unauthorized
-  if (
-    response.status === 401 &&
-    !options._isRetry &&
-    !path.startsWith("/auth/login") &&
-    !path.startsWith("/auth/refresh")
-  ) {
-    const refreshed = await performSingleFlightRefresh();
-    if (refreshed) {
-      return apiFetch<T>(path, { ...options, _isRetry: true });
-    }
-
-    await clearPrivateIndexedDbCache();
-    onUnauthorizedCallback?.();
-    throw new ApiClientError("Session expired. Please sign in again.", 401, "UNAUTHORIZED");
-  }
-
-  if (!response.ok) {
-    let errorMessage = `Request failed with status ${response.status}`;
-    let errorCode = "API_ERROR";
-    let details: unknown;
-    try {
-      const errJson = (await response.json()) as {
-        error?: string;
-        code?: string;
-        details?: unknown;
-      };
-      if (errJson.error) errorMessage = errJson.error;
-      if (errJson.code) errorCode = errJson.code;
-      details = errJson.details;
-    } catch {
-      // Non-JSON error body
-    }
-    throw new ApiClientError(errorMessage, response.status, errorCode, details);
-  }
-
-  const data = (await response.json()) as T;
-
-  if (isGet && entity && !options.skipCache) {
-    await setCachedEntry({
-      userScope,
-      entity,
-      queryKey: path,
-      data,
-      etag: response.headers.get("etag") ?? undefined,
-      ttlMs: options.ttlMs,
-    });
-  } else if (!isGet && entity) {
-    await invalidateEntityCache(entity);
-  }
-
-  return data;
+  return fetchAndCacheNetwork<T>(
+    path,
+    url,
+    method,
+    isGet,
+    userScope,
+    entity,
+    cacheKey,
+    cachedEtag,
+    options
+  );
 }

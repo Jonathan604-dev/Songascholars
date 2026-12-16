@@ -305,7 +305,7 @@ export function AnnouncementsList({
                     {item.title}
                   </p>
                   <Badge variant="outline" className="text-[10px] capitalize">
-                    {item.audience.replace(/_/g, " ")}
+                    {(item.audience || "all").replace(/_/g, " ")}
                   </Badge>
                 </div>
                 <p className="text-xs text-[#1E293B]">{item.body}</p>

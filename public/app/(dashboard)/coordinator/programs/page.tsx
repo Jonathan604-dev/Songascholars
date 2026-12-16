@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Archive,
@@ -10,6 +11,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Copy,
   Edit3,
   ExternalLink,
   Eye,
@@ -65,7 +67,11 @@ import { CourseAnalyticsPanel } from "@/features/coordinators/CourseAnalyticsPan
 import { CourseStructurePreviewModal } from "@/features/coordinators/CourseStructurePreviewModal";
 import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
-import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import {
+  buildScopedCacheKey,
+  getMemoryCachedEntry,
+  invalidateEntityCache,
+} from "@/lib/cache/idb-cache";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
@@ -127,6 +133,7 @@ function CoursesSkeleton() {
 }
 
 export default function CoordinatorCoursesPage() {
+  const searchParams = useSearchParams();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const scope = React.useMemo(
@@ -135,11 +142,37 @@ export default function CoordinatorCoursesPage() {
   );
   const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
 
-  const [isLoading, setIsLoading] = React.useState(true);
+  const initialSummary = user?.id
+    ? getMemoryCachedEntry<{
+        stats: CoursesSummaryStats;
+        courses: ManagedCourseRecord[];
+      }>(
+        buildScopedCacheKey(
+          user.id,
+          "programs",
+          "/programs/coordinator/courses/summary"
+        )
+      )?.data ?? null
+    : null;
+  const initialWs = user?.id
+    ? getMemoryCachedEntry<Record<string, unknown>>(
+        buildScopedCacheKey(user.id, "programs", "/programs/coordinator/workspace")
+      )?.data ?? null
+    : null;
+
+  const [isLoading, setIsLoading] = React.useState(!initialSummary);
   const [error, setError] = React.useState<string | null>(null);
-  const [summaryStats, setSummaryStats] = React.useState<CoursesSummaryStats | null>(null);
-  const [managedCourses, setManagedCourses] = React.useState<ManagedCourseRecord[]>([]);
-  const [courseLessons, setCourseLessons] = React.useState<LiveCourseLesson[]>([]);
+  const [summaryStats, setSummaryStats] = React.useState<CoursesSummaryStats | null>(
+    initialSummary?.stats ?? null
+  );
+  const [managedCourses, setManagedCourses] = React.useState<ManagedCourseRecord[]>(
+    initialSummary?.courses ?? []
+  );
+  const [courseLessons, setCourseLessons] = React.useState<LiveCourseLesson[]>(
+    Array.isArray(initialWs?.learningMaterials)
+      ? (initialWs.learningMaterials as LiveCourseLesson[])
+      : []
+  );
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
 
   // Filters
@@ -255,6 +288,21 @@ export default function CoordinatorCoursesPage() {
 
   const primaryProgram = scope.programs[0] ?? null;
 
+  React.useEffect(() => {
+    const action = searchParams?.get("action");
+    const tabParam = searchParams?.get("tab");
+    if (action === "create" && primaryProgram && !courseModalOpen) {
+      setTargetProgram(primaryProgram);
+      setEditingCourse(null);
+      setCourseModalOpen(true);
+    } else if (tabParam === "curriculum" && scope.cohorts.length > 0 && !chaptersCohort) {
+      setChaptersCohort({
+        id: scope.cohorts[0].id,
+        name: scope.cohorts[0].name,
+      });
+    }
+  }, [searchParams, primaryProgram, scope.cohorts]);
+
   const filteredCourses = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return managedCourses
@@ -288,6 +336,53 @@ export default function CoordinatorCoursesPage() {
     setTargetProgram(prog);
     setEditingCourse(course);
     setCourseModalOpen(true);
+  };
+
+  const handleDuplicateCourse = async (course: ManagedCourseRecord) => {
+    setUpdatingId(course.id);
+    try {
+      const meta = course.courseMeta ?? {};
+      const baseSlug = course.slug.replace(/-[a-z0-9]+$/, "") || "course";
+      await liveCoordinatorApi.createOpportunity({
+        slug: `${baseSlug}-copy-${Date.now().toString(36)}`,
+        title: `${course.title} (Copy)`,
+        subtitle: course.subtitle || undefined,
+        programId: course.programId,
+        activityId: course.activityId,
+        category: course.category || "Course",
+        summary: course.summary,
+        description: course.description,
+        location: course.location || "Kigali, Rwanda",
+        mode: course.mode || "online",
+        ageMin: course.ageMin || 15,
+        ageMax: course.ageMax || 35,
+        opensAt: new Date().toISOString(),
+        deadline:
+          course.deadline ||
+          new Date(Date.now() + 60 * 86400000).toISOString(),
+        status: "draft",
+        publishStatus: "draft",
+        level: (meta.level as string) || "beginner",
+        language: (meta.language as string) || "English",
+        estimatedHours: Number(meta.estimatedHours ?? 0),
+        requirements: course.requirements ?? [],
+        isFree: meta.isFree !== false,
+        priceAmount: Number(meta.priceAmount ?? 0),
+        certificateEnabled: meta.certificateEnabled !== false,
+        allowDownloads: meta.allowDownloads !== false,
+        allowQuizRetakes: meta.allowQuizRetakes !== false,
+      });
+      await invalidateEntityCache("opportunities");
+      await invalidateEntityCache("programs");
+      await syncAll(true);
+      toast.success(`Duplicated "${course.title}" as a draft.`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not duplicate course."
+      );
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   const handleQuickPublishStatus = async (
@@ -698,6 +793,16 @@ export default function CoordinatorCoursesPage() {
                             >
                               <Eye className="h-3 w-3" />
                               <span>Preview</span>
+                            </SecondaryButton>
+                            <SecondaryButton
+                              type="button"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => void handleDuplicateCourse(course)}
+                              className="h-7 px-2.5 text-[11px]"
+                            >
+                              <Copy className="h-3 w-3" />
+                              <span>Duplicate</span>
                             </SecondaryButton>
                             {matchedCohort && (
                               <SecondaryButton

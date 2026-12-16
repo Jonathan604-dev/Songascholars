@@ -73,9 +73,10 @@ export function StatusBadge({
   labelOverride,
   className,
 }: StatusBadgeProps) {
-  const key = status.toLowerCase();
+  const safeStatus = typeof status === "string" && status.trim() ? status : "active";
+  const key = safeStatus.toLowerCase();
   const mapped = STATUS_STYLE_MAP[key] ?? {
-    label: status.replace(/_/g, " "),
+    label: safeStatus.replace(/_/g, " "),
     variant: "neutral" as BadgeVariant,
   };
 

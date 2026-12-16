@@ -5,6 +5,7 @@ import type { NextFunction, Request, Response } from "express";
 import { getPool, type QueryExecutor } from "../config/database.js";
 import { SECURITY_CONSTANTS } from "../config/security.js";
 import type { AuthenticatedRequestUser, RoleKey } from "../types/index.js";
+import { cacheService } from "../services/cache.service.js";
 import { UnauthorizedError } from "../utils/errors.js";
 import { verifyAccessToken } from "../utils/jwt.js";
 
@@ -56,6 +57,14 @@ export async function authenticate(
     }
 
     const payload = verifyAccessToken(rawToken);
+    const cacheKey = `auth:session:${payload.sid}:${payload.sub}`;
+    const cachedUser = cacheService.get<AuthenticatedRequestUser>(cacheKey);
+    if (cachedUser) {
+      (req as AuthenticatedRequest).user = cachedUser;
+      next();
+      return;
+    }
+
     const query = getQuery();
 
     const sessionRes = await query<{
@@ -93,13 +102,15 @@ export async function authenticate(
       [row.user_id]
     );
 
-    (req as AuthenticatedRequest).user = {
+    const authUser: AuthenticatedRequestUser = {
       id: row.user_id,
       email: row.email,
       role: row.role,
       sessionId: row.session_id,
       assignedProgramIds: assignmentsRes.rows.map((r) => r.program_id),
     };
+    cacheService.set(cacheKey, authUser, 30);
+    (req as AuthenticatedRequest).user = authUser;
 
     next();
   } catch (err) {

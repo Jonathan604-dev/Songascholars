@@ -105,7 +105,7 @@ export function OpportunityCard({
             <MapPin className="h-3.5 w-3.5 text-[#EF863E]" aria-hidden="true" />
             <span>
               {opportunity.location} ·{" "}
-              {opportunity.mode.replace(/_/g, " ")}
+              {(opportunity.mode || "online").replace(/_/g, " ")}
             </span>
           </p>
           {!is2027 && (

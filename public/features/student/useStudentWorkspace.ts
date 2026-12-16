@@ -2,7 +2,11 @@
 
 import * as React from "react";
 import { liveLearningApi } from "@/lib/api/live-services";
-import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import {
+  buildScopedCacheKey,
+  getMemoryCachedEntry,
+  invalidateEntityCache,
+} from "@/lib/cache/idb-cache";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 
@@ -18,6 +22,32 @@ export interface StudentWorkspaceStats {
   certificatesCount: number;
   applicationsCount: number;
   openCoursesCount: number;
+}
+
+export interface CatalogCurriculumModule {
+  id: string;
+  title: string;
+  description: string;
+  order: number;
+  lessons: Array<{
+    id: string;
+    title: string;
+    type: string;
+    durationMinutes: number | null;
+    order: number;
+  }>;
+  quizzes: Array<{
+    id: string;
+    title: string;
+    passingScore: number;
+    questionCount: number;
+  }>;
+  assignments: Array<{
+    id: string;
+    title: string;
+    dueDate: string;
+    maxScore: number;
+  }>;
 }
 
 export interface StudentCatalogCourse {
@@ -44,6 +74,16 @@ export interface StudentCatalogCourse {
   deadline: string;
   status: string;
   coverImage: string | null;
+  level?: string;
+  duration?: string;
+  learningHours?: number | null;
+  instructor?: string;
+  language?: string;
+  totalChapters?: number;
+  totalLessons?: number;
+  totalQuizzes?: number;
+  totalAssignments?: number;
+  curriculum?: CatalogCurriculumModule[];
 }
 
 export interface StudentEnrolledCourse {
@@ -167,8 +207,19 @@ export interface StudentAssignmentItem {
   cohortName: string;
   title: string;
   description: string;
+  instructions?: string;
   dueDate: string;
   maxScore: number;
+  submissionFormat?: string;
+  allowedFileTypes?: string[];
+  maxFileSizeMb?: number;
+  starterFiles?: Array<{
+    fileName: string;
+    fileType?: string;
+    sizeBytes?: number;
+    url?: string;
+    documentId?: string;
+  }>;
   submission: {
     id: string;
     textResponse: string;
@@ -184,6 +235,7 @@ export interface StudentQuizQuestion {
   id: string;
   type?: string;
   prompt: string;
+  imageUrl?: string | null;
   options: string[];
   marks?: number;
   matchingLeft?: string[];
@@ -301,8 +353,13 @@ export interface StudentWorkspaceData {
 export function useStudentWorkspace() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const [data, setData] = React.useState<StudentWorkspaceData | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const initialCached = user?.id
+    ? getMemoryCachedEntry<StudentWorkspaceData>(
+        buildScopedCacheKey(user.id, "learning", "/learning/student/workspace")
+      )?.data ?? null
+    : null;
+  const [data, setData] = React.useState<StudentWorkspaceData | null>(initialCached);
+  const [loading, setLoading] = React.useState(!initialCached);
   const [error, setError] = React.useState<string | null>(null);
 
   const reload = React.useCallback(

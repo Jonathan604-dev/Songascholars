@@ -542,7 +542,7 @@ export function AssignmentBuilderModal({
                             {a.title}
                           </p>
                           <Badge variant="outline" className="text-[11px] uppercase">
-                            {a.assignmentType.replace("_", " ")}
+                            {(a.assignmentType || "written").replace(/_/g, " ")}
                           </Badge>
                           {chap && (
                             <Badge variant="outline" className="text-[11px]">
@@ -946,7 +946,7 @@ export function AssignmentBuilderModal({
                                 : "bg-[#14265B] text-white"
                             }
                           >
-                            {sub.status.replace(/_/g, " ")}
+                            {(sub.status || "submitted").replace(/_/g, " ")}
                           </Badge>
                           {sub.score !== null && (
                             <span className="font-bold text-[#14265B] dark:text-slate-100">

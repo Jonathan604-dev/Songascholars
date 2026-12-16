@@ -311,6 +311,18 @@ export const createAssignmentBodySchema = z
       .default("allow_with_flag"),
     rubric: z.array(rubricItemSchema).max(30).optional(),
     resourceUrl: z.string().trim().url().max(1500).optional(),
+    starterFiles: z
+      .array(
+        z.object({
+          fileName: z.string().trim().min(1).max(255),
+          fileType: z.string().trim().max(120).optional().default("application/octet-stream"),
+          sizeBytes: z.number().int().min(0).optional().default(0),
+          url: z.string().trim().max(2000).optional().default(""),
+          documentId: uuidSchema.optional(),
+        })
+      )
+      .max(20)
+      .optional(),
   })
   .strict();
 
@@ -336,6 +348,18 @@ export const updateAssignmentBodySchema = z
       .optional(),
     rubric: z.array(rubricItemSchema).max(30).optional(),
     resourceUrl: z.string().trim().url().max(1500).optional().nullable(),
+    starterFiles: z
+      .array(
+        z.object({
+          fileName: z.string().trim().min(1).max(255),
+          fileType: z.string().trim().max(120).optional().default("application/octet-stream"),
+          sizeBytes: z.number().int().min(0).optional().default(0),
+          url: z.string().trim().max(2000).optional().default(""),
+          documentId: uuidSchema.optional(),
+        })
+      )
+      .max(20)
+      .optional(),
   })
   .strict();
 

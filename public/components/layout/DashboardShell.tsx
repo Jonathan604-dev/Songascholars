@@ -46,6 +46,7 @@ import {
   MessageSquare,
   Newspaper,
   PieChart,
+  Plus,
   Quote,
   Receipt,
   Route,
@@ -95,7 +96,7 @@ import {
   getCoordinatorPortalBaseRoute,
   ROLES_CONFIG,
 } from "@/lib/config/roles.config";
-import { liveAuthApi } from "@/lib/api/live-services";
+import { liveAuthApi, liveCoordinatorApi, liveLearningApi } from "@/lib/api/live-services";
 import { clearPrivateIndexedDbCache } from "@/lib/cache/idb-cache";
 import { createEmptyLiveDatabase } from "@/lib/types/live-database";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -149,6 +150,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   ShoppingBag,
   Sliders,
   Star,
+  Plus,
   Target,
   TrendingUp,
   User: UserIcon,
@@ -204,11 +206,25 @@ export function DashboardSidebar({
     if (role !== "coordinator" || effectiveBaseRoute === "/coordinator") {
       return roleDef.navItems;
     }
+    const rewriteHref = (href: string) =>
+      href.replace(/^\/coordinator/, effectiveBaseRoute);
     return roleDef.navItems.map((item) => ({
       ...item,
-      href: item.href.replace(/^\/coordinator/, effectiveBaseRoute),
+      href: rewriteHref(item.href),
+      ...(item.children
+        ? {
+            children: item.children.map((ch) => ({
+              ...ch,
+              href: rewriteHref(ch.href),
+            })),
+          }
+        : {}),
     }));
   }, [role, roleDef.navItems, effectiveBaseRoute]);
+
+  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({
+    "Course Management": true,
+  });
   const groupedSections = React.useMemo(() => {
     const groups: { section: string; items: typeof navItems }[] = [];
     navItems.forEach((item) => {
@@ -224,6 +240,50 @@ export function DashboardSidebar({
   }, [navItems]);
 
   const isStudentPortal = role === "applicant";
+  const router = useRouter();
+
+  const handlePrefetchNav = React.useCallback(
+    (href: string) => {
+      router.prefetch(href);
+      const uid = activeUser?.id;
+      if (!uid) return;
+      if (role === "applicant") {
+        void liveLearningApi.getStudentWorkspace(uid).catch(() => undefined);
+        return;
+      }
+      if (role === "coordinator") {
+        if (href.endsWith("/assessments")) {
+          void liveCoordinatorApi.getAssessmentsHub(uid).catch(() => undefined);
+        } else if (href.endsWith("/certificates")) {
+          void liveCoordinatorApi.listCertificatesQueue(uid).catch(() => undefined);
+        } else if (href.endsWith("/programs")) {
+          void liveCoordinatorApi.getWorkspace(uid).catch(() => undefined);
+          void liveCoordinatorApi.getCoursesSummary(uid).catch(() => undefined);
+        } else if (href === effectiveBaseRoute) {
+          void liveCoordinatorApi.getOverview(uid).catch(() => undefined);
+        } else {
+          void liveCoordinatorApi.getWorkspace(uid).catch(() => undefined);
+        }
+      }
+    },
+    [router, activeUser?.id, role, effectiveBaseRoute]
+  );
+
+  // Warm core portal caches silently in background once per session so sidebar clicks are instant
+  React.useEffect(() => {
+    const uid = activeUser?.id;
+    if (!uid) return;
+    if (role === "applicant") {
+      void liveLearningApi.getStudentWorkspace(uid).catch(() => undefined);
+      return;
+    }
+    if (role === "coordinator") {
+      void liveCoordinatorApi.getWorkspace(uid).catch(() => undefined);
+      void liveCoordinatorApi.getCoursesSummary(uid).catch(() => undefined);
+      void liveCoordinatorApi.getAssessmentsHub(uid).catch(() => undefined);
+      void liveCoordinatorApi.listCertificatesQueue(uid).catch(() => undefined);
+    }
+  }, [activeUser?.id, role]);
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -318,16 +378,89 @@ export function DashboardSidebar({
                 ))}
               {group.items.map((item) => {
                 const Icon = ICON_MAP[item.icon] ?? LayoutDashboard;
+                const basePath = item.href.split("?")[0];
                 const isActive =
-                  item.href === effectiveBaseRoute
-                    ? pathname === item.href
-                    : pathname.startsWith(item.href);
+                  basePath === effectiveBaseRoute
+                    ? pathname === basePath
+                    : pathname.startsWith(basePath);
+
+                if (item.children && item.children.length > 0 && !collapsed) {
+                  const anyChildActive = item.children.some((ch) =>
+                    pathname.startsWith(ch.href.split("?")[0])
+                  );
+                  const isOpen = expandedGroups[item.label] ?? anyChildActive;
+                  return (
+                    <div key={item.label} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroups((prev) => ({
+                            ...prev,
+                            [item.label]: !isOpen,
+                          }))
+                        }
+                        className={cn(
+                          "relative flex w-full items-center justify-between gap-2 rounded-[8px] px-3 py-2 text-sm font-medium transition-colors cursor-pointer",
+                          anyChildActive
+                            ? "bg-[#1F3A7A] font-bold text-white"
+                            : "text-white/85 hover:bg-[#1F3A7A]/60 hover:text-white"
+                        )}
+                      >
+                        {anyChildActive && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-y-1.5 left-0 w-1 rounded-r-full bg-[#EF863E]"
+                          />
+                        )}
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {isOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                        )}
+                      </button>
+                      {isOpen && (
+                        <div className="ml-4 space-y-0.5 border-l border-white/15 pl-2.5">
+                          {item.children.map((ch) => {
+                            const ChildIcon = ICON_MAP[ch.icon] ?? BookOpen;
+                            const chPath = ch.href.split("?")[0];
+                            const chActive =
+                              !ch.href.includes("?") && pathname === chPath;
+                            return (
+                              <Link
+                                key={ch.href}
+                                href={ch.href}
+                                onClick={onNavigate}
+                                onMouseEnter={() => handlePrefetchNav(chPath)}
+                                onFocus={() => handlePrefetchNav(chPath)}
+                                className={cn(
+                                  "flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-xs font-medium transition-colors",
+                                  chActive
+                                    ? "bg-[#EF863E] font-bold text-white"
+                                    : "text-white/75 hover:bg-[#1F3A7A]/60 hover:text-white"
+                                )}
+                              >
+                                <ChildIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                <span className="truncate">{ch.label}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
 
                 const linkEl = (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={onNavigate}
+                    onMouseEnter={() => handlePrefetchNav(item.href)}
+                    onFocus={() => handlePrefetchNav(item.href)}
                     className={cn(
                       "relative flex items-center gap-3 rounded-[8px] px-3 py-2 text-sm font-medium transition-colors",
                       isActive

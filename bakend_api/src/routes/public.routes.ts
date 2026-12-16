@@ -12,6 +12,7 @@ import {
   getOpportunityBySlugController,
   getProgramBySlugController,
   getProgramsController,
+  getPublicMediaImageController,
   getShopProductsController,
   notifyMeController,
   registerEventController,
@@ -20,7 +21,7 @@ import {
   verifyCertificateController,
 } from "../controllers/public.controller.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
-import { slugParamSchema } from "../validators/common.validator.js";
+import { slugParamSchema, uuidParamSchema } from "../validators/common.validator.js";
 import {
   contactSubmitBodySchema,
   eventRsvpBodySchema,
@@ -78,6 +79,11 @@ publicRoutes.get(
 );
 publicRoutes.get("/shop/products", getShopProductsController);
 publicRoutes.get("/faq", getFaqController);
+publicRoutes.get(
+  "/media/:id/image",
+  validateRequest({ params: uuidParamSchema }),
+  getPublicMediaImageController
+);
 publicRoutes.get("/certificates/verify/:code", verifyCertificateController);
 
 // Public WRITE endpoints (rate-limited in app.ts + Zod .strict() + Socket.IO invalidation)

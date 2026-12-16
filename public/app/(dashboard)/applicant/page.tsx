@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Award,
@@ -11,10 +12,13 @@ import {
   Compass,
   GraduationCap,
   Info,
+  Layers,
   Play,
+  PlayCircle,
   Trophy,
   Video,
 } from "lucide-react";
+import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
@@ -23,7 +27,12 @@ import {
 } from "@/components/shared/CoverFlyerBanner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useStudentWorkspace } from "@/features/student/useStudentWorkspace";
+import {
+  useStudentWorkspace,
+  type StudentCatalogCourse,
+} from "@/features/student/useStudentWorkspace";
+import { liveLearningApi } from "@/lib/api/live-services";
+import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { formatDate } from "@/lib/utils/formatters";
 
 function StudentDashboardSkeleton() {
@@ -65,10 +74,46 @@ function formatDatePill(dateStr: string): { month: string; day: string } {
 }
 
 export default function ApplicantDashboardPage() {
-  const { user, data, loading, error } = useStudentWorkspace();
+  const router = useRouter();
+  const { user, data, loading, error, reload } = useStudentWorkspace();
+  const [enrollingId, setEnrollingId] = React.useState<string | null>(null);
 
   const enrolledCourses = data?.enrolledCourses ?? [];
   const catalogCourses = data?.catalogCourses ?? [];
+
+  const enrolledCohortIds = React.useMemo(
+    () => new Set(enrolledCourses.map((c) => c.cohortId)),
+    [enrolledCourses]
+  );
+
+  const availableCatalogCourses = React.useMemo(
+    () =>
+      catalogCourses.filter(
+        (c) => !c.cohortId || !enrolledCohortIds.has(c.cohortId)
+      ),
+    [catalogCourses, enrolledCohortIds]
+  );
+
+  const handleStartStudying = async (course: StudentCatalogCourse) => {
+    if (course.cohortId && enrolledCohortIds.has(course.cohortId)) {
+      router.push(`/applicant/my-courses/${course.cohortId}`);
+      return;
+    }
+    setEnrollingId(course.id);
+    try {
+      const res = await liveLearningApi.enrollInCourse(course.id);
+      await invalidateEntityCache("learning");
+      await reload(true);
+      toast.success(`You are enrolled in "${res.cohortName}". Starting classroom...`);
+      router.push(`/applicant/my-courses/${res.cohortId}`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not start this course."
+      );
+    } finally {
+      setEnrollingId(null);
+    }
+  };
   const materials = data?.materials ?? [];
   const sessions = data?.sessions ?? [];
   const attendanceRecords = data?.attendanceRecords ?? [];
@@ -138,7 +183,7 @@ export default function ApplicantDashboardPage() {
       items.push({
         id: `app-${app.id}`,
         kind: "started",
-        title: `Application (${app.status.replace(/_/g, " ")}): ${app.opportunityTitle}`,
+        title: `Application (${(app.status || "submitted").replace(/_/g, " ")}): ${app.opportunityTitle}`,
         date: app.updatedAt,
       });
     }
@@ -483,136 +528,178 @@ export default function ApplicantDashboardPage() {
 
             {/* Bottom Row: My Courses + Recent Activities */}
             <div className="grid gap-6 lg:grid-cols-12">
-              {/* My Courses */}
+              {/* My Courses & Available Published Courses */}
               <Card className="lg:col-span-7">
-                <CardContent className="p-5 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-serif text-lg font-bold text-[#14265B]">
-                      {enrolledCourses.length > 0
-                        ? "My Courses"
-                        : "Recommended Courses"}
-                    </h3>
-                    <Link
-                      href={
-                        enrolledCourses.length > 0
-                          ? "/applicant/my-courses"
-                          : "/applicant/courses"
-                      }
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E]"
-                    >
-                      <span>View All</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </div>
+                <CardContent className="p-5 space-y-5">
+                  {enrolledCourses.length > 0 && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+                          My Courses
+                        </h3>
+                        <Link
+                          href="/applicant/my-courses"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
+                        >
+                          <span>View All</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
 
-                  {enrolledCourses.length > 0 ? (
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                      {enrolledCourses.slice(0, 3).map((course) => {
-                        const isDone =
-                          course.enrollmentStatus === "completed" ||
-                          course.progressPercent >= 100;
-                        return (
-                          <div
-                            key={course.enrollmentId}
-                            className="flex flex-col justify-between overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white"
-                          >
-                            <CoverFlyerBanner
-                              src={DEFAULT_COVER_FLYER}
-                              alt={course.cohortName}
-                              size="thumb"
-                              className="h-24 rounded-none"
-                            />
-                            <div className="flex flex-1 flex-col justify-between space-y-3 p-3">
-                              <div>
-                                <p className="line-clamp-2 text-sm font-bold text-[#14265B]">
-                                  {course.cohortName}
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-[#64748B] truncate">
-                                  {course.programShortName}
-                                </p>
-                              </div>
-
-                              <div className="space-y-2">
-                                <div className="flex items-center gap-2">
-                                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#E6EAF4]">
-                                    <div
-                                      className="h-full rounded-full bg-[#14265B]"
-                                      style={{
-                                        width: `${Math.min(100, Math.max(0, course.progressPercent))}%`,
-                                      }}
-                                    />
-                                  </div>
-                                  <span className="text-[11px] font-bold text-[#14265B]">
-                                    {course.progressPercent}%
-                                  </span>
+                      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {enrolledCourses.map((course) => {
+                          const isDone =
+                            course.enrollmentStatus === "completed" ||
+                            course.progressPercent >= 100;
+                          return (
+                            <div
+                              key={course.enrollmentId}
+                              className="flex flex-col justify-between overflow-hidden rounded-[12px] border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900"
+                            >
+                              <CoverFlyerBanner
+                                src={course.coverImage || DEFAULT_COVER_FLYER}
+                                alt={course.cohortName}
+                                size="thumb"
+                                className="h-24 rounded-none"
+                              />
+                              <div className="flex flex-1 flex-col justify-between space-y-3 p-3">
+                                <div>
+                                  <p className="line-clamp-2 text-sm font-bold text-[#14265B] dark:text-slate-100">
+                                    {course.cohortName}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] text-[#64748B] dark:text-slate-400 truncate">
+                                    {course.programShortName}
+                                  </p>
                                 </div>
 
-                                {isDone ? (
-                                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#047857]">
-                                    <CheckCircle2 className="h-4 w-4" />
-                                    <span>Completed</span>
-                                  </span>
-                                ) : (
-                                  <Link
-                                    href={`/applicant/my-courses/${course.cohortId}`}
-                                    className="inline-flex w-full items-center justify-center rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
-                                  >
-                                    Continue
-                                  </Link>
-                                )}
+                                <div className="space-y-2">
+                                  <div className="flex items-center gap-2">
+                                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#E6EAF4] dark:bg-slate-800">
+                                      <div
+                                        className="h-full rounded-full bg-[#EF863E]"
+                                        style={{
+                                          width: `${Math.min(100, Math.max(0, course.progressPercent))}%`,
+                                        }}
+                                      />
+                                    </div>
+                                    <span className="text-[11px] font-bold text-[#14265B] dark:text-slate-100">
+                                      {course.progressPercent}%
+                                    </span>
+                                  </div>
+
+                                  {isDone ? (
+                                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#047857]">
+                                      <CheckCircle2 className="h-4 w-4" />
+                                      <span>Completed</span>
+                                    </span>
+                                  ) : (
+                                    <Link
+                                      href={`/applicant/my-courses/${course.cohortId}`}
+                                      className="inline-flex w-full items-center justify-center rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
+                                    >
+                                      Continue Learning
+                                    </Link>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : catalogCourses.length > 0 ? (
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                      {catalogCourses.slice(0, 3).map((course) => (
-                        <div
-                          key={course.id}
-                          className="flex flex-col justify-between overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white"
-                        >
-                          <CoverFlyerBanner
-                            src={course.coverImage || DEFAULT_COVER_FLYER}
-                            alt={course.title}
-                            size="thumb"
-                            className="h-24 rounded-none"
-                          />
-                          <div className="flex flex-1 flex-col justify-between space-y-3 p-3">
-                            <div>
-                              <p className="line-clamp-2 text-sm font-bold text-[#14265B]">
-                                {course.title}
-                              </p>
-                              <p className="mt-0.5 text-[11px] font-semibold text-[#C26227]">
-                                {course.programShortName}
-                              </p>
-                            </div>
-                            <Link
-                              href="/applicant/courses"
-                              className="inline-flex w-full items-center justify-center rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
-                            >
-                              Apply to Start
-                            </Link>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-[#CBD5E1] py-10 text-center">
-                      <BookOpen className="mb-2 h-7 w-7 text-[#94A3B8]" />
-                      <p className="text-sm font-semibold text-[#14265B]">
-                        No courses available yet
-                      </p>
-                      <Link
-                        href="/applicant/courses"
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#EF863E] hover:underline"
-                      >
-                        <Compass className="h-3.5 w-3.5" />
-                        <span>Browse Course Catalog</span>
-                      </Link>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
+
+                  {/* All Published Courses Posted by Admin */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+                        Available Courses ({availableCatalogCourses.length})
+                      </h3>
+                      <Link
+                        href="/applicant/courses"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
+                      >
+                        <span>Browse All</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+
+                    {availableCatalogCourses.length > 0 ? (
+                      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {availableCatalogCourses.map((course) => {
+                          const isBusy = enrollingId === course.id;
+                          return (
+                            <div
+                              key={course.id}
+                              className="flex flex-col justify-between overflow-hidden rounded-[12px] border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900"
+                            >
+                              <CoverFlyerBanner
+                                src={course.coverImage || DEFAULT_COVER_FLYER}
+                                alt={course.title}
+                                size="thumb"
+                                className="h-24 rounded-none"
+                              />
+                              <div className="flex flex-1 flex-col justify-between space-y-3 p-3">
+                                <div className="space-y-1">
+                                  <p className="line-clamp-2 text-sm font-bold text-[#14265B] dark:text-slate-100">
+                                    {course.title}
+                                  </p>
+                                  <p className="text-[11px] font-semibold text-[#C26227]">
+                                    {course.programShortName}
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#64748B] dark:text-slate-400">
+                                    <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
+                                      {course.level || "Beginner"}
+                                    </span>
+                                    {(course.duration || course.learningHours) && (
+                                      <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
+                                        {course.duration || `${course.learningHours}h`}
+                                      </span>
+                                    )}
+                                    {typeof course.totalChapters === "number" &&
+                                      course.totalChapters > 0 && (
+                                        <span className="inline-flex items-center gap-0.5 font-medium">
+                                          <Layers className="h-3 w-3 text-[#EF863E]" />
+                                          {course.totalChapters}m · {course.totalLessons ?? 0}l
+                                        </span>
+                                      )}
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleStartStudying(course)}
+                                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#EF863E] disabled:opacity-60"
+                                >
+                                  <PlayCircle className="h-3.5 w-3.5" />
+                                  <span>{isBusy ? "Starting..." : "Start Studying"}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : enrolledCourses.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-[#CBD5E1] py-10 text-center">
+                        <BookOpen className="mb-2 h-7 w-7 text-[#94A3B8]" />
+                        <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
+                          No courses available yet
+                        </p>
+                        <Link
+                          href="/applicant/courses"
+                          className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#EF863E] hover:underline"
+                        >
+                          <Compass className="h-3.5 w-3.5" />
+                          <span>Browse Course Catalog</span>
+                        </Link>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[#64748B] dark:text-slate-400">
+                        You are enrolled in all currently published courses.
+                      </p>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
 

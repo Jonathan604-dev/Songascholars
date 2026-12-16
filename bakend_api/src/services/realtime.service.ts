@@ -71,6 +71,7 @@ export function broadcastInvalidation(params: {
   };
 
   cacheService.invalidatePrefix("coordinator:");
+  cacheService.invalidatePrefix("learning:");
 
   emitToRooms(params.rooms, SOCKET_EVENTS.CACHE_INVALIDATE, payload);
   if (params.domainEvent) {

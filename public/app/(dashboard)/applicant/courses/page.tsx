@@ -8,8 +8,12 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
+  Clock,
   Eye,
+  FileText,
   Globe,
+  Layers,
   MapPin,
   PlayCircle,
   Search,
@@ -49,6 +53,13 @@ import {
 import { liveLearningApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { formatDate } from "@/lib/utils/formatters";
+
+function formatCourseMode(mode: string): string {
+  const m = (mode || "").toLowerCase();
+  if (m === "online") return "E-learning";
+  if (m === "hybrid") return "Hybrid";
+  return "In-person";
+}
 
 function CatalogSkeleton() {
   return (
@@ -229,7 +240,28 @@ export default function ApplicantCoursesPage() {
                         <p className="line-clamp-3 text-sm text-[#475569] dark:text-slate-300">
                           {course.summary}
                         </p>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
+                            {course.level || "Beginner"}
+                          </span>
+                          {(course.duration || course.learningHours) && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
+                              <Clock className="h-3 w-3" />
+                              {course.duration || `${course.learningHours} Hours`}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                            {formatCourseMode(course.mode)}
+                          </span>
+                        </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-[#64748B] dark:text-slate-400">
+                          {typeof course.totalChapters === "number" && course.totalChapters > 0 && (
+                            <span className="inline-flex items-center gap-1 font-medium text-[#14265B] dark:text-slate-200">
+                              <Layers className="h-3.5 w-3.5 text-[#EF863E]" />
+                              {course.totalChapters} {course.totalChapters === 1 ? "Module" : "Modules"} ·{" "}
+                              {course.totalLessons ?? 0} {course.totalLessons === 1 ? "Lesson" : "Lessons"}
+                            </span>
+                          )}
                           <span className="inline-flex items-center gap-1">
                             {course.mode === "online" ? (
                               <Globe className="h-3.5 w-3.5" />
@@ -244,10 +276,6 @@ export default function ApplicantCoursesPage() {
                               {formatDate(course.deadline)}
                             </span>
                           )}
-                          <span className="inline-flex items-center gap-1">
-                            <Users className="h-3.5 w-3.5" />
-                            Ages {course.ageMin}–{course.ageMax}
-                          </span>
                         </div>
                       </CardContent>
                       <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] dark:border-slate-800 pt-3">
@@ -297,11 +325,11 @@ export default function ApplicantCoursesPage() {
           open={Boolean(detailsCourse)}
           onOpenChange={(open) => !open && setDetailsCourse(null)}
         >
-          <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
             {detailsCourse && (
               <>
                 <DialogHeader>
-                  <DialogTitle className="text-[#14265B] dark:text-slate-100">
+                  <DialogTitle className="text-xl font-bold text-[#14265B] dark:text-slate-100">
                     {detailsCourse.title}
                   </DialogTitle>
                   <DialogDescription>
@@ -309,15 +337,142 @@ export default function ApplicantCoursesPage() {
                     {detailsCourse.location}
                   </DialogDescription>
                 </DialogHeader>
-                <div className="space-y-4">
+                <div className="space-y-5">
                   <CoverFlyerBanner
                     src={detailsCourse.coverImage || DEFAULT_COVER_FLYER}
                     alt={detailsCourse.title}
                     size="modal"
                   />
+
+                  {/* Level, Duration & Mode Pills */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
+                      {detailsCourse.level || "Beginner"}
+                    </span>
+                    {(detailsCourse.duration || detailsCourse.learningHours) && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F1F5F9] px-3 py-1 text-xs font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
+                        <Clock className="h-3.5 w-3.5" />
+                        {detailsCourse.duration || `${detailsCourse.learningHours} Hours`}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      {formatCourseMode(detailsCourse.mode)}
+                    </span>
+                    {detailsCourse.instructor && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] px-3 py-1 text-xs font-medium text-[#475569] dark:border-slate-700 dark:text-slate-300">
+                        <Users className="h-3.5 w-3.5" />
+                        {detailsCourse.instructor}
+                      </span>
+                    )}
+                  </div>
+
                   <p className="text-sm leading-relaxed text-[#334155] dark:text-slate-200">
                     {detailsCourse.description || detailsCourse.summary}
                   </p>
+
+                  {/* Course Curriculum */}
+                  <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 dark:border-slate-800 dark:bg-slate-900/70">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-base font-bold text-[#14265B] dark:text-slate-100">
+                        Course curriculum
+                      </h4>
+                      <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
+                        {detailsCourse.totalChapters ?? detailsCourse.curriculum?.length ?? 0}{" "}
+                        {(detailsCourse.totalChapters ?? detailsCourse.curriculum?.length ?? 0) === 1
+                          ? "Module"
+                          : "Modules"}{" "}
+                        · {detailsCourse.totalLessons ?? 0} Lessons
+                        {(detailsCourse.totalQuizzes ?? 0) > 0
+                          ? ` · ${detailsCourse.totalQuizzes} Quizzes`
+                          : ""}
+                        {(detailsCourse.totalAssignments ?? 0) > 0
+                          ? ` · ${detailsCourse.totalAssignments} Assignments`
+                          : ""}
+                      </span>
+                    </div>
+
+                    {detailsCourse.curriculum && detailsCourse.curriculum.length > 0 ? (
+                      <div className="space-y-4">
+                        {detailsCourse.curriculum.map((mod, idx) => {
+                          const hasModulePrefix = /^module\s+\d+/i.test(mod.title);
+                          const heading = hasModulePrefix
+                            ? mod.title
+                            : `Module ${idx + 1}: ${mod.title}`;
+                          return (
+                            <div
+                              key={mod.id}
+                              className="rounded-[10px] border border-[#E5E7EB] bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/60"
+                            >
+                              <h5 className="text-sm font-bold text-[#14265B] dark:text-slate-100">
+                                {heading}
+                              </h5>
+                              {mod.description && (
+                                <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
+                                  {mod.description}
+                                </p>
+                              )}
+                              <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-sm text-[#334155] dark:text-slate-200">
+                                {mod.lessons.map((lesson, lIdx) => (
+                                  <li key={lesson.id}>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span>
+                                        {/^lesson\s+\d+/i.test(lesson.title)
+                                          ? lesson.title
+                                          : `Lesson ${lIdx + 1}: ${lesson.title}`}
+                                      </span>
+                                      <span className="text-xs text-[#64748B] dark:text-slate-400">
+                                        {lesson.type}
+                                        {lesson.durationMinutes
+                                          ? ` · ${lesson.durationMinutes} min`
+                                          : ""}
+                                      </span>
+                                    </div>
+                                  </li>
+                                ))}
+                                {mod.quizzes.map((quiz) => (
+                                  <li key={quiz.id}>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-1.5 font-medium text-[#14265B] dark:text-slate-100">
+                                        <ClipboardCheck className="h-3.5 w-3.5 text-[#EF863E]" />
+                                        {quiz.title}
+                                      </span>
+                                      <span className="text-xs text-[#64748B] dark:text-slate-400">
+                                        Quiz · {quiz.questionCount} questions
+                                      </span>
+                                    </div>
+                                  </li>
+                                ))}
+                                {mod.assignments.map((asg) => (
+                                  <li key={asg.id}>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-1.5 font-medium text-[#14265B] dark:text-slate-100">
+                                        <FileText className="h-3.5 w-3.5 text-[#14265B] dark:text-blue-400" />
+                                        {asg.title}
+                                      </span>
+                                      <span className="text-xs text-[#64748B] dark:text-slate-400">
+                                        Assignment · {asg.maxScore} pts
+                                      </span>
+                                    </div>
+                                  </li>
+                                ))}
+                                {mod.lessons.length === 0 &&
+                                  mod.quizzes.length === 0 &&
+                                  mod.assignments.length === 0 && (
+                                    <li className="text-xs italic text-[#64748B] dark:text-slate-400">
+                                      Sessions will appear here as they are added.
+                                    </li>
+                                  )}
+                              </ul>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-[#64748B] dark:text-slate-400">
+                        Curriculum modules are being finalized by the instructor.
+                      </p>
+                    )}
+                  </div>
                   {detailsCourse.benefits.length > 0 && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">

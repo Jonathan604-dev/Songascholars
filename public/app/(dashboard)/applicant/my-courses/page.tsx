@@ -241,6 +241,26 @@ export default function ApplicantMyCoursesPage() {
               })}
             </div>
 
+            {/* Overall Progress Bar (Live) */}
+            {courses.length > 0 && (
+              <Card className="border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900">
+                <CardContent className="p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#14265B] dark:text-slate-100">
+                      Overall Progress
+                    </span>
+                    <span className="text-sm font-bold text-[#14265B] dark:text-[#EF863E]">
+                      {data?.stats?.averageProgressPercent ?? 0}%
+                    </span>
+                  </div>
+                  <Progress
+                    value={Math.min(100, data?.stats?.averageProgressPercent ?? 0)}
+                    className="h-2.5"
+                  />
+                </CardContent>
+              </Card>
+            )}
+
             {/* Continue Learning Spotlight */}
             {spotlightCourse && (
               <div className="rounded-xl bg-[#14265B] text-white p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">

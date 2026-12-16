@@ -61,6 +61,13 @@ export function buildScopedCacheKey(
   return `${userScope || "public"}::${entity}::${queryKey}`;
 }
 
+export function getMemoryCachedEntry<T>(
+  key: string
+): CachedRecord<T> | null {
+  const mem = memoryCache.get(key);
+  return mem ? (mem as CachedRecord<T>) : null;
+}
+
 export async function getCachedEntry<T>(
   key: string
 ): Promise<CachedRecord<T> | null> {

@@ -307,6 +307,14 @@ export function StudentQuizDialog({
                     </Badge>
                   </div>
 
+                  {q.imageUrl && (
+                    <img
+                      src={q.imageUrl}
+                      alt={`Question ${idx + 1} visual`}
+                      className="max-h-56 w-full rounded-lg border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-950"
+                    />
+                  )}
+
                   {(qType === "multiple_choice" || qType === "true_false") && (
                     <div className="space-y-1.5">
                       {q.options.map((opt, optIdx) => {

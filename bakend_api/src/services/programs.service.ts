@@ -603,6 +603,10 @@ export async function getCoordinatorCoursesSummary(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined
 ) {
+  const cacheKey = `coordinator:courses-summary:${user.id}:${scope ?? "assigned"}`;
+  const cached = cacheService.get<Record<string, unknown>>(cacheKey);
+  if (cached) return cached;
+
   const { query } = getDeps();
   await ensureCourseLmsColumns(query);
 
@@ -645,7 +649,11 @@ export async function getCoordinatorCoursesSummary(
                 o.age_min, o.age_max, o.location, o.mode::text AS mode,
                 o.deadline, o.start_date, o.status::text AS status,
                 o.publish_status, o.course_meta_json, o.created_at, o.updated_at,
-                m.url AS cover_image_url,
+                CASE
+                  WHEN m.id IS NULL THEN NULL
+                  WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${process.env.BACKEND_PUBLIC_URL || "http://localhost:4000"}/api/v1/public/media/' || m.id::text || '/image'
+                  ELSE m.url
+                END AS cover_image_url,
                 p.name AS program_name, pa.name AS activity_name
          FROM opportunities o
          INNER JOIN programs p ON p.id = o.program_id
@@ -764,7 +772,7 @@ export async function getCoordinatorCoursesSummary(
     quizzes_count: 0,
   };
 
-  return {
+  const summaryResult = {
     stats: {
       totalCourses: courses.length,
       publishedCourses: courses.filter((c) => c.publishStatus === "published").length,
@@ -781,6 +789,8 @@ export async function getCoordinatorCoursesSummary(
     },
     courses,
   };
+  cacheService.set(cacheKey, summaryResult, 45);
+  return summaryResult;
 }
 
 export async function getProgramKpiReports() {
@@ -2236,11 +2246,12 @@ export async function getCourseStructurePreview(
 
   let chapters: Array<Record<string, unknown>> = [];
   let lessons: Array<Record<string, unknown>> = [];
+  let lessonResources: Array<Record<string, unknown>> = [];
   let quizzes: Array<Record<string, unknown>> = [];
   let assignments: Array<Record<string, unknown>> = [];
 
   if (cohortId) {
-    const [chRes, lmRes, qzRes, asgRes] = await Promise.all([
+    const [chRes, lmRes, lrRes, qzRes, asgRes] = await Promise.all([
       query<Record<string, unknown>>(
         `
           SELECT id, title, description, learning_objectives, chapter_order
@@ -2253,7 +2264,10 @@ export async function getCourseStructurePreview(
       query<Record<string, unknown>>(
         `
           SELECT lm.id, lm.chapter_id, lm.module_name, lm.title, lm.type::text AS type,
-                 lm.lesson_order, lm.duration_minutes, COALESCE(lm.is_locked, FALSE) AS is_locked,
+                 lm.url, lm.description, lm.content_markdown, lm.video_thumbnail_url,
+                 lm.video_transcript, lm.video_captions_url,
+                 lm.practical_instructions, lm.lesson_order, lm.duration_minutes,
+                 COALESCE(lm.is_locked, FALSE) AS is_locked,
                  (SELECT COUNT(*)::int FROM lesson_resources lr WHERE lr.lesson_id = lm.id) AS resource_count
           FROM learning_materials lm
           WHERE lm.cohort_id = $1
@@ -2263,8 +2277,24 @@ export async function getCourseStructurePreview(
       ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
       query<Record<string, unknown>>(
         `
-          SELECT id, chapter_id, lesson_id, title, passing_score,
+          SELECT lr.id, lr.lesson_id, lr.file_name, lr.description, lr.file_type,
+                 lr.size_bytes, lr.url, lr.allow_download
+          FROM lesson_resources lr
+          INNER JOIN learning_materials lm ON lm.id = lr.lesson_id
+          WHERE lm.cohort_id = $1
+          ORDER BY lr.created_at ASC
+        `,
+        [cohortId]
+      ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+      query<Record<string, unknown>>(
+        `
+          SELECT id, chapter_id, lesson_id, title, description, passing_score,
+                 time_limit_minutes, max_attempts,
+                 COALESCE(randomize_questions, FALSE) AS randomize_questions,
+                 COALESCE(show_results_immediately, TRUE) AS show_results_immediately,
+                 COALESCE(allow_answer_review, TRUE) AS allow_answer_review,
                  COALESCE(total_marks, 0) AS total_marks,
+                 COALESCE(questions_json, '[]'::jsonb) AS questions_json,
                  jsonb_array_length(COALESCE(questions_json, '[]'::jsonb))::int AS question_count
           FROM course_quizzes
           WHERE cohort_id = $1
@@ -2274,9 +2304,15 @@ export async function getCourseStructurePreview(
       ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
       query<Record<string, unknown>>(
         `
-          SELECT id, chapter_id, lesson_id, title,
+          SELECT id, chapter_id, lesson_id, title, description,
                  COALESCE(assignment_type, 'written') AS assignment_type,
-                 due_date, max_score
+                 due_date::text AS due_date, max_score,
+                 COALESCE(passing_score, 60) AS passing_score,
+                 COALESCE(submission_format, 'both') AS submission_format,
+                 COALESCE(allowed_file_types, ARRAY['pdf','docx','pptx','zip','png','jpg']::text[]) AS allowed_file_types,
+                 COALESCE(max_file_size_mb, 15) AS max_file_size_mb,
+                 COALESCE(starter_files_json, '[]'::jsonb) AS starter_files_json,
+                 COALESCE(rubric_json, '[]'::jsonb) AS rubric_json
           FROM assignments
           WHERE cohort_id = $1
           ORDER BY due_date ASC
@@ -2286,9 +2322,83 @@ export async function getCourseStructurePreview(
     ]);
     chapters = chRes.rows;
     lessons = lmRes.rows;
+    lessonResources = lrRes.rows;
     quizzes = qzRes.rows;
     assignments = asgRes.rows;
   }
+
+  const resourcesByLesson = new Map<string, Array<Record<string, unknown>>>();
+  for (const lr of lessonResources) {
+    const lid = String(lr.lesson_id);
+    const list = resourcesByLesson.get(lid) ?? [];
+    list.push({
+      id: String(lr.id),
+      fileName: String(lr.file_name ?? "Resource"),
+      description: lr.description ? String(lr.description) : "",
+      fileType: lr.file_type ? String(lr.file_type) : "",
+      sizeBytes: Number(lr.size_bytes ?? 0),
+      url: String(lr.url ?? ""),
+      allowDownload: lr.allow_download !== false,
+    });
+    resourcesByLesson.set(lid, list);
+  }
+
+  const mapLesson = (l: Record<string, unknown>) => {
+    const lid = String(l.id);
+    return {
+      id: lid,
+      chapterId: l.chapter_id ? String(l.chapter_id) : null,
+      moduleName: l.module_name ? String(l.module_name) : "",
+      title: String(l.title),
+      type: String(l.type),
+      url: l.url ? String(l.url) : "",
+      description: l.description ? String(l.description) : "",
+      contentMarkdown: l.content_markdown ? String(l.content_markdown) : "",
+      videoThumbnailUrl: l.video_thumbnail_url ? String(l.video_thumbnail_url) : "",
+      videoTranscript: l.video_transcript ? String(l.video_transcript) : "",
+      videoCaptionsUrl: l.video_captions_url ? String(l.video_captions_url) : "",
+      practicalInstructions: l.practical_instructions ? String(l.practical_instructions) : "",
+      order: Number(l.lesson_order ?? 1),
+      durationMinutes: l.duration_minutes ? Number(l.duration_minutes) : null,
+      isLocked: Boolean(l.is_locked ?? false),
+      resourceCount: Number(l.resource_count ?? 0),
+      resources: resourcesByLesson.get(lid) ?? [],
+    };
+  };
+
+  const mapQuiz = (q: Record<string, unknown>) => ({
+    id: String(q.id),
+    chapterId: q.chapter_id ? String(q.chapter_id) : null,
+    title: String(q.title),
+    description: q.description ? String(q.description) : "",
+    timeLimitMinutes: q.time_limit_minutes ? Number(q.time_limit_minutes) : null,
+    maxAttempts: q.max_attempts ? Number(q.max_attempts) : 3,
+    randomizeQuestions: Boolean(q.randomize_questions ?? false),
+    showResultsImmediately: q.show_results_immediately !== false,
+    allowAnswerReview: q.allow_answer_review !== false,
+    questionCount: Number(q.question_count ?? 0),
+    totalMarks: Number(q.total_marks ?? 0),
+    passingScore: Number(q.passing_score ?? 70),
+    questions: Array.isArray(q.questions_json) ? q.questions_json : [],
+  });
+
+  const mapAssignment = (a: Record<string, unknown>) => ({
+    id: String(a.id),
+    chapterId: a.chapter_id ? String(a.chapter_id) : null,
+    title: String(a.title),
+    description: a.description ? String(a.description) : "",
+    assignmentType: String(a.assignment_type ?? "written"),
+    dueDate: String(a.due_date ?? ""),
+    maxScore: Number(a.max_score ?? 100),
+    passingScore: Number(a.passing_score ?? 60),
+    submissionFormat: String(a.submission_format ?? "both"),
+    allowedFileTypes: Array.isArray(a.allowed_file_types)
+      ? (a.allowed_file_types as unknown[]).map((v) => String(v))
+      : ["pdf", "docx", "pptx", "zip", "png", "jpg"],
+    maxFileSizeMb: Number(a.max_file_size_mb ?? 15),
+    starterFiles: Array.isArray(a.starter_files_json) ? a.starter_files_json : [],
+    rubric: Array.isArray(a.rubric_json) ? a.rubric_json : [],
+  });
 
   const mappedChapters = chapters.map((ch) => {
     const chId = String(ch.id);
@@ -2307,33 +2417,13 @@ export async function getCourseStructurePreview(
             String(l.chapter_id ?? "") === chId ||
             (!l.chapter_id && String(l.module_name ?? "") === chTitle)
         )
-        .map((l) => ({
-          id: String(l.id),
-          title: String(l.title),
-          type: String(l.type),
-          order: Number(l.lesson_order ?? 1),
-          durationMinutes: l.duration_minutes ? Number(l.duration_minutes) : null,
-          isLocked: Boolean(l.is_locked ?? false),
-          resourceCount: Number(l.resource_count ?? 0),
-        })),
+        .map(mapLesson),
       quizzes: quizzes
         .filter((q) => String(q.chapter_id ?? "") === chId)
-        .map((q) => ({
-          id: String(q.id),
-          title: String(q.title),
-          questionCount: Number(q.question_count ?? 0),
-          totalMarks: Number(q.total_marks ?? 0),
-          passingScore: Number(q.passing_score ?? 70),
-        })),
+        .map(mapQuiz),
       assignments: assignments
         .filter((a) => String(a.chapter_id ?? "") === chId)
-        .map((a) => ({
-          id: String(a.id),
-          title: String(a.title),
-          assignmentType: String(a.assignment_type ?? "written"),
-          dueDate: String(a.due_date),
-          maxScore: Number(a.max_score ?? 100),
-        })),
+        .map(mapAssignment),
     };
   });
 
@@ -2346,35 +2436,15 @@ export async function getCourseStructurePreview(
         (!l.chapter_id || !chapterIdSet.has(String(l.chapter_id))) &&
         !chapterTitleSet.has(String(l.module_name ?? ""))
     )
-    .map((l) => ({
-      id: String(l.id),
-      title: String(l.title),
-      type: String(l.type),
-      order: Number(l.lesson_order ?? 1),
-      durationMinutes: l.duration_minutes ? Number(l.duration_minutes) : null,
-      isLocked: Boolean(l.is_locked ?? false),
-      resourceCount: Number(l.resource_count ?? 0),
-    }));
+    .map(mapLesson);
 
   const generalQuizzes = quizzes
     .filter((q) => !q.chapter_id || !chapterIdSet.has(String(q.chapter_id)))
-    .map((q) => ({
-      id: String(q.id),
-      title: String(q.title),
-      questionCount: Number(q.question_count ?? 0),
-      totalMarks: Number(q.total_marks ?? 0),
-      passingScore: Number(q.passing_score ?? 70),
-    }));
+    .map(mapQuiz);
 
   const generalAssignments = assignments
     .filter((a) => !a.chapter_id || !chapterIdSet.has(String(a.chapter_id)))
-    .map((a) => ({
-      id: String(a.id),
-      title: String(a.title),
-      assignmentType: String(a.assignment_type ?? "written"),
-      dueDate: String(a.due_date),
-      maxScore: Number(a.max_score ?? 100),
-    }));
+    .map(mapAssignment);
 
   const titleStr = String(course.title ?? "").trim();
   const descStr = String(course.description ?? course.summary ?? "").trim();

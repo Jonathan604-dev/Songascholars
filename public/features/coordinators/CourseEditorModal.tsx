@@ -2,23 +2,35 @@
 
 import * as React from "react";
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
+  Award,
   BookOpen,
+  Captions,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
+  Copy,
+  ExternalLink,
+  Eye,
+  FileCheck2,
+  Image as ImageIcon,
+  Layers,
   Link2,
+  Paperclip,
   Plus,
-  Settings,
+  Trash2,
   Upload,
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
 import { FormField } from "@/components/forms/FormField";
 import { CoverFlyerPicker } from "@/components/forms/CoverFlyerPicker";
-import { DEFAULT_COVER_FLYER } from "@/components/shared/CoverFlyerBanner";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,6 +48,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
@@ -74,24 +87,138 @@ export interface ManagedCourseRecord {
   updatedAt: string;
 }
 
+interface DraftChapter {
+  tempId: string;
+  existingId?: string;
+  title: string;
+  description: string;
+  objectivesText: string;
+}
+
+interface DraftLessonAttachment {
+  tempId: string;
+  existingId?: string;
+  fileName: string;
+  fileType: string;
+  sizeBytes: number;
+  documentId?: string;
+  url?: string;
+}
+
 interface DraftChapterLesson {
   tempId: string;
+  existingId?: string;
+  chapterTempId: string;
   moduleName: string;
   title: string;
-  type: "video" | "pdf" | "slides" | "document" | "link";
+  type:
+    | "video"
+    | "text"
+    | "pdf"
+    | "slides"
+    | "practical"
+    | "document"
+    | "link"
+    | "mixed";
   url: string;
   mediaId?: string;
   uploadedFileName?: string;
   uploading?: boolean;
+  imageUrl: string;
+  uploadingImage?: boolean;
   durationMinutes: string;
   description: string;
+  contentMarkdown: string;
+  practicalInstructions: string;
+  videoTranscript: string;
+  videoCaptionsUrl: string;
+  uploadingCaptions?: boolean;
+  attachments: DraftLessonAttachment[];
+  uploadingAttachment?: boolean;
 }
+
+interface DraftQuizQuestion {
+  id: string;
+  type: "multiple_choice" | "multi_select" | "true_false" | "short_answer" | "fill_blank";
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  correctIndices: number[];
+  acceptedAnswer: string;
+  marks: number;
+  explanation: string;
+  imageUrl: string;
+  uploadingImage?: boolean;
+}
+
+interface DraftQuiz {
+  tempId: string;
+  existingId?: string;
+  chapterTempId: string;
+  title: string;
+  description: string;
+  timeLimitMinutes: string;
+  passingScore: string;
+  maxAttempts: string;
+  randomizeQuestions: boolean;
+  showResultsImmediately: boolean;
+  allowAnswerReview: boolean;
+  questions: DraftQuizQuestion[];
+}
+
+interface DraftRubricItem {
+  criterion: string;
+  maxMarks: number;
+}
+
+interface DraftAssignment {
+  tempId: string;
+  existingId?: string;
+  chapterTempId: string;
+  title: string;
+  assignmentType: string;
+  description: string;
+  instructions: string;
+  dueDate: string;
+  maxScore: string;
+  passingScore: string;
+  submissionFormat: string;
+  allowedFileTypesText: string;
+  maxFileSizeMb: string;
+  starterFiles: DraftLessonAttachment[];
+  uploadingStarter?: boolean;
+  rubric: DraftRubricItem[];
+}
+
+type WizardStep =
+  | "info"
+  | "curriculum"
+  | "lessons"
+  | "quizzes"
+  | "assignments"
+  | "certificates"
+  | "publish";
 
 function splitLines(val: string): string[] {
   return val
     .split(/\r?\n|,/)
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+function makeEmptyDraftQuestion(): DraftQuizQuestion {
+  return {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    type: "multiple_choice",
+    prompt: "",
+    options: ["", "", "", ""],
+    correctIndex: 0,
+    correctIndices: [0],
+    acceptedAnswer: "",
+    marks: 1,
+    explanation: "",
+    imageUrl: "",
+  };
 }
 
 export interface CourseEditorModalProps {
@@ -113,22 +240,24 @@ export function CourseEditorModal({
   editingCourse,
   onSaved,
 }: CourseEditorModalProps) {
-  const [tab, setTab] = React.useState<"basic" | "settings" | "chapters" | "summary">("basic");
+  const [step, setStep] = React.useState<WizardStep>("info");
   const [showOptionalDetails, setShowOptionalDetails] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
-  // Basic Info
+  // Step 1: Course Information
   const [activityId, setActivityId] = React.useState("");
   const [title, setTitle] = React.useState("");
   const [subtitle, setSubtitle] = React.useState("");
-  const [category, setCategory] = React.useState("Course");
+  const [category, setCategory] = React.useState("");
   const [summary, setSummary] = React.useState("");
   const [description, setDescription] = React.useState("");
-  const [coverImage, setCoverImage] = React.useState(DEFAULT_COVER_FLYER);
-  const [level, setLevel] = React.useState<"beginner" | "intermediate" | "advanced">("beginner");
+  const [coverImage, setCoverImage] = React.useState("");
+  const [level, setLevel] = React.useState<"beginner" | "intermediate" | "advanced">(
+    "beginner"
+  );
   const [language, setLanguage] = React.useState("English");
-  const [durationLabel, setDurationLabel] = React.useState("6 weeks");
-  const [estimatedHours, setEstimatedHours] = React.useState("18");
+  const [durationLabel, setDurationLabel] = React.useState("");
+  const [estimatedHours, setEstimatedHours] = React.useState("");
   const [instructorName, setInstructorName] = React.useState("");
   const [targetAudience, setTargetAudience] = React.useState("");
   const [tagsText, setTagsText] = React.useState("");
@@ -137,22 +266,16 @@ export function CourseEditorModal({
   const [prerequisitesText, setPrerequisitesText] = React.useState("");
   const [requirementsText, setRequirementsText] = React.useState("");
 
-  // Settings
+  // Step 6: Completion, Certificates & Delivery Settings
   const [location, setLocation] = React.useState("Kigali, Rwanda");
   const [mode, setMode] = React.useState<"in_person" | "online" | "hybrid">("online");
   const [isFree, setIsFree] = React.useState(true);
   const [priceAmount, setPriceAmount] = React.useState("0");
-  const [maxLearners, setMaxLearners] = React.useState("60");
-  const [startDate, setStartDate] = React.useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
-  const [endDate, setEndDate] = React.useState(() =>
-    new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10)
-  );
-  const [deadline, setDeadline] = React.useState(() =>
-    new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
-  );
-  const [accessDurationDays, setAccessDurationDays] = React.useState("180");
+  const [maxLearners, setMaxLearners] = React.useState("");
+  const [startDate, setStartDate] = React.useState("");
+  const [endDate, setEndDate] = React.useState("");
+  const [deadline, setDeadline] = React.useState("");
+  const [accessDurationDays, setAccessDurationDays] = React.useState("");
   const [ageMin, setAgeMin] = React.useState("15");
   const [ageMax, setAgeMax] = React.useState("35");
   const [certificateEnabled, setCertificateEnabled] = React.useState(true);
@@ -162,14 +285,46 @@ export function CourseEditorModal({
   const [requireQuizzes, setRequireQuizzes] = React.useState(true);
   const [requireAssignments, setRequireAssignments] = React.useState(true);
   const [minOverallScore, setMinOverallScore] = React.useState("70");
+  const [certificateSignatoryName, setCertificateSignatoryName] = React.useState(
+    "Songa Scholars Foundation"
+  );
+  const [certificateSignatoryTitle, setCertificateSignatoryTitle] = React.useState(
+    "Program Director"
+  );
+  const [step7PreviewTab, setStep7PreviewTab] = React.useState<
+    "summary" | "learner" | "certificate"
+  >("summary");
+  // Optional Kickoff / Live Orientation Session quick-add
+  const [scheduleKickoffSession, setScheduleKickoffSession] = React.useState(false);
+  const [kickoffTitle, setKickoffTitle] = React.useState("");
+  const [kickoffDate, setKickoffDate] = React.useState("");
+  const [kickoffStartTime, setKickoffStartTime] = React.useState("10:00");
+  const [kickoffEndTime, setKickoffEndTime] = React.useState("11:30");
+  const [kickoffLocation, setKickoffLocation] = React.useState("Online / Kigali");
+  const [kickoffMeetingLink, setKickoffMeetingLink] = React.useState("");
   const [publishStatus, setPublishStatus] = React.useState<
     "draft" | "under_review" | "published" | "unpublished" | "archived"
   >("published");
 
-  // Initial Chapters & Videos (for new courses)
+  // Step 2: Course Curriculum (Chapters / Modules)
+  const [draftChapters, setDraftChapters] = React.useState<DraftChapter[]>([]);
+  // Step 3: Lessons & Videos
   const [draftLessons, setDraftLessons] = React.useState<DraftChapterLesson[]>([]);
+  // Step 4: Quizzes & Exams
+  const [draftQuizzes, setDraftQuizzes] = React.useState<DraftQuiz[]>([]);
+  // Step 5: Assignments
+  const [draftAssignments, setDraftAssignments] = React.useState<DraftAssignment[]>([]);
 
-  // Track modal open transition so background SWR/Socket refreshes NEVER wipe user inputs
+  // Full Edit Support state (existing cohort + deleted IDs + loading state)
+  const [loadingCurriculum, setLoadingCurriculum] = React.useState(false);
+  const [editingCohortId, setEditingCohortId] = React.useState<string | null>(null);
+  const [deletedChapterIds, setDeletedChapterIds] = React.useState<string[]>([]);
+  const [deletedLessonIds, setDeletedLessonIds] = React.useState<string[]>([]);
+  const [deletedResourceIds, setDeletedResourceIds] = React.useState<string[]>([]);
+  const [deletedQuizIds, setDeletedQuizIds] = React.useState<string[]>([]);
+  const [deletedAssignmentIds, setDeletedAssignmentIds] = React.useState<string[]>([]);
+  const [previewLesson, setPreviewLesson] = React.useState<DraftChapterLesson | null>(null);
+
   const initializedKeyRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -179,14 +334,15 @@ export function CourseEditorModal({
     }
     const initKey = editingCourse ? `edit:${editingCourse.id}` : "create";
     if (initializedKeyRef.current === initKey) {
-      // Only fill activityId if it was empty and activities just arrived
       if (!activityId && activities[0]?.id) {
         setActivityId(activities[0].id);
       }
       return;
     }
     initializedKeyRef.current = initKey;
-    setTab("basic");
+    setStep("info");
+    setShowOptionalDetails(false);
+
     if (editingCourse) {
       const meta = editingCourse.courseMeta ?? {};
       const rules = (meta.completionRules as Record<string, unknown>) ?? {};
@@ -254,6 +410,20 @@ export function CourseEditorModal({
       setRequireQuizzes(rules.requireQuizzes !== false);
       setRequireAssignments(rules.requireAssignments !== false);
       setMinOverallScore(String(rules.minOverallScore ?? 70));
+      setCertificateSignatoryName(
+        String(meta.certificateSignatoryName ?? "Songa Scholars Foundation")
+      );
+      setCertificateSignatoryTitle(
+        String(meta.certificateSignatoryTitle ?? "Program Director")
+      );
+      setStep7PreviewTab("summary");
+      setScheduleKickoffSession(false);
+      setKickoffTitle("");
+      setKickoffDate("");
+      setKickoffStartTime("10:00");
+      setKickoffEndTime("11:30");
+      setKickoffLocation(editingCourse.location || "Online / Kigali");
+      setKickoffMeetingLink("");
       setPublishStatus(
         (editingCourse.publishStatus as
           | "draft"
@@ -262,9 +432,323 @@ export function CourseEditorModal({
           | "unpublished"
           | "archived") || "published"
       );
+      setDraftChapters([]);
       setDraftLessons([]);
+      setDraftQuizzes([]);
+      setDraftAssignments([]);
+      setEditingCohortId(null);
+      setDeletedChapterIds([]);
+      setDeletedLessonIds([]);
+      setDeletedResourceIds([]);
+      setDeletedQuizIds([]);
+      setDeletedAssignmentIds([]);
+
+      // Pre-load full existing curriculum (Chapters, Lessons, Quizzes, Assignments) from Neon
+      let cancelled = false;
+      setLoadingCurriculum(true);
+      void liveCoordinatorApi
+        .getCourseStructure<{
+          cohort?: { id: string } | null;
+          chapters?: Array<{
+            id: string;
+            title: string;
+            description?: string;
+            learningObjectives?: string[];
+            lessons?: Array<{
+              id: string;
+              chapterId?: string | null;
+              moduleName?: string;
+              title: string;
+              type: string;
+              url?: string;
+              description?: string;
+              contentMarkdown?: string;
+              videoThumbnailUrl?: string;
+              videoTranscript?: string;
+              videoCaptionsUrl?: string;
+              practicalInstructions?: string;
+              durationMinutes?: number | null;
+              resources?: Array<{
+                id: string;
+                fileName: string;
+                fileType?: string;
+                sizeBytes?: number;
+                url?: string;
+              }>;
+            }>;
+            quizzes?: Array<{
+              id: string;
+              chapterId?: string | null;
+              title: string;
+              description?: string;
+              timeLimitMinutes?: number | null;
+              passingScore?: number;
+              maxAttempts?: number;
+              randomizeQuestions?: boolean;
+              showResultsImmediately?: boolean;
+              allowAnswerReview?: boolean;
+              questions?: Array<{
+                id?: string;
+                type?: string;
+                prompt?: string;
+                options?: string[];
+                correctIndex?: number;
+                correctIndices?: number[];
+                acceptedAnswers?: string[];
+                marks?: number;
+                explanation?: string;
+                imageUrl?: string;
+              }>;
+            }>;
+            assignments?: Array<{
+              id: string;
+              chapterId?: string | null;
+              title: string;
+              description?: string;
+              assignmentType?: string;
+              dueDate?: string;
+              maxScore?: number;
+              passingScore?: number;
+              submissionFormat?: string;
+              allowedFileTypes?: string[];
+              maxFileSizeMb?: number;
+              starterFiles?: Array<{
+                fileName: string;
+                fileType?: string;
+                sizeBytes?: number;
+                url?: string;
+                documentId?: string;
+              }>;
+              rubric?: Array<{ criterion?: string; maxMarks?: number }>;
+            }>;
+          }>;
+          generalLessons?: Array<{
+            id: string;
+            chapterId?: string | null;
+            moduleName?: string;
+            title: string;
+            type: string;
+            url?: string;
+            description?: string;
+            contentMarkdown?: string;
+            videoThumbnailUrl?: string;
+            videoTranscript?: string;
+            videoCaptionsUrl?: string;
+            practicalInstructions?: string;
+            durationMinutes?: number | null;
+            resources?: Array<{
+              id: string;
+              fileName: string;
+              fileType?: string;
+              sizeBytes?: number;
+              url?: string;
+            }>;
+          }>;
+          generalQuizzes?: Array<{
+            id: string;
+            chapterId?: string | null;
+            title: string;
+            description?: string;
+            timeLimitMinutes?: number | null;
+            passingScore?: number;
+            maxAttempts?: number;
+            randomizeQuestions?: boolean;
+            showResultsImmediately?: boolean;
+            allowAnswerReview?: boolean;
+            questions?: Array<{
+              id?: string;
+              type?: string;
+              prompt?: string;
+              options?: string[];
+              correctIndex?: number;
+              correctIndices?: number[];
+              acceptedAnswers?: string[];
+              marks?: number;
+              explanation?: string;
+              imageUrl?: string;
+            }>;
+          }>;
+          generalAssignments?: Array<{
+            id: string;
+            chapterId?: string | null;
+            title: string;
+            description?: string;
+            assignmentType?: string;
+            dueDate?: string;
+            maxScore?: number;
+            passingScore?: number;
+            submissionFormat?: string;
+            allowedFileTypes?: string[];
+            maxFileSizeMb?: number;
+            starterFiles?: Array<{
+              fileName: string;
+              fileType?: string;
+              sizeBytes?: number;
+              url?: string;
+              documentId?: string;
+            }>;
+            rubric?: Array<{ criterion?: string; maxMarks?: number }>;
+          }>;
+        }>(editingCourse.id)
+        .then((structure) => {
+          if (cancelled || !structure) return;
+          if (structure.cohort?.id) {
+            setEditingCohortId(structure.cohort.id);
+          }
+
+          const chaptersList = structure.chapters ?? [];
+          const mappedChapters: DraftChapter[] = chaptersList.map((ch) => ({
+            tempId: ch.id,
+            existingId: ch.id,
+            title: ch.title,
+            description: ch.description ?? "",
+            objectivesText: Array.isArray(ch.learningObjectives)
+              ? ch.learningObjectives.join("\n")
+              : "",
+          }));
+
+          const rawLessons = [
+            ...chaptersList.flatMap((ch) =>
+              (ch.lessons ?? []).map((l) => ({ ...l, fallbackChapId: ch.id, fallbackMod: ch.title }))
+            ),
+            ...(structure.generalLessons ?? []).map((l) => ({
+              ...l,
+              fallbackChapId: chaptersList[0]?.id ?? "",
+              fallbackMod: l.moduleName ?? "Chapter 1",
+            })),
+          ];
+
+          const mappedLessons: DraftChapterLesson[] = rawLessons.map((l) => ({
+            tempId: l.id,
+            existingId: l.id,
+            chapterTempId: l.chapterId || l.fallbackChapId || "",
+            moduleName: l.moduleName || l.fallbackMod || "Chapter 1",
+            title: l.title,
+            type: (l.type as DraftChapterLesson["type"]) || "video",
+            url: l.url ?? "",
+            imageUrl: l.videoThumbnailUrl ?? "",
+            durationMinutes: l.durationMinutes ? String(l.durationMinutes) : "15",
+            description: l.description ?? "",
+            contentMarkdown: l.contentMarkdown ?? "",
+            practicalInstructions: l.practicalInstructions ?? "",
+            videoTranscript: l.videoTranscript ?? "",
+            videoCaptionsUrl: l.videoCaptionsUrl ?? "",
+            attachments: (l.resources ?? []).map((r) => ({
+              tempId: r.id,
+              existingId: r.id,
+              fileName: r.fileName,
+              fileType: r.fileType ?? "application/octet-stream",
+              sizeBytes: Number(r.sizeBytes ?? 0),
+              url: r.url ?? "",
+            })),
+          }));
+
+          const rawQuizzes = [
+            ...chaptersList.flatMap((ch) =>
+              (ch.quizzes ?? []).map((q) => ({ ...q, fallbackChapId: ch.id }))
+            ),
+            ...(structure.generalQuizzes ?? []).map((q) => ({
+              ...q,
+              fallbackChapId: chaptersList[0]?.id ?? "",
+            })),
+          ];
+
+          const mappedQuizzes: DraftQuiz[] = rawQuizzes.map((q) => ({
+            tempId: q.id,
+            existingId: q.id,
+            chapterTempId: q.chapterId || q.fallbackChapId || "",
+            title: q.title,
+            description: q.description ?? "",
+            timeLimitMinutes: q.timeLimitMinutes ? String(q.timeLimitMinutes) : "20",
+            passingScore: String(q.passingScore ?? 70),
+            maxAttempts: String(q.maxAttempts ?? 3),
+            randomizeQuestions: Boolean(q.randomizeQuestions ?? false),
+            showResultsImmediately: q.showResultsImmediately !== false,
+            allowAnswerReview: q.allowAnswerReview !== false,
+            questions:
+              Array.isArray(q.questions) && q.questions.length > 0
+                ? q.questions.map((qq) => ({
+                    id: qq.id || `q_${Math.random().toString(36).slice(2, 8)}`,
+                    type:
+                      (qq.type as DraftQuizQuestion["type"]) || "multiple_choice",
+                    prompt: qq.prompt ?? "",
+                    options:
+                      Array.isArray(qq.options) && qq.options.length > 0
+                        ? qq.options
+                        : ["", "", "", ""],
+                    correctIndex: Number(qq.correctIndex ?? 0),
+                    correctIndices: Array.isArray(qq.correctIndices)
+                      ? qq.correctIndices.map(Number)
+                      : [Number(qq.correctIndex ?? 0)],
+                    acceptedAnswer: Array.isArray(qq.acceptedAnswers)
+                      ? qq.acceptedAnswers.join(", ")
+                      : "",
+                    marks: Number(qq.marks ?? 1),
+                    explanation: qq.explanation ?? "",
+                    imageUrl: qq.imageUrl ?? "",
+                  }))
+                : [makeEmptyDraftQuestion()],
+          }));
+
+          const rawAssignments = [
+            ...chaptersList.flatMap((ch) =>
+              (ch.assignments ?? []).map((a) => ({ ...a, fallbackChapId: ch.id }))
+            ),
+            ...(structure.generalAssignments ?? []).map((a) => ({
+              ...a,
+              fallbackChapId: chaptersList[0]?.id ?? "",
+            })),
+          ];
+
+          const mappedAssignments: DraftAssignment[] = rawAssignments.map((a) => ({
+            tempId: a.id,
+            existingId: a.id,
+            chapterTempId: a.chapterId || a.fallbackChapId || "",
+            title: a.title,
+            assignmentType: a.assignmentType ?? "practical",
+            description: a.description ?? "",
+            instructions: a.description ?? "",
+            dueDate: a.dueDate ? String(a.dueDate).slice(0, 10) : "",
+            maxScore: String(a.maxScore ?? 100),
+            passingScore: String(a.passingScore ?? 60),
+            submissionFormat: a.submissionFormat ?? "text_or_file",
+            allowedFileTypesText: Array.isArray(a.allowedFileTypes)
+              ? a.allowedFileTypes.join(", ")
+              : "pdf, docx, pptx, zip, png, jpg",
+            maxFileSizeMb: String(a.maxFileSizeMb ?? 15),
+            starterFiles: Array.isArray(a.starterFiles)
+              ? a.starterFiles.map((sf, sfIdx) => ({
+                  tempId: `sf_${a.id}_${sfIdx}`,
+                  fileName: sf.fileName || "Reference File",
+                  fileType: sf.fileType ?? "application/octet-stream",
+                  sizeBytes: Number(sf.sizeBytes ?? 0),
+                  url: sf.url ?? "",
+                  ...(sf.documentId ? { documentId: sf.documentId } : {}),
+                }))
+              : [],
+            rubric:
+              Array.isArray(a.rubric) && a.rubric.length > 0
+                ? a.rubric.map((r) => ({
+                    criterion: String(r.criterion ?? ""),
+                    maxMarks: Number(r.maxMarks ?? 10),
+                  }))
+                : [{ criterion: "Completeness & Quality", maxMarks: 50 }],
+          }));
+
+          setDraftChapters(mappedChapters);
+          setDraftLessons(mappedLessons);
+          setDraftQuizzes(mappedQuizzes);
+          setDraftAssignments(mappedAssignments);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!cancelled) setLoadingCurriculum(false);
+        });
+
+      return () => {
+        cancelled = true;
+      };
     } else {
-      // Clean empty fields for a brand-new course — nothing auto-filled without user input
       setActivityId(activities[0]?.id ?? "");
       setTitle("");
       setSubtitle("");
@@ -301,8 +785,21 @@ export function CourseEditorModal({
       setRequireQuizzes(true);
       setRequireAssignments(true);
       setMinOverallScore("70");
+      setCertificateSignatoryName("Songa Scholars Foundation");
+      setCertificateSignatoryTitle("Program Director");
+      setStep7PreviewTab("summary");
+      setScheduleKickoffSession(false);
+      setKickoffTitle("");
+      setKickoffDate("");
+      setKickoffStartTime("10:00");
+      setKickoffEndTime("11:30");
+      setKickoffLocation("Online / Kigali");
+      setKickoffMeetingLink("");
       setPublishStatus("published");
+      setDraftChapters([]);
       setDraftLessons([]);
+      setDraftQuizzes([]);
+      setDraftAssignments([]);
     }
   }, [open, editingCourse, activities, activityId]);
 
@@ -361,9 +858,362 @@ export function CourseEditorModal({
     }
   };
 
-  const submitCourse = async (
-    overridePublishStatus?: "draft" | "published"
+  const handleUploadDraftImage = async (tempId: string, file: File) => {
+    setDraftLessons((prev) =>
+      prev.map((x) => (x.tempId === tempId ? { ...x, uploadingImage: true } : x))
+    );
+    try {
+      const presigned = await liveCoordinatorApi.presignMediaUpload({
+        purpose: "public_media",
+        fileName: file.name,
+        mimeType: file.type || "image/jpeg",
+        sizeBytes: file.size,
+        category: "lesson_image",
+      });
+      const putRes = await fetch(presigned.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "image/jpeg" },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error(`Image upload failed (${putRes.status})`);
+      }
+      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
+        purpose: "public_media",
+        recordId: presigned.recordId,
+      });
+      const finalUrl = confirmed.url || presigned.publicUrl || "";
+      setDraftLessons((prev) =>
+        prev.map((x) =>
+          x.tempId === tempId
+            ? { ...x, uploadingImage: false, imageUrl: finalUrl || x.imageUrl }
+            : x
+        )
+      );
+      toast.success(`Session image "${file.name}" uploaded.`);
+    } catch (err) {
+      setDraftLessons((prev) =>
+        prev.map((x) => (x.tempId === tempId ? { ...x, uploadingImage: false } : x))
+      );
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Image upload failed. You can also paste an image URL."
+      );
+    }
+  };
+
+  const handleUploadLessonCaptions = async (tempId: string, file: File) => {
+    setDraftLessons((prev) =>
+      prev.map((x) =>
+        x.tempId === tempId ? { ...x, uploadingCaptions: true } : x
+      )
+    );
+    try {
+      const presigned = await liveCoordinatorApi.presignMediaUpload({
+        purpose: "public_media",
+        fileName: file.name,
+        mimeType: file.type || "text/vtt",
+        sizeBytes: file.size,
+        category: "lesson_captions",
+      });
+      const putRes = await fetch(presigned.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "text/vtt" },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error(`Captions upload failed (${putRes.status})`);
+      }
+      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
+        purpose: "public_media",
+        recordId: presigned.recordId,
+      });
+      const finalUrl = confirmed.url || presigned.publicUrl || "";
+      setDraftLessons((prev) =>
+        prev.map((x) =>
+          x.tempId === tempId
+            ? {
+                ...x,
+                uploadingCaptions: false,
+                videoCaptionsUrl: finalUrl || x.videoCaptionsUrl,
+              }
+            : x
+        )
+      );
+      toast.success(`Captions "${file.name}" uploaded.`);
+    } catch (err) {
+      setDraftLessons((prev) =>
+        prev.map((x) =>
+          x.tempId === tempId ? { ...x, uploadingCaptions: false } : x
+        )
+      );
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Captions upload failed. You can also paste a .vtt/.srt URL."
+      );
+    }
+  };
+
+  const moveDraftLesson = (tempId: string, dir: -1 | 1) => {
+    setDraftLessons((prev) => {
+      const idx = prev.findIndex((x) => x.tempId === tempId);
+      const target = idx + dir;
+      if (idx < 0 || target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
+  const duplicateDraftLesson = (lesson: DraftChapterLesson) => {
+    setDraftLessons((prev) => {
+      const idx = prev.findIndex((x) => x.tempId === lesson.tempId);
+      const copy: DraftChapterLesson = {
+        ...lesson,
+        tempId: `lesson_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        existingId: undefined,
+        title: `${lesson.title || "Lesson"} (Copy)`,
+        attachments: lesson.attachments.map((att) => ({
+          ...att,
+          tempId: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          existingId: undefined,
+        })),
+      };
+      if (idx < 0) return [...prev, copy];
+      const next = [...prev];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+    toast.success("Lesson duplicated.");
+  };
+
+  const handleUploadQuizQuestionImage = async (
+    quizTempId: string,
+    questionId: string,
+    file: File
   ) => {
+    setDraftQuizzes((prev) =>
+      prev.map((qz) =>
+        qz.tempId === quizTempId
+          ? {
+              ...qz,
+              questions: qz.questions.map((item) =>
+                item.id === questionId ? { ...item, uploadingImage: true } : item
+              ),
+            }
+          : qz
+      )
+    );
+    try {
+      const presigned = await liveCoordinatorApi.presignMediaUpload({
+        purpose: "public_media",
+        fileName: file.name,
+        mimeType: file.type || "image/jpeg",
+        sizeBytes: file.size,
+        category: "quiz_question_image",
+      });
+      const putRes = await fetch(presigned.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "image/jpeg" },
+        body: file,
+      });
+      if (!putRes.ok) throw new Error(`Image upload failed (${putRes.status})`);
+      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
+        purpose: "public_media",
+        recordId: presigned.recordId,
+      });
+      const finalUrl = confirmed.url || presigned.publicUrl || "";
+      setDraftQuizzes((prev) =>
+        prev.map((qz) =>
+          qz.tempId === quizTempId
+            ? {
+                ...qz,
+                questions: qz.questions.map((item) =>
+                  item.id === questionId
+                    ? { ...item, uploadingImage: false, imageUrl: finalUrl || item.imageUrl }
+                    : item
+                ),
+              }
+            : qz
+        )
+      );
+      toast.success(`Question image "${file.name}" uploaded.`);
+    } catch (err) {
+      setDraftQuizzes((prev) =>
+        prev.map((qz) =>
+          qz.tempId === quizTempId
+            ? {
+                ...qz,
+                questions: qz.questions.map((item) =>
+                  item.id === questionId ? { ...item, uploadingImage: false } : item
+                ),
+              }
+            : qz
+        )
+      );
+      toast.error(
+        err instanceof Error ? err.message : "Image upload failed. You can paste an image URL."
+      );
+    }
+  };
+
+  const duplicateQuizQuestion = (quizTempId: string, question: DraftQuizQuestion) => {
+    setDraftQuizzes((prev) =>
+      prev.map((qz) => {
+        if (qz.tempId !== quizTempId) return qz;
+        const idx = qz.questions.findIndex((item) => item.id === question.id);
+        const copy: DraftQuizQuestion = {
+          ...question,
+          id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          options: [...question.options],
+          correctIndices: [...question.correctIndices],
+        };
+        const next = [...qz.questions];
+        if (idx < 0) next.push(copy);
+        else next.splice(idx + 1, 0, copy);
+        return { ...qz, questions: next };
+      })
+    );
+    toast.success("Question duplicated.");
+  };
+
+  const handleUploadAssignmentStarterFile = async (tempId: string, file: File) => {
+    setDraftAssignments((prev) =>
+      prev.map((x) =>
+        x.tempId === tempId ? { ...x, uploadingStarter: true } : x
+      )
+    );
+    try {
+      const presigned = await liveCoordinatorApi.presignMediaUpload({
+        purpose: "document",
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        category: "assignment_starter",
+      });
+      const putRes = await fetch(presigned.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error(`Starter file upload failed (${putRes.status})`);
+      }
+      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
+        purpose: "document",
+        recordId: presigned.recordId,
+      });
+      const ext = file.name.split(".").pop()?.toLowerCase() || "file";
+      setDraftAssignments((prev) =>
+        prev.map((x) =>
+          x.tempId === tempId
+            ? {
+                ...x,
+                uploadingStarter: false,
+                starterFiles: [
+                  ...x.starterFiles,
+                  {
+                    tempId: `sf_${Date.now()}`,
+                    fileName: file.name,
+                    fileType: file.type || ext,
+                    sizeBytes: file.size,
+                    documentId: presigned.recordId,
+                    url: confirmed.url || presigned.publicUrl || "",
+                  },
+                ],
+              }
+            : x
+        )
+      );
+      toast.success(`Starter file "${file.name}" attached.`);
+    } catch (err) {
+      setDraftAssignments((prev) =>
+        prev.map((x) =>
+          x.tempId === tempId ? { ...x, uploadingStarter: false } : x
+        )
+      );
+      toast.error(
+        err instanceof Error ? err.message : "Could not upload starter file."
+      );
+    }
+  };
+
+  const handleUploadLessonAttachment = async (tempId: string, file: File) => {
+    setDraftLessons((prev) =>
+      prev.map((x) =>
+        x.tempId === tempId ? { ...x, uploadingAttachment: true } : x
+      )
+    );
+    try {
+      const presigned = await liveCoordinatorApi.presignMediaUpload({
+        purpose: "document",
+        fileName: file.name,
+        mimeType: file.type || "application/pdf",
+        sizeBytes: file.size,
+        category: "lesson_resource",
+      });
+      const putRes = await fetch(presigned.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "application/pdf" },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error(`Resource upload failed (${putRes.status})`);
+      }
+      await liveCoordinatorApi.confirmMediaUpload({
+        purpose: "document",
+        recordId: presigned.recordId,
+      });
+      const ext = file.name.split(".").pop()?.toLowerCase() || "pdf";
+      setDraftLessons((prev) =>
+        prev.map((x) =>
+          x.tempId === tempId
+            ? {
+                ...x,
+                uploadingAttachment: false,
+                attachments: [
+                  ...x.attachments,
+                  {
+                    tempId: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    fileName: file.name,
+                    fileType: ext,
+                    sizeBytes: file.size,
+                    documentId: presigned.recordId,
+                    url: presigned.publicUrl || undefined,
+                  },
+                ],
+              }
+            : x
+        )
+      );
+      toast.success(`Attached "${file.name}" to lesson.`);
+    } catch (err) {
+      setDraftLessons((prev) =>
+        prev.map((x) =>
+          x.tempId === tempId ? { ...x, uploadingAttachment: false } : x
+        )
+      );
+      toast.error(
+        err instanceof Error ? err.message : "Could not attach resource file."
+      );
+    }
+  };
+
+  const moveChapter = (idx: number, dir: -1 | 1) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= draftChapters.length) return;
+    setDraftChapters((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, item);
+      return copy;
+    });
+  };
+
+  const submitCourse = async (overridePublishStatus?: "draft" | "published") => {
     if (!program) {
       toast.error("Program scope is still loading. Please try again.");
       return;
@@ -371,19 +1221,19 @@ export function CourseEditorModal({
     const resolvedActivityId = activityId || activities[0]?.id || "";
     if (!resolvedActivityId) {
       toast.error("Please select a Program Activity.");
-      setTab("basic");
+      setStep("info");
       return;
     }
     if (title.trim().length < 3) {
       toast.error("Course Title must be at least 3 characters.");
-      setTab("basic");
+      setStep("info");
       return;
     }
     const effectiveDescription = description.trim() || summary.trim();
     const effectiveSummary = summary.trim() || description.trim().slice(0, 240);
     if (effectiveDescription.length < 10) {
-      toast.error("Course Summary / Description must be at least 10 characters.");
-      setTab("basic");
+      toast.error("Course Description must be at least 10 characters.");
+      setStep("info");
       return;
     }
 
@@ -444,13 +1294,20 @@ export function CourseEditorModal({
           ? Math.max(1, Math.round(Number(accessDurationDays) || 180))
           : null,
         certificateEnabled,
+        certificateSignatoryName:
+          certificateSignatoryName.trim() || "Songa Scholars Foundation",
+        certificateSignatoryTitle:
+          certificateSignatoryTitle.trim() || "Program Director",
         allowDownloads,
         allowQuizRetakes,
         completionRules: {
           requireAllLessons,
           requireQuizzes,
           requireAssignments,
-          minOverallScore: Math.max(0, Math.min(100, Math.round(Number(minOverallScore) || 70))),
+          minOverallScore: Math.max(
+            0,
+            Math.min(100, Math.round(Number(minOverallScore) || 70))
+          ),
         },
         ...(coverImage.trim() ? { coverImageUrl: coverImage.trim() } : {}),
       };
@@ -469,71 +1326,377 @@ export function CourseEditorModal({
           genderFocus: program.slug === "girls-initiative" ? "female" : "all",
           opensAt: nowIso,
         });
+      }
 
-        // Save initial chapters/videos if provided
-        const validLessons = draftLessons.filter((l) => l.title.trim().length >= 2);
-        if (validLessons.length > 0) {
-          let targetCohortId =
-            cohorts.find((c) => c.activityId === resolvedActivityId)?.id ?? "";
-          if (!targetCohortId) {
-            const createdCohort = (await liveCoordinatorApi.createCohort({
-              activityId: resolvedActivityId,
-              name: `${title.trim()} Cohort`,
-              startDate: startDate ? safeIsoDate(startDate, 0) : nowIso,
-              endDate: safeIsoDate(endDate, 90),
-              location: location.trim() || "Kigali, Rwanda",
-              capacity: Math.min(500, Math.max(1, Math.round(Number(maxLearners) || 50))),
-              status: "in_progress",
-            })) as { id?: string };
-            targetCohortId = createdCohort?.id ?? "";
+      const validChapters = draftChapters.filter((c) => c.title.trim().length >= 2);
+      const validLessons = draftLessons.filter((l) => l.title.trim().length >= 2);
+      const validQuizzes = draftQuizzes.filter((q) => q.title.trim().length >= 2);
+      const validAssignments = draftAssignments.filter(
+        (a) => a.title.trim().length >= 2
+      );
+      const hasDeletions =
+        deletedChapterIds.length > 0 ||
+        deletedLessonIds.length > 0 ||
+        deletedResourceIds.length > 0 ||
+        deletedQuizIds.length > 0 ||
+        deletedAssignmentIds.length > 0;
+
+      const hasKickoffSession =
+        scheduleKickoffSession &&
+        kickoffTitle.trim().length >= 3 &&
+        /^\d{4}-\d{2}-\d{2}$/.test(kickoffDate);
+
+      if (
+        validChapters.length > 0 ||
+        validLessons.length > 0 ||
+        validQuizzes.length > 0 ||
+        validAssignments.length > 0 ||
+        hasKickoffSession ||
+        hasDeletions
+      ) {
+        let targetCohortId =
+          editingCohortId ||
+          cohorts.find((c) => c.activityId === resolvedActivityId)?.id ||
+          "";
+        if (!targetCohortId && !hasDeletions) {
+          const createdCohort = (await liveCoordinatorApi.createCohort({
+            activityId: resolvedActivityId,
+            name: `${title.trim()} Cohort`,
+            startDate: startDate ? safeIsoDate(startDate, 0) : nowIso,
+            endDate: safeIsoDate(endDate, 90),
+            location: location.trim() || "Kigali, Rwanda",
+            capacity: Math.min(
+              500,
+              Math.max(1, Math.round(Number(maxLearners) || 50))
+            ),
+            status: "in_progress",
+          })) as { id?: string };
+          targetCohortId = createdCohort?.id ?? "";
+        }
+
+        // Delete removed existing items first (children before parents)
+        for (const qId of deletedQuizIds) {
+          await liveCoordinatorApi.deleteQuiz(qId).catch(() => undefined);
+        }
+        for (const aId of deletedAssignmentIds) {
+          await liveCoordinatorApi.deleteAssignment(aId).catch(() => undefined);
+        }
+        for (const rId of deletedResourceIds) {
+          await liveCoordinatorApi.deleteLessonResource(rId).catch(() => undefined);
+        }
+        for (const lId of deletedLessonIds) {
+          await liveCoordinatorApi.deleteMaterial(lId).catch(() => undefined);
+        }
+        for (const cId of deletedChapterIds) {
+          await liveCoordinatorApi.deleteChapter(cId).catch(() => undefined);
+        }
+
+        if (targetCohortId) {
+          const realChapterIdByTemp = new Map<string, string>();
+          const realChapterIdByName = new Map<string, string>();
+
+          for (let cIdx = 0; cIdx < validChapters.length; cIdx += 1) {
+            const ch = validChapters[cIdx];
+            try {
+              if (ch.existingId) {
+                await liveCoordinatorApi.updateChapter(ch.existingId, {
+                  title: ch.title.trim(),
+                  description: ch.description.trim() || null,
+                  learningObjectives: splitLines(ch.objectivesText),
+                  chapterOrder: cIdx + 1,
+                });
+                realChapterIdByTemp.set(ch.tempId, ch.existingId);
+                realChapterIdByName.set(ch.title.trim(), ch.existingId);
+              } else {
+                const createdChap = (await liveCoordinatorApi.createChapter({
+                  cohortId: targetCohortId,
+                  title: ch.title.trim(),
+                  ...(ch.description.trim()
+                    ? { description: ch.description.trim() }
+                    : {}),
+                  learningObjectives: splitLines(ch.objectivesText),
+                  chapterOrder: cIdx + 1,
+                })) as { id?: string };
+                if (createdChap?.id) {
+                  realChapterIdByTemp.set(ch.tempId, createdChap.id);
+                  realChapterIdByName.set(ch.title.trim(), createdChap.id);
+                }
+              }
+            } catch {
+              // Continue syncing remaining items
+            }
           }
-          if (targetCohortId) {
-            const chapterIdByName = new Map<string, string>();
-            let chapterOrder = 1;
-            for (let i = 0; i < validLessons.length; i += 1) {
-              const l = validLessons[i];
-              const modName = l.moduleName.trim() || `Chapter ${chapterOrder}`;
-              let chapId = chapterIdByName.get(modName);
-              if (!chapId) {
-                try {
-                  const createdChap = (await liveCoordinatorApi.createChapter({
-                    cohortId: targetCohortId,
-                    title: modName,
-                    chapterOrder,
-                  })) as { id?: string };
-                  if (createdChap?.id) {
-                    chapId = createdChap.id;
-                    chapterIdByName.set(modName, chapId);
-                  }
-                } catch {
-                  // Fall back to moduleName if chapter creation fails
+
+          let autoOrder = validChapters.length + 1;
+          for (let i = 0; i < validLessons.length; i += 1) {
+            const l = validLessons[i];
+            const linkedChap = validChapters.find(
+              (c) => c.tempId === l.chapterTempId
+            );
+            const modName =
+              linkedChap?.title.trim() || l.moduleName.trim() || "Chapter 1";
+            let chapId =
+              realChapterIdByTemp.get(l.chapterTempId) ||
+              realChapterIdByName.get(modName);
+
+            if (!chapId) {
+              try {
+                const createdChap = (await liveCoordinatorApi.createChapter({
+                  cohortId: targetCohortId,
+                  title: modName,
+                  chapterOrder: autoOrder,
+                })) as { id?: string };
+                if (createdChap?.id) {
+                  chapId = createdChap.id;
+                  realChapterIdByName.set(modName, chapId);
                 }
-                chapterOrder += 1;
+              } catch {
+                // Fallback to moduleName
               }
-              let validUrl: string | undefined;
-              if (l.url.trim()) {
-                try {
-                  new URL(l.url.trim());
-                  validUrl = l.url.trim();
-                } catch {
-                  validUrl = undefined;
-                }
+              autoOrder += 1;
+            }
+
+            let validUrl: string | undefined;
+            if (l.url.trim()) {
+              try {
+                new URL(l.url.trim());
+                validUrl = l.url.trim();
+              } catch {
+                validUrl = undefined;
               }
-              const mins = Number.parseInt(l.durationMinutes, 10);
-              await liveCoordinatorApi.createMaterial({
+            }
+            let validImageUrl: string | undefined;
+            if (l.imageUrl.trim()) {
+              try {
+                new URL(l.imageUrl.trim());
+                validImageUrl = l.imageUrl.trim();
+              } catch {
+                validImageUrl = undefined;
+              }
+            }
+            let validCaptionsUrl: string | undefined;
+            if (l.videoCaptionsUrl.trim()) {
+              try {
+                new URL(l.videoCaptionsUrl.trim());
+                validCaptionsUrl = l.videoCaptionsUrl.trim();
+              } catch {
+                validCaptionsUrl = undefined;
+              }
+            }
+            const mins = Number.parseInt(l.durationMinutes, 10);
+            const lessonCategory =
+              l.type === "video"
+                ? "Video Lesson"
+                : l.type === "text"
+                ? "Text Lesson"
+                : l.type === "practical"
+                ? "Practical Exercise"
+                : "Course Material";
+
+            let lessonId = l.existingId;
+            if (l.existingId) {
+              await liveCoordinatorApi.updateMaterial(l.existingId, {
+                chapterId: chapId ?? null,
+                title: l.title.trim(),
+                type: l.type,
+                category: lessonCategory,
+                url: validUrl ?? null,
+                ...(l.mediaId ? { mediaId: l.mediaId } : {}),
+                videoThumbnailUrl: validImageUrl ?? null,
+                videoTranscript: l.videoTranscript.trim() || null,
+                videoCaptionsUrl: validCaptionsUrl ?? null,
+                moduleName: modName,
+                lessonOrder: i + 1,
+                description: l.description.trim() || null,
+                contentMarkdown: l.contentMarkdown.trim() || null,
+                practicalInstructions: l.practicalInstructions.trim() || null,
+                durationMinutes: Number.isFinite(mins) && mins > 0 ? mins : null,
+              });
+            } else {
+              const createdMat = (await liveCoordinatorApi.createMaterial({
                 cohortId: targetCohortId,
                 ...(chapId ? { chapterId: chapId } : {}),
                 title: l.title.trim(),
                 type: l.type,
-                category: l.type === "video" ? "Video Lesson" : "Course Material",
+                category: lessonCategory,
                 ...(validUrl ? { url: validUrl } : {}),
                 ...(l.mediaId ? { mediaId: l.mediaId } : {}),
+                ...(validImageUrl ? { videoThumbnailUrl: validImageUrl } : {}),
+                ...(l.videoTranscript.trim()
+                  ? { videoTranscript: l.videoTranscript.trim() }
+                  : {}),
+                ...(validCaptionsUrl ? { videoCaptionsUrl: validCaptionsUrl } : {}),
                 moduleName: modName,
                 lessonOrder: i + 1,
                 ...(l.description.trim() ? { description: l.description.trim() } : {}),
+                ...(l.contentMarkdown.trim()
+                  ? { contentMarkdown: l.contentMarkdown.trim() }
+                  : {}),
+                ...(l.practicalInstructions.trim()
+                  ? { practicalInstructions: l.practicalInstructions.trim() }
+                  : {}),
                 ...(Number.isFinite(mins) && mins > 0 ? { durationMinutes: mins } : {}),
-              });
+              })) as { id?: string };
+              lessonId = createdMat?.id;
             }
+
+            if (lessonId && l.attachments.length > 0) {
+              for (const att of l.attachments) {
+                if (att.existingId) continue;
+                await liveCoordinatorApi
+                  .createLessonResource(lessonId, {
+                    fileName: att.fileName,
+                    fileType: att.fileType,
+                    sizeBytes: att.sizeBytes,
+                    ...(att.documentId ? { documentId: att.documentId } : {}),
+                    ...(att.url ? { url: att.url } : {}),
+                    allowDownload: allowDownloads,
+                  })
+                  .catch(() => undefined);
+              }
+            }
+          }
+
+          // Sync Step 4 Quizzes
+          for (const qz of validQuizzes) {
+            const validQuestions = qz.questions
+              .filter((qq) => qq.prompt.trim().length >= 2)
+              .map((qq) => {
+                const cleanOpts =
+                  qq.type === "true_false"
+                    ? ["True", "False"]
+                    : qq.options.map((o) => o.trim()).filter(Boolean);
+                return {
+                  id: qq.id,
+                  type: qq.type,
+                  prompt: qq.prompt.trim(),
+                  options: cleanOpts,
+                  ...(qq.type === "multiple_choice" || qq.type === "true_false"
+                    ? {
+                        correctIndex: Math.min(
+                          qq.correctIndex,
+                          Math.max(0, cleanOpts.length - 1)
+                        ),
+                      }
+                    : {}),
+                  ...(qq.type === "multi_select"
+                    ? {
+                        correctIndices: Array.from(
+                          new Set(
+                            (qq.correctIndices ?? []).filter(
+                              (idx) => idx >= 0 && idx < cleanOpts.length
+                            )
+                          )
+                        ),
+                      }
+                    : {}),
+                  ...(qq.type === "short_answer" || qq.type === "fill_blank"
+                    ? {
+                        acceptedAnswers: qq.acceptedAnswer
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                      }
+                    : {}),
+                  marks: Math.max(0.5, Number(qq.marks) || 1),
+                  ...(qq.explanation.trim()
+                    ? { explanation: qq.explanation.trim() }
+                    : {}),
+                  ...(qq.imageUrl.trim() ? { imageUrl: qq.imageUrl.trim() } : {}),
+                };
+              });
+            if (validQuestions.length === 0) continue;
+            const realChapId = realChapterIdByTemp.get(qz.chapterTempId);
+            const quizPayload = {
+              cohortId: targetCohortId,
+              ...(realChapId ? { chapterId: realChapId } : {}),
+              title: qz.title.trim(),
+              ...(qz.description.trim() ? { description: qz.description.trim() } : {}),
+              timeLimitMinutes: qz.timeLimitMinutes
+                ? Math.max(1, Number(qz.timeLimitMinutes) || 20)
+                : undefined,
+              passingScore: Math.max(1, Math.min(100, Number(qz.passingScore) || 70)),
+              maxAttempts: Math.max(1, Number(qz.maxAttempts) || 3),
+              randomizeQuestions: qz.randomizeQuestions,
+              showResultsImmediately: qz.showResultsImmediately,
+              allowAnswerReview: qz.allowAnswerReview,
+              questions: validQuestions,
+            };
+            if (qz.existingId) {
+              await liveCoordinatorApi.updateQuiz(qz.existingId, quizPayload);
+            } else {
+              await liveCoordinatorApi.createQuiz(quizPayload);
+            }
+          }
+
+          // Sync Step 5 Assignments
+          for (const asg of validAssignments) {
+            const realChapId = realChapterIdByTemp.get(asg.chapterTempId);
+            const cleanRubric = asg.rubric
+              .filter((r) => r.criterion.trim() && r.maxMarks > 0)
+              .map((r) => ({
+                criterion: r.criterion.trim(),
+                maxMarks: Number(r.maxMarks),
+              }));
+            const asgPayload = {
+              cohortId: targetCohortId,
+              ...(realChapId ? { chapterId: realChapId } : {}),
+              title: asg.title.trim(),
+              description:
+                asg.description.trim() ||
+                asg.instructions.trim() ||
+                asg.title.trim(),
+              ...(asg.instructions.trim()
+                ? { instructions: asg.instructions.trim() }
+                : {}),
+              assignmentType: asg.assignmentType || "practical",
+              dueDate: safeIsoDate(asg.dueDate, 14),
+              maxScore: Math.max(1, Number(asg.maxScore) || 100),
+              passingScore: Math.max(0, Number(asg.passingScore) || 60),
+              submissionFormat: asg.submissionFormat || "text_or_file",
+              allowedFileTypes: asg.allowedFileTypesText
+                .split(/[\s,]+/)
+                .map((s) => s.replace(/^\./, "").trim().toLowerCase())
+                .filter(Boolean),
+              maxFileSizeMb: Math.max(1, Math.min(250, Number(asg.maxFileSizeMb) || 15)),
+              starterFiles: asg.starterFiles.map((sf) => ({
+                fileName: sf.fileName,
+                fileType: sf.fileType,
+                sizeBytes: sf.sizeBytes,
+                ...(sf.url ? { url: sf.url } : {}),
+                ...(sf.documentId ? { documentId: sf.documentId } : {}),
+              })),
+              rubric: cleanRubric,
+            };
+            if (asg.existingId) {
+              await liveCoordinatorApi.updateAssignment(asg.existingId, asgPayload);
+            } else {
+              await liveCoordinatorApi.createAssignment(asgPayload);
+            }
+          }
+
+          // Optional Kickoff / Live Orientation Session Quick-Add
+          if (hasKickoffSession) {
+            let validMeetingUrl: string | undefined;
+            if (kickoffMeetingLink.trim()) {
+              try {
+                new URL(kickoffMeetingLink.trim());
+                validMeetingUrl = kickoffMeetingLink.trim();
+              } catch {
+                validMeetingUrl = undefined;
+              }
+            }
+            await liveCoordinatorApi.createSession({
+              cohortId: targetCohortId,
+              title: kickoffTitle.trim(),
+              date: kickoffDate,
+              startTime: kickoffStartTime.trim() || "10:00",
+              endTime: kickoffEndTime.trim() || "11:30",
+              ...(kickoffLocation.trim()
+                ? { location: kickoffLocation.trim() }
+                : {}),
+              ...(validMeetingUrl ? { meetingLink: validMeetingUrl } : {}),
+            });
           }
         }
       }
@@ -547,7 +1710,6 @@ export function CourseEditorModal({
       );
       onOpenChange(false);
 
-      // Refresh cache and course list in the background so the modal never stays stuck spinning
       void Promise.all([
         invalidateEntityCache("opportunities"),
         invalidateEntityCache("programs"),
@@ -562,50 +1724,69 @@ export function CourseEditorModal({
     }
   };
 
+  const wizardSteps: Array<{
+    key: WizardStep;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { key: "info", label: "1. Course Info", icon: BookOpen },
+    { key: "curriculum", label: `2. Curriculum (${draftChapters.length})`, icon: Layers },
+    { key: "lessons", label: `3. Lessons (${draftLessons.length})`, icon: Video },
+    { key: "quizzes", label: `4. Quizzes (${draftQuizzes.length})`, icon: ClipboardCheck },
+    { key: "assignments", label: `5. Assignments (${draftAssignments.length})`, icon: FileCheck2 },
+    { key: "certificates", label: "6. Certificates", icon: Award },
+    { key: "publish", label: "7. Preview & Publish", icon: CheckCircle2 },
+  ];
+
+  const stepOrder = wizardSteps.map((s) => s.key);
+  const currentIdx = stepOrder.indexOf(step);
+
+  const goNext = () => {
+    if (step === "info") {
+      if (title.trim().length < 3) {
+        toast.error("Please enter a Course Title (at least 3 characters).");
+        return;
+      }
+      if ((description.trim() || summary.trim()).length < 10) {
+        toast.error("Please enter a Course Description (at least 10 characters).");
+        return;
+      }
+    }
+    if (currentIdx >= 0 && currentIdx < stepOrder.length - 1) {
+      setStep(stepOrder[currentIdx + 1]);
+    }
+  };
+
+  const goBack = () => {
+    if (currentIdx > 0) {
+      setStep(stepOrder[currentIdx - 1]);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[740px] max-h-[92vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[840px] max-h-[92vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-[#14265B]">
+          <DialogTitle className="text-[#14265B] dark:text-slate-100">
             {editingCourse ? `Edit Course — ${editingCourse.title}` : "Create New Course"}
           </DialogTitle>
           <DialogDescription>
-            Program: <strong>{program?.name}</strong>. Configure basic course
-            info, completion settings, and chapters/videos.
+            Program: <strong>{program?.name}</strong>. Complete each step below to build and publish your course.
           </DialogDescription>
         </DialogHeader>
 
-        {/* Modal Section Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-[#E5E7EB] dark:border-slate-700 pb-2">
-          {(
-            [
-              { key: "basic" as const, label: "1. Course Info", icon: BookOpen },
-              { key: "settings" as const, label: "2. Settings & Rules", icon: Settings },
-              ...(!editingCourse
-                ? [
-                    {
-                      key: "chapters" as const,
-                      label: `3. Chapters & Sessions (${draftLessons.length})`,
-                      icon: Video,
-                    },
-                    {
-                      key: "summary" as const,
-                      label: "4. Summary & Publish",
-                      icon: CheckCircle2,
-                    },
-                  ]
-                : []),
-            ] as const
-          ).map((item) => {
+        {/* 7-Step Wizard Navigation */}
+        <div className="flex flex-wrap gap-1.5 border-b border-[#E5E7EB] dark:border-slate-700 pb-2.5">
+          {wizardSteps.map((item) => {
             const Icon = item.icon;
             return (
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setTab(item.key)}
+                onClick={() => setStep(item.key)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer",
-                  tab === item.key
+                  "inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer",
+                  step === item.key
                     ? "bg-[#14265B] text-white"
                     : "border border-[#E5E7EB] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#1E293B] dark:text-slate-200 hover:bg-[#F5F6FA] dark:hover:bg-slate-800"
                 )}
@@ -625,8 +1806,8 @@ export function CourseEditorModal({
           }}
           className="space-y-4"
         >
-          {/* TAB 1: BASIC INFO */}
-          {tab === "basic" && (
+          {/* STEP 1: COURSE INFORMATION */}
+          {step === "info" && (
             <div className="space-y-3.5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField id="c-act" label="Program Activity" required>
@@ -682,7 +1863,7 @@ export function CourseEditorModal({
                 </FormField>
               </div>
 
-              <FormField id="c-desc" label="Course Summary" required>
+              <FormField id="c-desc" label="Course Description & Summary" required>
                 <Textarea
                   id="c-desc"
                   rows={3}
@@ -691,7 +1872,7 @@ export function CourseEditorModal({
                     setDescription(e.target.value);
                     setSummary(e.target.value.slice(0, 240));
                   }}
-                  placeholder="Write a clear summary of what learners will learn and achieve in this course..."
+                  placeholder="Write a clear overview of what learners will learn and achieve..."
                 />
               </FormField>
 
@@ -720,7 +1901,7 @@ export function CourseEditorModal({
                     placeholder="e.g. 6 weeks"
                   />
                 </FormField>
-                <FormField id="c-hrs" label="Est. Hours">
+                <FormField id="c-hrs" label="Learning Hours">
                   <Input
                     id="c-hrs"
                     type="number"
@@ -733,14 +1914,34 @@ export function CourseEditorModal({
                 </FormField>
               </div>
 
-              {/* Collapsible Optional Details */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField id="c-obj" label="Learning Objectives (one per line)">
+                  <Textarea
+                    id="c-obj"
+                    rows={2}
+                    value={objectivesText}
+                    onChange={(e) => setObjectivesText(e.target.value)}
+                    placeholder="Build responsive websites"
+                  />
+                </FormField>
+                <FormField id="c-pre" label="Prerequisites (one per line)">
+                  <Textarea
+                    id="c-pre"
+                    rows={2}
+                    value={prerequisitesText}
+                    onChange={(e) => setPrerequisitesText(e.target.value)}
+                    placeholder="Basic computer literacy"
+                  />
+                </FormField>
+              </div>
+
               <div className="rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setShowOptionalDetails((v) => !v)}
-                  className="flex w-full items-center justify-between bg-[#F8FAFC] dark:bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-[#14265B] dark:text-slate-100 cursor-pointer"
+                  className="flex w-full items-center justify-between bg-[#F8FAFC] dark:bg-slate-900 px-3.5 py-2 text-xs font-bold text-[#14265B] dark:text-slate-100 cursor-pointer"
                 >
-                  <span>More Optional Details (Subtitle, Tags, Skills, Objectives)</span>
+                  <span>More Optional Details (Subtitle, Language, Skills, Tags)</span>
                   {showOptionalDetails ? (
                     <ChevronDown className="h-4 w-4" />
                   ) : (
@@ -792,285 +1993,203 @@ export function CourseEditorModal({
                         />
                       </FormField>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <FormField id="c-obj" label="Learning Objectives (one per line)">
-                        <Textarea
-                          id="c-obj"
-                          rows={2}
-                          value={objectivesText}
-                          onChange={(e) => setObjectivesText(e.target.value)}
-                          placeholder="Build responsive websites"
-                        />
-                      </FormField>
-                      <FormField id="c-pre" label="Prerequisites (one per line)">
-                        <Textarea
-                          id="c-pre"
-                          rows={2}
-                          value={prerequisitesText}
-                          onChange={(e) => setPrerequisitesText(e.target.value)}
-                          placeholder="Basic computer literacy"
-                        />
-                      </FormField>
-                    </div>
                   </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* TAB 2: SETTINGS & COMPLETION RULES */}
-          {tab === "settings" && (
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="s-mode" label="Delivery Mode">
-                  <Select
-                    value={mode}
-                    onValueChange={(v) =>
-                      setMode(v as "in_person" | "online" | "hybrid")
-                    }
-                  >
-                    <SelectTrigger id="s-mode">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="online">Online</SelectItem>
-                      <SelectItem value="in_person">In-Person</SelectItem>
-                      <SelectItem value="hybrid">Hybrid</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FormField>
-                <FormField id="s-loc" label="Location / Venue">
-                  <Input
-                    id="s-loc"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="s-vis" label="Publication Status">
-                  <Select
-                    value={publishStatus}
-                    onValueChange={(v) =>
-                      setPublishStatus(
-                        v as
-                          | "draft"
-                          | "under_review"
-                          | "published"
-                          | "unpublished"
-                          | "archived"
-                      )
-                    }
-                  >
-                    <SelectTrigger id="s-vis">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="published">Published</SelectItem>
-                      <SelectItem value="draft">Draft</SelectItem>
-                      <SelectItem value="under_review">Under Review</SelectItem>
-                      <SelectItem value="unpublished">Unpublished</SelectItem>
-                      <SelectItem value="archived">Archived</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FormField>
+          {/* STEP 2: COURSE CURRICULUM (CHAPTERS / MODULES) */}
+          {step === "curriculum" && (
+            loadingCurriculum ? (
+              <div className="space-y-3 py-4">
+                <Skeleton className="h-10 w-full rounded-lg" />
+                <Skeleton className="h-24 w-full rounded-lg" />
+                <Skeleton className="h-24 w-full rounded-lg" />
               </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="s-start" label="Course Start Date">
-                  <Input
-                    id="s-start"
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="s-end" label="Course End Date">
-                  <Input
-                    id="s-end"
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="s-dead" label="Enrollment Deadline" required>
-                  <Input
-                    id="s-dead"
-                    type="date"
-                    value={deadline}
-                    onChange={(e) => setDeadline(e.target.value)}
-                  />
-                </FormField>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-4">
-                <FormField id="s-max" label="Max Learners">
-                  <Input
-                    id="s-max"
-                    type="number"
-                    min={1}
-                    value={maxLearners}
-                    onChange={(e) => setMaxLearners(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="s-acc" label="Access (Days)">
-                  <Input
-                    id="s-acc"
-                    type="number"
-                    min={1}
-                    value={accessDurationDays}
-                    onChange={(e) => setAccessDurationDays(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="s-amin" label="Min Age">
-                  <Input
-                    id="s-amin"
-                    type="number"
-                    min={15}
-                    max={35}
-                    value={ageMin}
-                    onChange={(e) => setAgeMin(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="s-amax" label="Max Age">
-                  <Input
-                    id="s-amax"
-                    type="number"
-                    min={15}
-                    max={35}
-                    value={ageMax}
-                    onChange={(e) => setAgeMax(e.target.value)}
-                  />
-                </FormField>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-[#14265B]">Free Course</p>
-                    <p className="text-[11px] text-[#64748B]">
-                      Disable to configure future paid fee
-                    </p>
-                  </div>
-                  <Switch checked={isFree} onCheckedChange={setIsFree} />
-                </div>
-                {!isFree && (
-                  <FormField id="s-price" label="Course Fee (RWF)">
-                    <Input
-                      id="s-price"
-                      type="number"
-                      min={0}
-                      value={priceAmount}
-                      onChange={(e) => setPriceAmount(e.target.value)}
-                    />
-                  </FormField>
-                )}
-              </div>
-
-              <div className="space-y-3 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#14265B]">
-                  Learner Permissions &amp; Completion Rules
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#14265B]">
-                      Certificate Available
-                    </span>
-                    <Switch
-                      checked={certificateEnabled}
-                      onCheckedChange={setCertificateEnabled}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#14265B]">
-                      Allow Material Downloads
-                    </span>
-                    <Switch
-                      checked={allowDownloads}
-                      onCheckedChange={setAllowDownloads}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#14265B]">
-                      Allow Quiz Retakes
-                    </span>
-                    <Switch
-                      checked={allowQuizRetakes}
-                      onCheckedChange={setAllowQuizRetakes}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#14265B]">
-                      Require All Lessons Completed
-                    </span>
-                    <Switch
-                      checked={requireAllLessons}
-                      onCheckedChange={setRequireAllLessons}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#14265B]">
-                      Require Passing Quizzes
-                    </span>
-                    <Switch
-                      checked={requireQuizzes}
-                      onCheckedChange={setRequireQuizzes}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#14265B]">
-                      Require Submitted Assignments
-                    </span>
-                    <Switch
-                      checked={requireAssignments}
-                      onCheckedChange={setRequireAssignments}
-                    />
-                  </div>
-                </div>
-                <div className="max-w-[200px]">
-                  <FormField id="s-minscore" label="Minimum Overall Score (%)">
-                    <Input
-                      id="s-minscore"
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={minOverallScore}
-                      onChange={(e) => setMinOverallScore(e.target.value)}
-                      className="bg-white"
-                    />
-                  </FormField>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: INITIAL CHAPTERS & VIDEOS */}
-          {tab === "chapters" && !editingCourse && (
+            ) : (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-[#64748B]">
-                  Add chapters and video sessions now, or add more anytime from{" "}
-                  <strong>Manage Chapters &amp; Videos</strong>.
+                <p className="text-xs text-[#64748B] dark:text-slate-400">
+                  Create chapters/modules and organize them in the exact learning order.
+                </p>
+                <SecondaryButton
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const n = draftChapters.length + 1;
+                    setDraftChapters((prev) => [
+                      ...prev,
+                      {
+                        tempId: `chap-${Date.now()}-${n}`,
+                        title: `Chapter ${n}: `,
+                        description: "",
+                        objectivesText: "",
+                      },
+                    ]);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Chapter / Module</span>
+                </SecondaryButton>
+              </div>
+
+              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                {draftChapters.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
+                    <Layers className="mx-auto h-7 w-7 text-[#EF863E]" />
+                    <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
+                      No chapters created yet
+                    </p>
+                    <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                      Click <strong>Add Chapter / Module</strong> to build your course curriculum order.
+                    </p>
+                  </div>
+                ) : (
+                  draftChapters.map((ch, idx) => (
+                    <div
+                      key={ch.tempId}
+                      className="space-y-2 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="outline" className="bg-[#14265B] text-white border-[#14265B]">
+                          Module #{idx + 1}
+                        </Badge>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={idx === 0}
+                            onClick={() => moveChapter(idx, -1)}
+                            className="h-7 w-7 p-0"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={idx === draftChapters.length - 1}
+                            onClick={() => moveChapter(idx, 1)}
+                            className="h-7 w-7 p-0"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              if (ch.existingId) {
+                                const idToDelete = ch.existingId;
+                                setDeletedChapterIds((d) =>
+                                  d.includes(idToDelete) ? d : [...d, idToDelete]
+                                );
+                              }
+                              setDraftChapters((prev) =>
+                                prev.filter((x) => x.tempId !== ch.tempId)
+                              );
+                            }}
+                            className="h-7 w-7 p-0 text-red-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                      <Input
+                        placeholder="Chapter title (e.g. Chapter 1: Introduction to Web)"
+                        value={ch.title}
+                        onChange={(e) =>
+                          setDraftChapters((prev) =>
+                            prev.map((x) =>
+                              x.tempId === ch.tempId
+                                ? { ...x, title: e.target.value }
+                                : x
+                            )
+                          )
+                        }
+                        className="h-8 bg-white dark:bg-slate-950 text-xs"
+                      />
+                      <Input
+                        placeholder="Chapter description (optional)"
+                        value={ch.description}
+                        onChange={(e) =>
+                          setDraftChapters((prev) =>
+                            prev.map((x) =>
+                              x.tempId === ch.tempId
+                                ? { ...x, description: e.target.value }
+                                : x
+                            )
+                          )
+                        }
+                        className="h-8 bg-white dark:bg-slate-950 text-xs"
+                      />
+                      <Textarea
+                        rows={2}
+                        placeholder="Chapter learning objectives (one per line, optional)"
+                        value={ch.objectivesText}
+                        onChange={(e) =>
+                          setDraftChapters((prev) =>
+                            prev.map((x) =>
+                              x.tempId === ch.tempId
+                                ? { ...x, objectivesText: e.target.value }
+                                : x
+                            )
+                          )
+                        }
+                        className="bg-white dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+            )
+          )}
+
+          {/* STEP 3: LESSONS & VIDEOS */}
+          {step === "lessons" && (
+            loadingCurriculum ? (
+              <div className="space-y-3 py-4">
+                <Skeleton className="h-10 w-full rounded-lg" />
+                <Skeleton className="h-32 w-full rounded-lg" />
+              </div>
+            ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[#64748B] dark:text-slate-400">
+                  Add multiple lessons to every chapter. Upload videos, write lesson notes, add images, and attach downloadable resources.
                 </p>
                 <SecondaryButton
                   type="button"
                   size="sm"
                   onClick={() => {
                     const n = draftLessons.length + 1;
+                    const firstChap = draftChapters[0];
                     setDraftLessons((prev) => [
                       ...prev,
                       {
-                        tempId: `ch-${Date.now()}-${n}`,
-                        moduleName: `Chapter ${n}`,
+                        tempId: `les-${Date.now()}-${n}`,
+                        chapterTempId: firstChap?.tempId ?? "",
+                        moduleName: firstChap?.title || `Chapter ${n}`,
                         title: "",
                         type: "video",
                         url: "",
+                        imageUrl: "",
                         durationMinutes: "20",
                         description: "",
+                        contentMarkdown: "",
+                        practicalInstructions: "",
+                        videoTranscript: "",
+                        videoCaptionsUrl: "",
+                        attachments: [],
                       },
                     ]);
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Add Chapter / Video</span>
+                  <span>Add Lesson / Video</span>
                 </SecondaryButton>
               </div>
 
@@ -1079,10 +2198,10 @@ export function CourseEditorModal({
                   <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
                     <Video className="mx-auto h-7 w-7 text-[#EF863E]" />
                     <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-                      No chapters or sessions added yet
+                      No lessons added yet
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                      Click <strong>Add Chapter / Video</strong> above to upload local videos/files or paste YouTube, Vimeo, or resource links.
+                      Click <strong>Add Lesson / Video</strong> to upload videos, write notes, add images, and attach resources.
                     </p>
                   </div>
                 ) : (
@@ -1091,39 +2210,126 @@ export function CourseEditorModal({
                       key={lesson.tempId}
                       className="space-y-2.5 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-3.5"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                          Session #{idx + 1}
+                          Lesson #{idx + 1}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraftLessons((prev) =>
-                              prev.filter((x) => x.tempId !== lesson.tempId)
-                            )
-                          }
-                          className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
-                        >
-                          Remove
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={idx === 0}
+                            title="Move Up"
+                            onClick={() => moveDraftLesson(lesson.tempId, -1)}
+                            className="h-7 w-7 p-0"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={idx === draftLessons.length - 1}
+                            title="Move Down"
+                            onClick={() => moveDraftLesson(lesson.tempId, 1)}
+                            className="h-7 w-7 p-0"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            title="Duplicate Lesson"
+                            onClick={() => duplicateDraftLesson(lesson)}
+                            className="h-7 px-2 text-xs gap-1 text-[#14265B] dark:text-slate-200"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Duplicate</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            title="Preview Lesson"
+                            onClick={() => setPreviewLesson(lesson)}
+                            className="h-7 px-2 text-xs gap-1 text-[#14265B] dark:text-slate-100"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-[#EF863E]" />
+                            <span>Preview</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            title="Remove Lesson"
+                            onClick={() => {
+                              if (lesson.existingId) {
+                                const idToDelete = lesson.existingId;
+                                setDeletedLessonIds((d) =>
+                                  d.includes(idToDelete) ? d : [...d, idToDelete]
+                                );
+                              }
+                              setDraftLessons((prev) =>
+                                prev.filter((x) => x.tempId !== lesson.tempId)
+                              );
+                            }}
+                            className="h-7 px-2 text-xs font-semibold text-[#B91C1C]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </div>
+
                       <div className="grid gap-2 sm:grid-cols-2">
-                        <Input
-                          placeholder="Chapter name (e.g. Chapter 1: Intro)"
-                          value={lesson.moduleName}
-                          onChange={(e) =>
-                            setDraftLessons((prev) =>
-                              prev.map((x) =>
-                                x.tempId === lesson.tempId
-                                  ? { ...x, moduleName: e.target.value }
-                                  : x
+                        {draftChapters.length > 0 ? (
+                          <Select
+                            value={lesson.chapterTempId || draftChapters[0].tempId}
+                            onValueChange={(v) => {
+                              const found = draftChapters.find((c) => c.tempId === v);
+                              setDraftLessons((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === lesson.tempId
+                                    ? {
+                                        ...x,
+                                        chapterTempId: v,
+                                        moduleName: found?.title || x.moduleName,
+                                      }
+                                    : x
+                                )
+                              );
+                            }}
+                          >
+                            <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
+                              <SelectValue placeholder="Select chapter" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {draftChapters.map((c, cIdx) => (
+                                <SelectItem key={c.tempId} value={c.tempId}>
+                                  {c.title || `Chapter ${cIdx + 1}`}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <Input
+                            placeholder="Chapter name (e.g. Chapter 1)"
+                            value={lesson.moduleName}
+                            onChange={(e) =>
+                              setDraftLessons((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === lesson.tempId
+                                    ? { ...x, moduleName: e.target.value }
+                                    : x
+                                )
                               )
-                            )
-                          }
-                          className="h-8 bg-white dark:bg-slate-950 text-xs"
-                        />
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        )}
                         <Input
-                          placeholder="Session / Video title"
+                          placeholder="Lesson / Video title *"
                           value={lesson.title}
                           onChange={(e) =>
                             setDraftLessons((prev) =>
@@ -1137,6 +2343,7 @@ export function CourseEditorModal({
                           className="h-8 bg-white dark:bg-slate-950 text-xs"
                         />
                       </div>
+
                       <div className="grid gap-2 sm:grid-cols-2">
                         <Select
                           value={lesson.type}
@@ -1157,10 +2364,12 @@ export function CourseEditorModal({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="video">Video</SelectItem>
-                            <SelectItem value="pdf">PDF</SelectItem>
+                            <SelectItem value="video">Video Lesson</SelectItem>
+                            <SelectItem value="text">Text / Reading</SelectItem>
+                            <SelectItem value="pdf">PDF / Document</SelectItem>
                             <SelectItem value="slides">Slides</SelectItem>
-                            <SelectItem value="document">Document</SelectItem>
+                            <SelectItem value="practical">Practical Exercise</SelectItem>
+                            <SelectItem value="mixed">Mixed (Video + Text + Image)</SelectItem>
                             <SelectItem value="link">External Link</SelectItem>
                           </SelectContent>
                         </Select>
@@ -1239,115 +2448,1640 @@ export function CourseEditorModal({
                           />
                         </div>
                       </div>
+
+                      {/* Lesson Image + Downloadable Resource Attachment */}
+                      <div className="grid gap-2 sm:grid-cols-2 pt-1">
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-200 flex items-center gap-1">
+                            <ImageIcon className="h-3 w-3 text-[#EF863E]" />
+                            Lesson Image / Visual
+                          </p>
+                          <div className="flex gap-1.5">
+                            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#14265B]/30 bg-white dark:bg-slate-950 px-2.5 text-xs font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
+                              <ImageIcon className="h-3.5 w-3.5 text-[#EF863E]" />
+                              <span>{lesson.uploadingImage ? "..." : "Upload"}</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,image/gif"
+                                className="hidden"
+                                disabled={lesson.uploadingImage}
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) void handleUploadDraftImage(lesson.tempId, f);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                            <Input
+                              placeholder="Or paste image URL"
+                              value={lesson.imageUrl}
+                              onChange={(e) =>
+                                setDraftLessons((prev) =>
+                                  prev.map((x) =>
+                                    x.tempId === lesson.tempId
+                                      ? { ...x, imageUrl: e.target.value }
+                                      : x
+                                  )
+                                )
+                              }
+                              className="h-8 bg-white dark:bg-slate-950 text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-200 flex items-center gap-1">
+                            <Paperclip className="h-3 w-3 text-[#EF863E]" />
+                            Attach Downloadable Resources ({lesson.attachments.length})
+                          </p>
+                          <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed border-[#14265B]/40 bg-white dark:bg-slate-950 px-2.5 text-xs font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
+                            <Paperclip className="h-3.5 w-3.5 text-[#EF863E]" />
+                            <span>
+                              {lesson.uploadingAttachment
+                                ? "Attaching..."
+                                : "Attach PDF / Slides / ZIP"}
+                            </span>
+                            <input
+                              type="file"
+                              accept=".pdf,.doc,.docx,.ppt,.pptx,.zip,.png,.jpg,.txt"
+                              className="hidden"
+                              disabled={lesson.uploadingAttachment}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleUploadLessonAttachment(lesson.tempId, f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      {lesson.attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {lesson.attachments.map((att) => (
+                            <span
+                              key={att.tempId}
+                              className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2.5 py-0.5 text-[11px]"
+                            >
+                              <Paperclip className="h-3 w-3 text-[#EF863E]" />
+                              {att.fileName}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (att.existingId) {
+                                    const idToDelete = att.existingId;
+                                    setDeletedResourceIds((d) =>
+                                      d.includes(idToDelete) ? d : [...d, idToDelete]
+                                    );
+                                  }
+                                  setDraftLessons((prev) =>
+                                    prev.map((x) =>
+                                      x.tempId === lesson.tempId
+                                        ? {
+                                            ...x,
+                                            attachments: x.attachments.filter(
+                                              (a) => a.tempId !== att.tempId
+                                            ),
+                                          }
+                                        : x
+                                    )
+                                  );
+                                }}
+                                className="ml-1 text-red-600 font-bold"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {lesson.imageUrl && (
+                        <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-1">
+                          <img
+                            src={lesson.imageUrl}
+                            alt={lesson.title || "Lesson visual"}
+                            className="h-24 w-full rounded object-cover"
+                          />
+                        </div>
+                      )}
+
+                      <div className="space-y-2 pt-1">
+                        <Input
+                          placeholder="Short explanation / overview of this lesson..."
+                          value={lesson.description}
+                          onChange={(e) =>
+                            setDraftLessons((prev) =>
+                              prev.map((x) =>
+                                x.tempId === lesson.tempId
+                                  ? { ...x, description: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="h-8 bg-white dark:bg-slate-950 text-xs"
+                        />
+                        <Textarea
+                          rows={2}
+                          placeholder="Lesson notes & detailed explanation for learners..."
+                          value={lesson.contentMarkdown}
+                          onChange={(e) =>
+                            setDraftLessons((prev) =>
+                              prev.map((x) =>
+                                x.tempId === lesson.tempId
+                                  ? { ...x, contentMarkdown: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="bg-white dark:bg-slate-950 text-xs"
+                        />
+                        <Textarea
+                          rows={2}
+                          placeholder="Practical exercise instructions (optional)..."
+                          value={lesson.practicalInstructions}
+                          onChange={(e) =>
+                            setDraftLessons((prev) =>
+                              prev.map((x) =>
+                                x.tempId === lesson.tempId
+                                  ? { ...x, practicalInstructions: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="bg-white dark:bg-slate-950 text-xs"
+                        />
+
+                        {/* Captions / Subtitles & Video Transcript */}
+                        <div className="grid gap-2 sm:grid-cols-2 pt-1">
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-medium text-[#475569] dark:text-slate-300 flex items-center gap-1">
+                              <Captions className="h-3 w-3 text-[#EF863E]" />
+                              Captions / Subtitles (.vtt / .srt)
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-[11px] font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
+                                <Upload className="h-3 w-3 text-[#EF863E]" />
+                                <span>
+                                  {lesson.uploadingCaptions ? "Uploading..." : "Upload"}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept=".vtt,.srt,text/vtt,application/x-subrip"
+                                  className="hidden"
+                                  disabled={Boolean(lesson.uploadingCaptions)}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      void handleUploadLessonCaptions(lesson.tempId, file);
+                                    }
+                                    e.target.value = "";
+                                  }}
+                                />
+                              </label>
+                              <Input
+                                placeholder="Or paste .vtt / .srt URL..."
+                                value={lesson.videoCaptionsUrl}
+                                onChange={(e) =>
+                                  setDraftLessons((prev) =>
+                                    prev.map((x) =>
+                                      x.tempId === lesson.tempId
+                                        ? { ...x, videoCaptionsUrl: e.target.value }
+                                        : x
+                                    )
+                                  )
+                                }
+                                className="h-8 bg-white dark:bg-slate-950 text-xs"
+                              />
+                            </div>
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-medium text-[#475569] dark:text-slate-300">
+                              Video Transcript (optional)
+                            </label>
+                            <Textarea
+                              rows={2}
+                              placeholder="Paste or type spoken video transcript for accessibility..."
+                              value={lesson.videoTranscript}
+                              onChange={(e) =>
+                                setDraftLessons((prev) =>
+                                  prev.map((x) =>
+                                    x.tempId === lesson.tempId
+                                      ? { ...x, videoTranscript: e.target.value }
+                                      : x
+                                  )
+                                )
+                              }
+                              className="bg-white dark:bg-slate-950 text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   ))
                 )}
               </div>
             </div>
+            )
           )}
 
-          {/* TAB 4: COURSE SUMMARY & PUBLISH */}
-          {tab === "summary" && !editingCourse && (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-[#14265B]/20 bg-[#EEF2FA] dark:bg-slate-900 dark:border-slate-700 p-4 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#EF863E]">
-                      {program?.name} · {category.trim() || "Course"}
-                    </p>
-                    <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-white">
-                      {title.trim() || "Untitled Course"}
-                    </h3>
-                  </div>
-                  <span className="rounded-full bg-[#14265B] px-3 py-1 text-xs font-semibold text-white capitalize">
-                    {level} · {mode.replace("_", " ")}
-                  </span>
-                </div>
-                <p className="text-xs text-[#334155] dark:text-slate-300">
-                  {description.trim() || summary.trim() || "No course summary entered yet."}
+          {/* STEP 4: QUIZZES & EXAMS */}
+          {step === "quizzes" && (
+            loadingCurriculum ? (
+              <div className="space-y-3 py-4">
+                <Skeleton className="h-10 w-full rounded-lg" />
+                <Skeleton className="h-32 w-full rounded-lg" />
+              </div>
+            ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[#64748B] dark:text-slate-400">
+                  Create auto-graded quizzes &amp; exams with questions, answer options, correct answers, marks, time limits, and passing scores.
                 </p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-[#475569] dark:text-slate-400">
-                  <span>
-                    <strong>Activity:</strong>{" "}
-                    {activities.find((a) => a.id === activityId)?.name || "Not selected"}
-                  </span>
-                  {instructorName.trim() && (
-                    <span>
-                      <strong>Instructor:</strong> {instructorName.trim()}
-                    </span>
-                  )}
-                  {durationLabel.trim() && (
-                    <span>
-                      <strong>Duration:</strong> {durationLabel.trim()}
-                    </span>
-                  )}
-                  <span>
-                    <strong>Certificate:</strong>{" "}
-                    {certificateEnabled ? `Enabled (min ${minOverallScore}%)` : "Disabled"}
-                  </span>
-                </div>
+                <SecondaryButton
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const n = draftQuizzes.length + 1;
+                    setDraftQuizzes((prev) => [
+                      ...prev,
+                      {
+                        tempId: `qz-${Date.now()}-${n}`,
+                        chapterTempId: draftChapters[0]?.tempId ?? "",
+                        title: "",
+                        description: "",
+                        timeLimitMinutes: "20",
+                        passingScore: "70",
+                        maxAttempts: "3",
+                        randomizeQuestions: false,
+                        showResultsImmediately: true,
+                        allowAnswerReview: true,
+                        questions: [makeEmptyDraftQuestion()],
+                      },
+                    ]);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Quiz / Exam</span>
+                </SecondaryButton>
               </div>
 
-              <div className="rounded-xl border border-[#E5E7EB] dark:border-slate-700 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                    Chapters &amp; Sessions Ready to Publish ({draftLessons.filter((l) => l.title.trim().length >= 2).length})
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setTab("chapters")}
-                    className="text-xs font-semibold text-[#EF863E] hover:underline cursor-pointer"
-                  >
-                    Edit Sessions
-                  </button>
-                </div>
-                {draftLessons.filter((l) => l.title.trim().length >= 2).length === 0 ? (
-                  <p className="text-xs text-[#64748B] dark:text-slate-400">
-                    No sessions added yet — you can go back to Step 3 to upload videos/files now, or publish and add chapters/sessions anytime from Manage Chapters &amp; Videos.
-                  </p>
+              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                {draftQuizzes.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
+                    <ClipboardCheck className="mx-auto h-7 w-7 text-[#EF863E]" />
+                    <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
+                      No quizzes added yet
+                    </p>
+                    <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                      Click <strong>Add Quiz / Exam</strong> to set questions, options, correct answers, and passing scores.
+                    </p>
+                  </div>
                 ) : (
-                  <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {draftLessons
-                      .filter((l) => l.title.trim().length >= 2)
-                      .map((l, idx) => (
-                        <li
-                          key={l.tempId}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                  draftQuizzes.map((qz, qzIdx) => (
+                    <div
+                      key={qz.tempId}
+                      className="space-y-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-3.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
+                          Quiz #{qzIdx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (qz.existingId) {
+                              const idToDelete = qz.existingId;
+                              setDeletedQuizIds((d) =>
+                                d.includes(idToDelete) ? d : [...d, idToDelete]
+                              );
+                            }
+                            setDraftQuizzes((prev) =>
+                              prev.filter((x) => x.tempId !== qz.tempId)
+                            );
+                          }}
+                          className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
                         >
-                          <div>
-                            <span className="font-semibold text-[#14265B] dark:text-slate-100">
-                              Session {idx + 1}: {l.title}
-                            </span>
-                            <span className="ml-2 text-[#64748B] dark:text-slate-400">
-                              ({l.moduleName || `Chapter ${idx + 1}`})
-                            </span>
-                          </div>
-                          <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                            {l.uploadedFileName
-                              ? `Uploaded: ${l.uploadedFileName}`
-                              : l.url.trim()
-                              ? "Link attached"
-                              : l.type}
+                          Remove Quiz
+                        </button>
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Input
+                          placeholder="Quiz Title *"
+                          value={qz.title}
+                          onChange={(e) =>
+                            setDraftQuizzes((prev) =>
+                              prev.map((x) =>
+                                x.tempId === qz.tempId
+                                  ? { ...x, title: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="h-8 bg-white dark:bg-slate-950 text-xs"
+                        />
+                        {draftChapters.length > 0 ? (
+                          <Select
+                            value={qz.chapterTempId || draftChapters[0].tempId}
+                            onValueChange={(v) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, chapterTempId: v }
+                                    : x
+                                )
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
+                              <SelectValue placeholder="Related Chapter" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {draftChapters.map((c, idx) => (
+                                <SelectItem key={c.tempId} value={c.tempId}>
+                                  {c.title || `Chapter ${idx + 1}`}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <Input
+                            placeholder="Quiz description (optional)"
+                            value={qz.description}
+                            onChange={(e) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, description: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        )}
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <FormField id={`qz-time-${qz.tempId}`} label="Time Limit (min)">
+                          <Input
+                            id={`qz-time-${qz.tempId}`}
+                            type="number"
+                            min={1}
+                            value={qz.timeLimitMinutes}
+                            onChange={(e) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, timeLimitMinutes: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </FormField>
+                        <FormField id={`qz-pass-${qz.tempId}`} label="Passing Score (%)">
+                          <Input
+                            id={`qz-pass-${qz.tempId}`}
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={qz.passingScore}
+                            onChange={(e) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, passingScore: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </FormField>
+                        <FormField id={`qz-att-${qz.tempId}`} label="Max Attempts">
+                          <Input
+                            id={`qz-att-${qz.tempId}`}
+                            type="number"
+                            min={1}
+                            value={qz.maxAttempts}
+                            onChange={(e) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, maxAttempts: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </FormField>
+                      </div>
+
+                      {/* Quiz Behavior Toggles */}
+                      <div className="grid gap-2 sm:grid-cols-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[#14265B] dark:text-slate-200">
+                            Randomize Questions
                           </span>
-                        </li>
-                      ))}
-                  </ul>
+                          <Switch
+                            checked={qz.randomizeQuestions}
+                            onCheckedChange={(checked) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, randomizeQuestions: checked }
+                                    : x
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[#14265B] dark:text-slate-200">
+                            Show Results Immediately
+                          </span>
+                          <Switch
+                            checked={qz.showResultsImmediately}
+                            onCheckedChange={(checked) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, showResultsImmediately: checked }
+                                    : x
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[#14265B] dark:text-slate-200">
+                            Allow Answer Review
+                          </span>
+                          <Switch
+                            checked={qz.allowAnswerReview}
+                            onCheckedChange={(checked) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, allowAnswerReview: checked }
+                                    : x
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+
+                      {/* Questions inside Quiz */}
+                      <div className="space-y-2 border-t border-slate-200 dark:border-slate-700 pt-2">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[11px] font-bold uppercase text-[#14265B] dark:text-slate-200">
+                            Questions ({qz.questions.length})
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? {
+                                        ...x,
+                                        questions: [
+                                          ...x.questions,
+                                          makeEmptyDraftQuestion(),
+                                        ],
+                                      }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-7 px-2 text-[11px] gap-1"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Add Question
+                          </Button>
+                        </div>
+
+                        {qz.questions.map((qq, qIdx) => (
+                          <div
+                            key={qq.id}
+                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 space-y-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[#14265B] dark:text-slate-100">
+                                Q{qIdx + 1}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  value={qq.type}
+                                  onChange={(e) =>
+                                    setDraftQuizzes((prev) =>
+                                      prev.map((x) =>
+                                        x.tempId === qz.tempId
+                                          ? {
+                                              ...x,
+                                              questions: x.questions.map((item) =>
+                                                item.id === qq.id
+                                                  ? {
+                                                      ...item,
+                                                      type: e.target
+                                                        .value as DraftQuizQuestion["type"],
+                                                      options:
+                                                        e.target.value === "true_false"
+                                                          ? ["True", "False"]
+                                                          : item.options.length >= 2
+                                                          ? item.options
+                                                          : ["", "", "", ""],
+                                                    }
+                                                  : item
+                                              ),
+                                            }
+                                          : x
+                                      )
+                                    )
+                                  }
+                                  className="h-7 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-[11px]"
+                                >
+                                  <option value="multiple_choice">Multiple Choice</option>
+                                  <option value="multi_select">Multiple Select</option>
+                                  <option value="true_false">True / False</option>
+                                  <option value="fill_blank">Fill in the Blank</option>
+                                  <option value="short_answer">Short Answer</option>
+                                </select>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  title="Duplicate Question"
+                                  onClick={() => duplicateQuizQuestion(qz.tempId, qq)}
+                                  className="h-7 px-2 text-[11px] gap-1 text-[#14265B] dark:text-slate-200"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                  <span className="hidden sm:inline">Duplicate</span>
+                                </Button>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  value={qq.marks}
+                                  onChange={(e) =>
+                                    setDraftQuizzes((prev) =>
+                                      prev.map((x) =>
+                                        x.tempId === qz.tempId
+                                          ? {
+                                              ...x,
+                                              questions: x.questions.map((item) =>
+                                                item.id === qq.id
+                                                  ? {
+                                                      ...item,
+                                                      marks: Math.max(
+                                                        1,
+                                                        Number(e.target.value) || 1
+                                                      ),
+                                                    }
+                                                  : item
+                                              ),
+                                            }
+                                          : x
+                                      )
+                                    )
+                                  }
+                                  className="h-7 w-16 text-xs"
+                                  title="Marks"
+                                />
+                              </div>
+                            </div>
+
+                            <Input
+                              placeholder="Enter question text..."
+                              value={qq.prompt}
+                              onChange={(e) =>
+                                setDraftQuizzes((prev) =>
+                                  prev.map((x) =>
+                                    x.tempId === qz.tempId
+                                      ? {
+                                          ...x,
+                                          questions: x.questions.map((item) =>
+                                            item.id === qq.id
+                                              ? { ...item, prompt: e.target.value }
+                                              : item
+                                          ),
+                                        }
+                                      : x
+                                  )
+                                )
+                              }
+                              className="h-8 text-xs"
+                            />
+
+                            {(qq.type === "multiple_choice" ||
+                              qq.type === "multi_select" ||
+                              qq.type === "true_false") && (
+                              <div className="grid gap-1.5 sm:grid-cols-2">
+                                {(qq.type === "true_false"
+                                  ? ["True", "False"]
+                                  : qq.options
+                                ).map((opt, optIdx) => {
+                                  const isChecked =
+                                    qq.type === "multi_select"
+                                      ? (qq.correctIndices ?? []).includes(optIdx)
+                                      : qq.correctIndex === optIdx;
+                                  return (
+                                    <div key={optIdx} className="flex items-center gap-1.5">
+                                      <input
+                                        type={qq.type === "multi_select" ? "checkbox" : "radio"}
+                                        name={`correct-${qq.id}`}
+                                        checked={isChecked}
+                                        onChange={() =>
+                                          setDraftQuizzes((prev) =>
+                                            prev.map((x) =>
+                                              x.tempId === qz.tempId
+                                                ? {
+                                                    ...x,
+                                                    questions: x.questions.map((item) => {
+                                                      if (item.id !== qq.id) return item;
+                                                      if (qq.type === "multi_select") {
+                                                        const cur = item.correctIndices ?? [];
+                                                        const next = cur.includes(optIdx)
+                                                          ? cur.filter((idx) => idx !== optIdx)
+                                                          : [...cur, optIdx].sort((a, b) => a - b);
+                                                        return { ...item, correctIndices: next };
+                                                      }
+                                                      return { ...item, correctIndex: optIdx };
+                                                    }),
+                                                  }
+                                                : x
+                                            )
+                                          )
+                                        }
+                                        title={
+                                          qq.type === "multi_select"
+                                            ? "Check all correct answers"
+                                            : "Mark as correct answer"
+                                        }
+                                      />
+                                      <Input
+                                        value={opt}
+                                        disabled={qq.type === "true_false"}
+                                        placeholder={`Option ${optIdx + 1}`}
+                                        onChange={(e) =>
+                                          setDraftQuizzes((prev) =>
+                                            prev.map((x) =>
+                                              x.tempId === qz.tempId
+                                                ? {
+                                                    ...x,
+                                                    questions: x.questions.map((item) =>
+                                                      item.id === qq.id
+                                                        ? {
+                                                            ...item,
+                                                            options: item.options.map((o, i) =>
+                                                              i === optIdx ? e.target.value : o
+                                                            ),
+                                                          }
+                                                        : item
+                                                    ),
+                                                  }
+                                                : x
+                                            )
+                                          )
+                                        }
+                                        className="h-7 text-xs"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Optional Question Image Upload or URL */}
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <label className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-[11px] font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
+                                <ImageIcon className="h-3 w-3 text-[#EF863E]" />
+                                <span>
+                                  {qq.uploadingImage ? "Uploading..." : "Question Image"}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  disabled={Boolean(qq.uploadingImage)}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      void handleUploadQuizQuestionImage(
+                                        qz.tempId,
+                                        qq.id,
+                                        file
+                                      );
+                                    }
+                                    e.target.value = "";
+                                  }}
+                                />
+                              </label>
+                              <Input
+                                placeholder="Optional question image URL..."
+                                value={qq.imageUrl}
+                                onChange={(e) =>
+                                  setDraftQuizzes((prev) =>
+                                    prev.map((x) =>
+                                      x.tempId === qz.tempId
+                                        ? {
+                                            ...x,
+                                            questions: x.questions.map((item) =>
+                                              item.id === qq.id
+                                                ? { ...item, imageUrl: e.target.value }
+                                                : item
+                                            ),
+                                          }
+                                        : x
+                                    )
+                                  )
+                                }
+                                className="h-7 flex-1 min-w-[160px] text-xs"
+                              />
+                            </div>
+                            {qq.imageUrl && (
+                              <img
+                                src={qq.imageUrl}
+                                alt={`Question ${qIdx + 1} visual`}
+                                className="max-h-28 rounded border border-slate-200 dark:border-slate-700 object-cover"
+                              />
+                            )}
+
+                            {(qq.type === "fill_blank" || qq.type === "short_answer") && (
+                              <Input
+                                placeholder="Accepted answer(s), comma-separated (leave empty for manual grading)"
+                                value={qq.acceptedAnswer}
+                                onChange={(e) =>
+                                  setDraftQuizzes((prev) =>
+                                    prev.map((x) =>
+                                      x.tempId === qz.tempId
+                                        ? {
+                                            ...x,
+                                            questions: x.questions.map((item) =>
+                                              item.id === qq.id
+                                                ? { ...item, acceptedAnswer: e.target.value }
+                                                : item
+                                            ),
+                                          }
+                                        : x
+                                    )
+                                  )
+                                }
+                                className="h-7 text-xs"
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))
                 )}
               </div>
+            </div>
+            )
+          )}
+
+          {/* STEP 5: ASSIGNMENTS */}
+          {step === "assignments" && (
+            loadingCurriculum ? (
+              <div className="space-y-3 py-4">
+                <Skeleton className="h-10 w-full rounded-lg" />
+                <Skeleton className="h-32 w-full rounded-lg" />
+              </div>
+            ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[#64748B] dark:text-slate-400">
+                  Add practical tasks, instructions, submission requirements, deadlines, and grading rubrics.
+                </p>
+                <SecondaryButton
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const n = draftAssignments.length + 1;
+                    setDraftAssignments((prev) => [
+                      ...prev,
+                      {
+                        tempId: `asg-${Date.now()}-${n}`,
+                        chapterTempId: draftChapters[0]?.tempId ?? "",
+                        title: "",
+                        assignmentType: "practical",
+                        description: "",
+                        instructions: "",
+                        dueDate: "",
+                        maxScore: "100",
+                        passingScore: "60",
+                        submissionFormat: "text_or_file",
+                        allowedFileTypesText: "pdf, docx, pptx, zip, png, jpg",
+                        maxFileSizeMb: "15",
+                        starterFiles: [],
+                        rubric: [
+                          { criterion: "Quality & Completeness", maxMarks: 60 },
+                          { criterion: "Clarity & Presentation", maxMarks: 40 },
+                        ],
+                      },
+                    ]);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Assignment</span>
+                </SecondaryButton>
+              </div>
+
+              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                {draftAssignments.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
+                    <FileCheck2 className="mx-auto h-7 w-7 text-[#EF863E]" />
+                    <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
+                      No assignments added yet
+                    </p>
+                    <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                      Click <strong>Add Assignment</strong> to create practical tasks, deadlines, and grading rubrics.
+                    </p>
+                  </div>
+                ) : (
+                  draftAssignments.map((asg, idx) => (
+                    <div
+                      key={asg.tempId}
+                      className="space-y-2.5 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-3.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
+                          Assignment #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (asg.existingId) {
+                              const idToDelete = asg.existingId;
+                              setDeletedAssignmentIds((d) =>
+                                d.includes(idToDelete) ? d : [...d, idToDelete]
+                              );
+                            }
+                            setDraftAssignments((prev) =>
+                              prev.filter((x) => x.tempId !== asg.tempId)
+                            );
+                          }}
+                          className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Input
+                          placeholder="Assignment Title *"
+                          value={asg.title}
+                          onChange={(e) =>
+                            setDraftAssignments((prev) =>
+                              prev.map((x) =>
+                                x.tempId === asg.tempId
+                                  ? { ...x, title: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="h-8 bg-white dark:bg-slate-950 text-xs"
+                        />
+                        <Select
+                          value={asg.assignmentType}
+                          onValueChange={(v) =>
+                            setDraftAssignments((prev) =>
+                              prev.map((x) =>
+                                x.tempId === asg.tempId
+                                  ? { ...x, assignmentType: v }
+                                  : x
+                              )
+                            )
+                          }
+                        >
+                          <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="practical">Practical Project</SelectItem>
+                            <SelectItem value="written">Written Assignment</SelectItem>
+                            <SelectItem value="coding">Coding Exercise</SelectItem>
+                            <SelectItem value="research">Research Task</SelectItem>
+                            <SelectItem value="file_upload">File Upload</SelectItem>
+                            <SelectItem value="presentation">Presentation</SelectItem>
+                            <SelectItem value="group">Group Activity</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-4">
+                        <FormField id={`asg-due-${asg.tempId}`} label="Deadline">
+                          <Input
+                            id={`asg-due-${asg.tempId}`}
+                            type="date"
+                            value={asg.dueDate}
+                            onChange={(e) =>
+                              setDraftAssignments((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === asg.tempId
+                                    ? { ...x, dueDate: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </FormField>
+                        <FormField id={`asg-max-${asg.tempId}`} label="Max Marks">
+                          <Input
+                            id={`asg-max-${asg.tempId}`}
+                            type="number"
+                            min={1}
+                            value={asg.maxScore}
+                            onChange={(e) =>
+                              setDraftAssignments((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === asg.tempId
+                                    ? { ...x, maxScore: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </FormField>
+                        <FormField id={`asg-pass-${asg.tempId}`} label="Passing Marks">
+                          <Input
+                            id={`asg-pass-${asg.tempId}`}
+                            type="number"
+                            min={0}
+                            value={asg.passingScore}
+                            onChange={(e) =>
+                              setDraftAssignments((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === asg.tempId
+                                    ? { ...x, passingScore: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </FormField>
+                        <FormField id={`asg-fmt-${asg.tempId}`} label="Submission">
+                          <Select
+                            value={asg.submissionFormat}
+                            onValueChange={(v) =>
+                              setDraftAssignments((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === asg.tempId
+                                    ? { ...x, submissionFormat: v }
+                                    : x
+                                )
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="text_or_file">Text or File</SelectItem>
+                              <SelectItem value="file_only">File Upload Only</SelectItem>
+                              <SelectItem value="text_only">Written Text Only</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                      </div>
+
+                      <Textarea
+                        rows={2}
+                        placeholder="Assignment instructions & submission requirements..."
+                        value={asg.instructions}
+                        onChange={(e) =>
+                          setDraftAssignments((prev) =>
+                            prev.map((x) =>
+                              x.tempId === asg.tempId
+                                ? {
+                                    ...x,
+                                    instructions: e.target.value,
+                                    description: e.target.value.slice(0, 240),
+                                  }
+                                : x
+                            )
+                          )
+                        }
+                        className="bg-white dark:bg-slate-950 text-xs"
+                      />
+
+                      {/* Upload Limits & Starter / Reference Files */}
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <FormField
+                          id={`asg-types-${asg.tempId}`}
+                          label="Allowed File Types (comma-separated)"
+                        >
+                          <Input
+                            id={`asg-types-${asg.tempId}`}
+                            placeholder="pdf, docx, zip, png"
+                            value={asg.allowedFileTypesText}
+                            onChange={(e) =>
+                              setDraftAssignments((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === asg.tempId
+                                    ? { ...x, allowedFileTypesText: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </FormField>
+                        <FormField
+                          id={`asg-size-${asg.tempId}`}
+                          label="Max Upload Size (MB)"
+                        >
+                          <Input
+                            id={`asg-size-${asg.tempId}`}
+                            type="number"
+                            min={1}
+                            max={250}
+                            value={asg.maxFileSizeMb}
+                            onChange={(e) =>
+                              setDraftAssignments((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === asg.tempId
+                                    ? { ...x, maxFileSizeMb: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </FormField>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-[#475569] dark:text-slate-300 flex items-center gap-1">
+                            <Paperclip className="h-3 w-3 text-[#EF863E]" />
+                            Starter / Reference Files (PDF, ZIP, DOCX templates)
+                          </span>
+                          <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-[11px] font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
+                            <Upload className="h-3 w-3 text-[#EF863E]" />
+                            <span>
+                              {asg.uploadingStarter ? "Uploading..." : "Attach Starter File"}
+                            </span>
+                            <input
+                              type="file"
+                              accept=".pdf,.doc,.docx,.ppt,.pptx,.zip,.csv,.txt,.png,.jpg,.jpeg"
+                              className="hidden"
+                              disabled={Boolean(asg.uploadingStarter)}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  void handleUploadAssignmentStarterFile(
+                                    asg.tempId,
+                                    file
+                                  );
+                                }
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
+                        {asg.starterFiles.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {asg.starterFiles.map((sf) => (
+                              <span
+                                key={sf.tempId}
+                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-0.5 text-[11px] text-[#14265B] dark:text-slate-200"
+                              >
+                                <Paperclip className="h-3 w-3 text-[#EF863E]" />
+                                {sf.fileName}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDraftAssignments((prev) =>
+                                      prev.map((x) =>
+                                        x.tempId === asg.tempId
+                                          ? {
+                                              ...x,
+                                              starterFiles: x.starterFiles.filter(
+                                                (f) => f.tempId !== sf.tempId
+                                              ),
+                                            }
+                                          : x
+                                      )
+                                    )
+                                  }
+                                  className="ml-1 text-red-600 font-bold"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+            )
+          )}
+
+          {/* STEP 6: COMPLETION & CERTIFICATES */}
+          {step === "certificates" && (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <FormField id="s-mode" label="Delivery Mode">
+                  <Select
+                    value={mode}
+                    onValueChange={(v) =>
+                      setMode(v as "in_person" | "online" | "hybrid")
+                    }
+                  >
+                    <SelectTrigger id="s-mode">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="online">Online</SelectItem>
+                      <SelectItem value="in_person">In-Person</SelectItem>
+                      <SelectItem value="hybrid">Hybrid</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FormField>
+                <FormField id="s-loc" label="Location / Venue">
+                  <Input
+                    id="s-loc"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                  />
+                </FormField>
+                <FormField id="s-max" label="Max Learners">
+                  <Input
+                    id="s-max"
+                    type="number"
+                    min={1}
+                    value={maxLearners}
+                    onChange={(e) => setMaxLearners(e.target.value)}
+                    placeholder="e.g. 60"
+                  />
+                </FormField>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <FormField id="s-start" label="Course Start Date">
+                  <Input
+                    id="s-start"
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </FormField>
+                <FormField id="s-end" label="Course End Date">
+                  <Input
+                    id="s-end"
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                  />
+                </FormField>
+                <FormField id="s-dead" label="Enrollment Deadline">
+                  <Input
+                    id="s-dead"
+                    type="date"
+                    value={deadline}
+                    onChange={(e) => setDeadline(e.target.value)}
+                  />
+                </FormField>
+              </div>
+
+              <div className="space-y-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
+                  Certificate &amp; Completion Conditions
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+                      Certificate Available
+                    </span>
+                    <Switch
+                      checked={certificateEnabled}
+                      onCheckedChange={setCertificateEnabled}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+                      Allow Material Downloads
+                    </span>
+                    <Switch
+                      checked={allowDownloads}
+                      onCheckedChange={setAllowDownloads}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+                      Allow Quiz Retakes
+                    </span>
+                    <Switch
+                      checked={allowQuizRetakes}
+                      onCheckedChange={setAllowQuizRetakes}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+                      Require All Lessons Completed
+                    </span>
+                    <Switch
+                      checked={requireAllLessons}
+                      onCheckedChange={setRequireAllLessons}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+                      Require Passing All Quizzes
+                    </span>
+                    <Switch
+                      checked={requireQuizzes}
+                      onCheckedChange={setRequireQuizzes}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+                      Require Submitting Assignments
+                    </span>
+                    <Switch
+                      checked={requireAssignments}
+                      onCheckedChange={setRequireAssignments}
+                    />
+                  </div>
+                </div>
+
+                <FormField
+                  id="s-min-score"
+                  label="Minimum Overall Passing Score for Certificate (%)"
+                >
+                  <Input
+                    id="s-min-score"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={minOverallScore}
+                    onChange={(e) => setMinOverallScore(e.target.value)}
+                    className="bg-white dark:bg-slate-950"
+                  />
+                </FormField>
+
+                {certificateEnabled && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FormField
+                      id="s-sig-name"
+                      label="Certificate Signatory Name"
+                    >
+                      <Input
+                        id="s-sig-name"
+                        placeholder="e.g. Jeanine Mukamana"
+                        value={certificateSignatoryName}
+                        onChange={(e) => setCertificateSignatoryName(e.target.value)}
+                        className="bg-white dark:bg-slate-950"
+                      />
+                    </FormField>
+                    <FormField
+                      id="s-sig-title"
+                      label="Certificate Signatory Title / Role"
+                    >
+                      <Input
+                        id="s-sig-title"
+                        placeholder="e.g. Program Director"
+                        value={certificateSignatoryTitle}
+                        onChange={(e) => setCertificateSignatoryTitle(e.target.value)}
+                        className="bg-white dark:bg-slate-950"
+                      />
+                    </FormField>
+                  </div>
+                )}
+
+                {/* Optional Kickoff / Live Orientation Session Quick-Add */}
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
+                        Schedule Initial Kickoff / Orientation Live Session (Optional)
+                      </p>
+                      <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                        Create a live orientation session right now without leaving the wizard.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={scheduleKickoffSession}
+                      onCheckedChange={(checked) => {
+                        setScheduleKickoffSession(checked);
+                        if (checked && !kickoffTitle.trim()) {
+                          setKickoffTitle(
+                            `${title.trim() || "Course"} Orientation & Kickoff`
+                          );
+                        }
+                      }}
+                    />
+                  </div>
+
+                  {scheduleKickoffSession && (
+                    <div className="space-y-2.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <FormField id="ko-title" label="Session Title *">
+                          <Input
+                            id="ko-title"
+                            placeholder="e.g. Cohort Orientation & Kickoff"
+                            value={kickoffTitle}
+                            onChange={(e) => setKickoffTitle(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                        </FormField>
+                        <FormField id="ko-date" label="Session Date *">
+                          <Input
+                            id="ko-date"
+                            type="date"
+                            value={kickoffDate}
+                            onChange={(e) => setKickoffDate(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                        </FormField>
+                      </div>
+                      <div className="grid gap-2.5 sm:grid-cols-3">
+                        <FormField id="ko-start" label="Start Time">
+                          <Input
+                            id="ko-start"
+                            type="time"
+                            value={kickoffStartTime}
+                            onChange={(e) => setKickoffStartTime(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                        </FormField>
+                        <FormField id="ko-end" label="End Time">
+                          <Input
+                            id="ko-end"
+                            type="time"
+                            value={kickoffEndTime}
+                            onChange={(e) => setKickoffEndTime(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                        </FormField>
+                        <FormField id="ko-loc" label="Venue / Mode">
+                          <Input
+                            id="ko-loc"
+                            placeholder="Online / Kigali"
+                            value={kickoffLocation}
+                            onChange={(e) => setKickoffLocation(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                        </FormField>
+                      </div>
+                      <FormField id="ko-link" label="Meeting Link (Zoom / Google Meet URL)">
+                        <Input
+                          id="ko-link"
+                          placeholder="https://meet.google.com/..."
+                          value={kickoffMeetingLink}
+                          onChange={(e) => setKickoffMeetingLink(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </FormField>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 7: PREVIEW & PUBLISH */}
+          {step === "publish" && (
+            <div className="space-y-4">
+              {/* Preview Mode Tabs */}
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-700 pb-2">
+                {(
+                  [
+                    { id: "summary", label: "Course Summary" },
+                    { id: "learner", label: "Preview as Learner" },
+                    { id: "certificate", label: "Preview Certificate" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStep7PreviewTab(tab.id)}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                      step7PreviewTab === tab.id
+                        ? "bg-[#14265B] text-white"
+                        : "bg-slate-100 text-[#475569] hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {step7PreviewTab === "summary" && (
+                <>
+                  <div className="rounded-xl border border-[#14265B]/20 bg-[#EEF2FA] dark:bg-slate-900 dark:border-slate-700 p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#EF863E]">
+                          {program?.name} · {category.trim() || "Course"}
+                        </p>
+                        <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-white">
+                          {title.trim() || "Untitled Course"}
+                        </h3>
+                      </div>
+                      <span className="rounded-full bg-[#14265B] px-3 py-1 text-xs font-semibold text-white capitalize">
+                        {level || "beginner"} · {(mode || "online").replace(/_/g, " ")}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#334155] dark:text-slate-300">
+                      {description.trim() || summary.trim() || "No description entered yet."}
+                    </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-[#475569] dark:text-slate-400">
+                      <span>
+                        <strong>Instructor:</strong> {instructorName.trim() || "Program Team"}
+                      </span>
+                      {durationLabel.trim() && (
+                        <span>
+                          <strong>Duration:</strong> {durationLabel.trim()}
+                        </span>
+                      )}
+                      <span>
+                        <strong>Certificate:</strong>{" "}
+                        {certificateEnabled ? `Enabled (min ${minOverallScore}%)` : "Disabled"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-4">
+                    {[
+                      { label: "Chapters", count: draftChapters.filter((c) => c.title.trim()).length },
+                      { label: "Lessons", count: draftLessons.filter((l) => l.title.trim()).length },
+                      { label: "Quizzes", count: draftQuizzes.filter((q) => q.title.trim()).length },
+                      { label: "Assignments", count: draftAssignments.filter((a) => a.title.trim()).length },
+                    ].map((b) => (
+                      <div
+                        key={b.label}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-center"
+                      >
+                        <p className="text-xs text-slate-500 dark:text-slate-400">{b.label}</p>
+                        <p className="text-xl font-bold text-[#14265B] dark:text-white">
+                          {b.count}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {step7PreviewTab === "learner" && (
+                <div className="space-y-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-4 max-h-[380px] overflow-y-auto">
+                  {coverImage.trim() && (
+                    <img
+                      src={coverImage.trim()}
+                      alt={title || "Course cover"}
+                      className="h-36 w-full rounded-lg object-cover border border-slate-200 dark:border-slate-800"
+                    />
+                  )}
+                  <div className="space-y-1.5">
+                    <h4 className="font-serif text-lg font-bold text-[#14265B] dark:text-white">
+                      {title.trim() || "Untitled Course"}
+                    </h4>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] capitalize dark:bg-blue-950/60 dark:text-blue-300">
+                        {level || "Beginner"}
+                      </span>
+                      {(durationLabel.trim() || estimatedHours.trim()) && (
+                        <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
+                          {durationLabel.trim() || `${estimatedHours} Hours`}
+                        </span>
+                      )}
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                        {mode === "online" ? "E-learning" : mode === "hybrid" ? "Hybrid" : "In-person"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#475569] dark:text-slate-300">
+                      {description.trim() || summary.trim() || "No course description yet."}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <h5 className="text-sm font-bold text-[#14265B] dark:text-slate-100">
+                      Course curriculum
+                    </h5>
+                    {draftChapters.filter((c) => c.title.trim()).length === 0 ? (
+                      <p className="text-xs text-slate-500">
+                        No chapters added yet. Add chapters in Step 2 to see the learner curriculum.
+                      </p>
+                    ) : (
+                      draftChapters
+                        .filter((c) => c.title.trim())
+                        .map((ch, idx) => {
+                          const chLessons = draftLessons.filter(
+                            (l) => l.chapterTempId === ch.tempId && l.title.trim()
+                          );
+                          const chQuizzes = draftQuizzes.filter(
+                            (q) => q.chapterTempId === ch.tempId && q.title.trim()
+                          );
+                          const chAssignments = draftAssignments.filter(
+                            (a) => a.chapterTempId === ch.tempId && a.title.trim()
+                          );
+                          return (
+                            <div
+                              key={ch.tempId}
+                              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900 p-3 space-y-1.5"
+                            >
+                              <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
+                                {/^module\s+\d+|^chapter\s+\d+/i.test(ch.title)
+                                  ? ch.title
+                                  : `Module ${idx + 1}: ${ch.title}`}
+                              </p>
+                              <ul className="list-disc pl-5 space-y-1 text-xs text-[#334155] dark:text-slate-300">
+                                {chLessons.map((l, lIdx) => (
+                                  <li key={l.tempId}>
+                                    Lesson {lIdx + 1}: {l.title}{" "}
+                                    <span className="text-slate-400">({l.type})</span>
+                                  </li>
+                                ))}
+                                {chQuizzes.map((q) => (
+                                  <li key={q.tempId} className="font-medium text-[#14265B] dark:text-slate-200">
+                                    {q.title} (Quiz · {q.questions.length} questions)
+                                  </li>
+                                ))}
+                                {chAssignments.map((a) => (
+                                  <li key={a.tempId} className="font-medium text-[#14265B] dark:text-slate-200">
+                                    {a.title} (Assignment · {a.maxScore} pts)
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        })
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {step7PreviewTab === "certificate" && (
+                <div className="rounded-xl border-4 border-[#14265B] bg-white p-6 text-center space-y-4 shadow-sm">
+                  <div className="border-2 border-[#EF863E] rounded-lg p-5 space-y-3">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#EF863E]">
+                      Songa Scholars Foundation
+                    </p>
+                    <h4 className="font-serif text-xl font-bold text-[#14265B]">
+                      Certificate of Completion
+                    </h4>
+                    <p className="text-xs text-[#64748B]">
+                      This certifies that
+                    </p>
+                    <p className="font-serif text-lg font-bold text-[#14265B] border-b border-slate-200 pb-1 inline-block px-6">
+                      [Learner Full Name]
+                    </p>
+                    <p className="text-xs text-[#475569]">
+                      has successfully completed the online course
+                    </p>
+                    <p className="text-base font-bold text-[#14265B]">
+                      {title.trim() || "Course Title"}
+                    </p>
+                    <p className="text-[11px] text-[#64748B]">
+                      {program?.name} · Minimum score {minOverallScore}%
+                    </p>
+                    <div className="pt-3 flex items-end justify-between text-left border-t border-slate-100">
+                      <div>
+                        <p className="text-xs font-bold text-[#14265B]">
+                          {certificateSignatoryName.trim() || "Songa Scholars Foundation"}
+                        </p>
+                        <p className="text-[10px] text-[#64748B]">
+                          {certificateSignatoryTitle.trim() || "Program Director"}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs font-semibold text-[#14265B]">
+                          Certificate ID: SSF-PREVIEW
+                        </p>
+                        <p className="text-[10px] text-[#64748B]">
+                          {certificateEnabled ? "Issued upon completion" : "Certificates disabled"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB] dark:border-slate-700">
             <div className="flex items-center gap-2">
-              {!editingCourse && tab !== "basic" ? (
+              {currentIdx > 0 ? (
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => {
-                    if (tab === "settings") setTab("basic");
-                    else if (tab === "chapters") setTab("settings");
-                    else if (tab === "summary") setTab("chapters");
-                  }}
+                  onClick={goBack}
                   className="gap-1.5"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -1364,63 +4098,22 @@ export function CourseEditorModal({
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {!editingCourse && (
-                <SecondaryButton
-                  type="button"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => void submitCourse("draft")}
-                >
-                  Save as Draft
-                </SecondaryButton>
-              )}
-              {editingCourse ? (
+              <SecondaryButton
+                type="button"
+                size="sm"
+                disabled={saving}
+                onClick={() => void submitCourse("draft")}
+              >
+                Save as Draft
+              </SecondaryButton>
+              {currentIdx < stepOrder.length - 1 ? (
                 <PrimaryButton
                   type="button"
                   size="sm"
-                  loading={saving}
-                  onClick={() => void submitCourse()}
-                >
-                  Save Course Changes
-                </PrimaryButton>
-              ) : tab === "basic" ? (
-                <PrimaryButton
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    if (title.trim().length < 3) {
-                      toast.error("Please enter a Course Title (at least 3 characters).");
-                      return;
-                    }
-                    if ((description.trim() || summary.trim()).length < 10) {
-                      toast.error("Please enter a Course Summary (at least 10 characters).");
-                      return;
-                    }
-                    setTab("settings");
-                  }}
+                  onClick={goNext}
                   className="gap-1.5"
                 >
-                  <span>Next: Settings &amp; Rules</span>
-                  <ArrowRight className="h-4 w-4" />
-                </PrimaryButton>
-              ) : tab === "settings" ? (
-                <PrimaryButton
-                  type="button"
-                  size="sm"
-                  onClick={() => setTab("chapters")}
-                  className="gap-1.5"
-                >
-                  <span>Next: Chapters &amp; Sessions</span>
-                  <ArrowRight className="h-4 w-4" />
-                </PrimaryButton>
-              ) : tab === "chapters" ? (
-                <PrimaryButton
-                  type="button"
-                  size="sm"
-                  onClick={() => setTab("summary")}
-                  className="gap-1.5"
-                >
-                  <span>Next: Summary &amp; Publish</span>
+                  <span>Next Step</span>
                   <ArrowRight className="h-4 w-4" />
                 </PrimaryButton>
               ) : (
@@ -1432,13 +4125,174 @@ export function CourseEditorModal({
                   className="gap-1.5"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>Publish Course</span>
+                  <span>{editingCourse ? "Save & Publish" : "Publish Course"}</span>
                 </PrimaryButton>
               )}
             </div>
           </DialogFooter>
         </form>
       </DialogContent>
+
+      {/* Inline Lesson Preview Modal */}
+      <Dialog
+        open={Boolean(previewLesson)}
+        onOpenChange={(openState) => !openState && setPreviewLesson(null)}
+      >
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          {previewLesson && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="text-[#14265B] dark:text-slate-100">
+                  Lesson Preview — {previewLesson.title || "Untitled Lesson"}
+                </DialogTitle>
+                <DialogDescription>
+                  {previewLesson.moduleName || "Course Module"} · {previewLesson.type}
+                  {previewLesson.durationMinutes
+                    ? ` · ${previewLesson.durationMinutes} min`
+                    : ""}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                {previewLesson.url &&
+                  (() => {
+                    const u = previewLesson.url.trim();
+                    const ytMatch =
+                      u.match(/youtube\.com\/watch\?v=([^&]+)/) ||
+                      u.match(/youtu\.be\/([^?]+)/);
+                    const vimeoMatch = u.match(/vimeo\.com\/(\d+)/);
+                    if (ytMatch?.[1]) {
+                      return (
+                        <div className="aspect-video w-full overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-black">
+                          <iframe
+                            src={`https://www.youtube.com/embed/${ytMatch[1]}`}
+                            className="h-full w-full"
+                            allowFullScreen
+                            title={previewLesson.title || "Video preview"}
+                          />
+                        </div>
+                      );
+                    }
+                    if (vimeoMatch?.[1]) {
+                      return (
+                        <div className="aspect-video w-full overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-black">
+                          <iframe
+                            src={`https://player.vimeo.com/video/${vimeoMatch[1]}`}
+                            className="h-full w-full"
+                            allowFullScreen
+                            title={previewLesson.title || "Video preview"}
+                          />
+                        </div>
+                      );
+                    }
+                    if (
+                      /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(u) ||
+                      previewLesson.type === "video"
+                    ) {
+                      return (
+                        <video
+                          controls
+                          src={u}
+                          poster={previewLesson.imageUrl || undefined}
+                          className="w-full max-h-80 rounded-lg border border-slate-200 dark:border-slate-700 bg-black"
+                        >
+                          {previewLesson.videoCaptionsUrl && (
+                            <track
+                              kind="captions"
+                              src={previewLesson.videoCaptionsUrl}
+                              label="Subtitles"
+                              default
+                            />
+                          )}
+                        </video>
+                      );
+                    }
+                    return (
+                      <a
+                        href={u}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14265B] underline dark:text-blue-400"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Open Resource Link</span>
+                      </a>
+                    );
+                  })()}
+
+                {previewLesson.imageUrl && (
+                  <img
+                    src={previewLesson.imageUrl}
+                    alt={previewLesson.title || "Lesson image"}
+                    className="max-h-56 w-full rounded-lg border border-slate-200 dark:border-slate-700 object-cover"
+                  />
+                )}
+
+                {previewLesson.description && (
+                  <p className="text-sm text-[#475569] dark:text-slate-300">
+                    {previewLesson.description}
+                  </p>
+                )}
+
+                {previewLesson.contentMarkdown && (
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900 p-3.5 text-xs leading-relaxed whitespace-pre-wrap text-[#1E293B] dark:text-slate-200">
+                    {previewLesson.contentMarkdown}
+                  </div>
+                )}
+
+                {previewLesson.practicalInstructions && (
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5 space-y-1">
+                    <p className="text-xs font-bold uppercase text-emerald-800 dark:text-emerald-300">
+                      Practical Exercise
+                    </p>
+                    <p className="text-xs whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                      {previewLesson.practicalInstructions}
+                    </p>
+                  </div>
+                )}
+
+                {previewLesson.videoTranscript && (
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3.5 space-y-1">
+                    <p className="text-xs font-bold uppercase text-[#14265B] dark:text-slate-200">
+                      Video Transcript
+                    </p>
+                    <p className="text-xs whitespace-pre-wrap text-slate-600 dark:text-slate-300 max-h-40 overflow-y-auto">
+                      {previewLesson.videoTranscript}
+                    </p>
+                  </div>
+                )}
+
+                {previewLesson.attachments.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-bold uppercase text-[#14265B] dark:text-slate-200">
+                      Downloadable Resources
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {previewLesson.attachments.map((att) => (
+                        <span
+                          key={att.tempId}
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs"
+                        >
+                          <Paperclip className="h-3 w-3 text-[#EF863E]" />
+                          {att.fileName}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setPreviewLesson(null)}
+                >
+                  Close Preview
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

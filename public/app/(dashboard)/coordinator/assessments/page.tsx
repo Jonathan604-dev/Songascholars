@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   Award,
@@ -227,11 +228,30 @@ function formatSubmissionStatus(status: string) {
 }
 
 export default function CoordinatorAssessmentsPage() {
+  const searchParams = useSearchParams();
   const user = useDemoStore(getActiveDemoUser);
 
   const [hub, setHub] = React.useState<AssessmentsHubResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [activeTab, setActiveTab] = React.useState<PrimaryTab>("submissions");
+  const [activeTab, setActiveTab] = React.useState<PrimaryTab>(() => {
+    const t = searchParams?.get("tab");
+    if (t === "quizzes" || t === "assignments" || t === "quiz_attempts") {
+      return t;
+    }
+    return "submissions";
+  });
+
+  React.useEffect(() => {
+    const t = searchParams?.get("tab");
+    if (
+      t === "submissions" ||
+      t === "quiz_attempts" ||
+      t === "quizzes" ||
+      t === "assignments"
+    ) {
+      setActiveTab(t);
+    }
+  }, [searchParams]);
   const [cohortFilter, setCohortFilter] = React.useState<string>("all");
   const [search, setSearch] = React.useState("");
   const [submissionFilter, setSubmissionFilter] =
@@ -1246,7 +1266,7 @@ export default function CoordinatorAssessmentsPage() {
                       )}
                       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300 pt-1">
                         <span className="capitalize">
-                          {assign.assignmentType.replace(/_/g, " ")}
+                          {(assign.assignmentType || "written").replace(/_/g, " ")}
                         </span>
                         <span>Max: {assign.maxScore} pts</span>
                         <span className="inline-flex items-center gap-1">

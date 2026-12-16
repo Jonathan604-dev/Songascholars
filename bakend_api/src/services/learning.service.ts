@@ -12,6 +12,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "../utils/errors.js";
+import { cacheService } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface LearningServiceDeps {
@@ -1029,6 +1030,7 @@ function mapAssignmentRow(row: Record<string, unknown>) {
     latePolicy: String(row.late_policy ?? "allow_with_flag"),
     rubric: Array.isArray(row.rubric_json) ? row.rubric_json : [],
     resourceUrl: row.resource_url ? String(row.resource_url) : null,
+    starterFiles: Array.isArray(row.starter_files_json) ? row.starter_files_json : [],
     submissionCount: Number(row.submission_count ?? 0),
     gradedCount: Number(row.graded_count ?? 0),
     lateCount: Number(row.late_count ?? 0),
@@ -1079,6 +1081,13 @@ export async function createAssignment(
     latePolicy?: string;
     rubric?: Array<{ criterion: string; maxMarks: number; description?: string }>;
     resourceUrl?: string;
+    starterFiles?: Array<{
+      fileName: string;
+      fileType?: string;
+      sizeBytes?: number;
+      url?: string;
+      documentId?: string;
+    }>;
   }
 ) {
   await assertCohortAccess(user, input.cohortId);
@@ -1090,9 +1099,9 @@ export async function createAssignment(
         cohort_id, chapter_id, lesson_id, title, description, instructions,
         assignment_type, due_date, max_score, passing_score, submission_format,
         allowed_file_types, max_file_size_mb, max_attempts, late_policy,
-        rubric_json, resource_url, created_by
+        rubric_json, resource_url, starter_files_json, created_by
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[], $13, $14, $15, $16::jsonb, $17, $18)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[], $13, $14, $15, $16::jsonb, $17, $18::jsonb, $19)
       RETURNING *, 0::int AS submission_count, 0::int AS graded_count, 0::int AS late_count
     `,
     [
@@ -1113,6 +1122,7 @@ export async function createAssignment(
       input.latePolicy ?? "allow_with_flag",
       JSON.stringify(input.rubric ?? []),
       input.resourceUrl?.trim() || null,
+      JSON.stringify(input.starterFiles ?? []),
       user.id,
     ]
   );
@@ -1150,6 +1160,13 @@ export async function updateAssignment(
     latePolicy?: string;
     rubric?: Array<{ criterion: string; maxMarks: number; description?: string }>;
     resourceUrl?: string | null;
+    starterFiles?: Array<{
+      fileName: string;
+      fileType?: string;
+      sizeBytes?: number;
+      url?: string;
+      documentId?: string;
+    }>;
   }
 ) {
   const { query } = getDeps();
@@ -1229,6 +1246,10 @@ export async function updateAssignment(
   if (input.resourceUrl !== undefined) {
     params.push(input.resourceUrl ? input.resourceUrl.trim() : null);
     sets.push(`resource_url = $${params.length}`);
+  }
+  if (input.starterFiles !== undefined) {
+    params.push(JSON.stringify(input.starterFiles));
+    sets.push(`starter_files_json = $${params.length}::jsonb`);
   }
 
   if (sets.length === 0) {
@@ -2199,6 +2220,7 @@ async function ensureELearningSchema(query: QueryExecutor["query"]): Promise<voi
     ADD COLUMN IF NOT EXISTS submission_format TEXT NOT NULL DEFAULT 'text_or_file',
     ADD COLUMN IF NOT EXISTS allowed_file_types TEXT[] NOT NULL DEFAULT ARRAY['pdf','docx','pptx','zip','png','jpg']::text[],
     ADD COLUMN IF NOT EXISTS max_file_size_mb INT NOT NULL DEFAULT 15,
+    ADD COLUMN IF NOT EXISTS starter_files_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 2,
     ADD COLUMN IF NOT EXISTS late_policy TEXT NOT NULL DEFAULT 'allow_with_flag',
     ADD COLUMN IF NOT EXISTS rubric_json JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -3392,6 +3414,10 @@ export interface QuizQuestion {
 }
 
 export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
+  const cacheKey = `learning:student:${user.id}`;
+  const cached = cacheService.get<Record<string, unknown>>(cacheKey);
+  if (cached) return cached;
+
   const { query } = getDeps();
   await ensureELearningSchema(query);
 
@@ -3408,8 +3434,13 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
               o.summary, o.description, o.eligibility, o.benefits, o.requirements,
               o.age_min, o.age_max, o.gender_focus::text AS gender_focus,
               o.location, o.mode::text AS mode, o.deadline, o.status::text AS status,
+              COALESCE(o.course_meta_json, '{}'::jsonb) AS course_meta_json,
               p.name AS program_name, p.short_name AS program_short_name, p.slug AS program_slug,
-              m.url AS cover_image_url,
+              CASE
+                WHEN m.id IS NULL THEN NULL
+                WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${process.env.BACKEND_PUBLIC_URL || "http://localhost:4000"}/api/v1/public/media/' || m.id::text || '/image'
+                ELSE m.url
+              END AS cover_image_url,
               (
                 SELECT c.id
                 FROM cohorts c
@@ -3531,7 +3562,9 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     ),
     cohortIds.length > 0
       ? query<Record<string, unknown>>(
-          `SELECT a.id, a.cohort_id, a.chapter_id, a.lesson_id, a.title, a.description, a.due_date, a.max_score,
+          `SELECT a.id, a.cohort_id, a.chapter_id, a.lesson_id, a.title, a.description, a.instructions, a.due_date, a.max_score,
+                  a.submission_format, a.allowed_file_types, a.max_file_size_mb,
+                  COALESCE(a.starter_files_json, '[]'::jsonb) AS starter_files_json,
                   a.created_at, c.name AS cohort_name
            FROM assignments a
            INNER JOIN cohorts c ON c.id = a.cohort_id
@@ -3647,7 +3680,24 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     mentorsByCohort.set(cid, list);
   }
 
-  const [chaptersRes, lessonResourcesRes, bookmarksRes, notesRes] = await Promise.all([
+  const catalogCohortIds = Array.from(
+    new Set(
+      oppsRes.rows
+        .map((o) => (o.cohort_id ? String(o.cohort_id) : null))
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+
+  const [
+    chaptersRes,
+    lessonResourcesRes,
+    bookmarksRes,
+    notesRes,
+    catalogChaptersRes,
+    catalogLessonsRes,
+    catalogQuizzesRes,
+    catalogAssignmentsRes,
+  ] = await Promise.all([
     cohortIds.length > 0
       ? query<Record<string, unknown>>(
           `SELECT id, cohort_id, title, description, cover_image_url, learning_objectives, chapter_order
@@ -3676,6 +3726,43 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       "SELECT material_id, content, updated_at FROM lesson_notes WHERE participant_id = $1",
       [user.id]
     ),
+    catalogCohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT id, cohort_id, title, description, chapter_order
+           FROM course_chapters
+           WHERE cohort_id = ANY($1::uuid[])
+           ORDER BY chapter_order ASC, created_at ASC`,
+          [catalogCohortIds]
+        ).catch(() => ({ rows: [] as Record<string, unknown>[] }))
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    catalogCohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT id, cohort_id, chapter_id, module_name, title, type::text AS type, lesson_order, duration_minutes
+           FROM learning_materials
+           WHERE cohort_id = ANY($1::uuid[])
+           ORDER BY lesson_order ASC, added_at ASC`,
+          [catalogCohortIds]
+        ).catch(() => ({ rows: [] as Record<string, unknown>[] }))
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    catalogCohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT id, cohort_id, chapter_id, title, passing_score,
+                  jsonb_array_length(COALESCE(questions_json, '[]'::jsonb))::int AS question_count
+           FROM course_quizzes
+           WHERE cohort_id = ANY($1::uuid[])
+           ORDER BY created_at ASC`,
+          [catalogCohortIds]
+        ).catch(() => ({ rows: [] as Record<string, unknown>[] }))
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    catalogCohortIds.length > 0
+      ? query<Record<string, unknown>>(
+          `SELECT id, cohort_id, chapter_id, title, due_date::text AS due_date, max_score
+           FROM assignments
+           WHERE cohort_id = ANY($1::uuid[])
+           ORDER BY due_date ASC, created_at ASC`,
+          [catalogCohortIds]
+        ).catch(() => ({ rows: [] as Record<string, unknown>[] }))
+      : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
   ]);
 
   const bookmarkedLessonIds = new Set(bookmarksRes.rows.map((b) => String(b.material_id)));
@@ -3799,8 +3886,15 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       cohortName: String(a.cohort_name ?? ""),
       title: String(a.title),
       description: String(a.description),
+      instructions: a.instructions ? String(a.instructions) : "",
       dueDate: String(a.due_date),
       maxScore: Number(a.max_score ?? 100),
+      submissionFormat: String(a.submission_format ?? "text_or_file"),
+      allowedFileTypes: Array.isArray(a.allowed_file_types)
+        ? (a.allowed_file_types as unknown[]).map((v) => String(v))
+        : ["pdf", "docx", "pptx", "zip", "png", "jpg"],
+      maxFileSizeMb: Number(a.max_file_size_mb ?? 15),
+      starterFiles: Array.isArray(a.starter_files_json) ? a.starter_files_json : [],
       submission: sub
         ? {
             id: String(sub.id),
@@ -4014,7 +4108,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
   const pendingAssignmentsCount = assignments.filter((a) => !a.submission).length;
   const submittedAssignmentsCount = assignments.filter((a) => Boolean(a.submission)).length;
 
-  return {
+  const result = {
     stats: {
       enrolledCoursesCount: enrolledCourses.length,
       completedLessonsCount: materials.filter((m) => m.completed).length,
@@ -4042,31 +4136,184 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       mission: String(p.mission),
       status: String(p.status),
     })),
-    catalogCourses: oppsRes.rows.map((o) => ({
-      id: String(o.id),
-      slug: String(o.slug),
-      title: String(o.title),
-      cohortId: o.cohort_id ? String(o.cohort_id) : null,
-      programId: String(o.program_id),
-      programName: String(o.program_name),
-      programShortName: String(o.program_short_name),
-      programSlug: String(o.program_slug),
-      activityId: String(o.activity_id),
-      category: String(o.category),
-      summary: String(o.summary),
-      description: String(o.description),
-      eligibility: Array.isArray(o.eligibility) ? o.eligibility : [],
-      benefits: Array.isArray(o.benefits) ? o.benefits : [],
-      requirements: Array.isArray(o.requirements) ? o.requirements : [],
-      ageMin: Number(o.age_min ?? 15),
-      ageMax: Number(o.age_max ?? 35),
-      genderFocus: String(o.gender_focus ?? "all"),
-      location: String(o.location ?? ""),
-      mode: String(o.mode ?? "in_person"),
-      deadline: o.deadline ? String(o.deadline) : "",
-      status: String(o.status),
-      coverImage: o.cover_image_url ? String(o.cover_image_url) : null,
-    })),
+    catalogCourses: oppsRes.rows.map((o) => {
+      const meta =
+        o.course_meta_json && typeof o.course_meta_json === "object"
+          ? (o.course_meta_json as Record<string, unknown>)
+          : {};
+      const cid = o.cohort_id ? String(o.cohort_id) : null;
+      const chRows = cid
+        ? catalogChaptersRes.rows.filter((c) => String(c.cohort_id) === cid)
+        : [];
+      const lRows = cid
+        ? catalogLessonsRes.rows.filter((l) => String(l.cohort_id) === cid)
+        : [];
+      const qRows = cid
+        ? catalogQuizzesRes.rows.filter((q) => String(q.cohort_id) === cid)
+        : [];
+      const aRows = cid
+        ? catalogAssignmentsRes.rows.filter((a) => String(a.cohort_id) === cid)
+        : [];
+
+      const modules: Array<{
+        id: string;
+        title: string;
+        description: string;
+        order: number;
+        lessons: Array<{
+          id: string;
+          title: string;
+          type: string;
+          durationMinutes: number | null;
+          order: number;
+        }>;
+        quizzes: Array<{
+          id: string;
+          title: string;
+          passingScore: number;
+          questionCount: number;
+        }>;
+        assignments: Array<{
+          id: string;
+          title: string;
+          dueDate: string;
+          maxScore: number;
+        }>;
+      }> = chRows.map((ch) => {
+        const chId = String(ch.id);
+        const chTitle = String(ch.title ?? "");
+        return {
+          id: chId,
+          title: chTitle,
+          description: ch.description ? String(ch.description) : "",
+          order: Number(ch.chapter_order ?? 1),
+          lessons: lRows
+            .filter(
+              (l) =>
+                String(l.chapter_id ?? "") === chId ||
+                (!l.chapter_id && String(l.module_name ?? "") === chTitle)
+            )
+            .map((l) => ({
+              id: String(l.id),
+              title: String(l.title),
+              type: String(l.type ?? "video"),
+              durationMinutes: l.duration_minutes ? Number(l.duration_minutes) : null,
+              order: Number(l.lesson_order ?? 1),
+            })),
+          quizzes: qRows
+            .filter((q) => String(q.chapter_id ?? "") === chId)
+            .map((q) => ({
+              id: String(q.id),
+              title: String(q.title),
+              passingScore: Number(q.passing_score ?? 70),
+              questionCount: Number(q.question_count ?? 0),
+            })),
+          assignments: aRows
+            .filter((a) => String(a.chapter_id ?? "") === chId)
+            .map((a) => ({
+              id: String(a.id),
+              title: String(a.title),
+              dueDate: a.due_date ? String(a.due_date) : "",
+              maxScore: Number(a.max_score ?? 100),
+            })),
+        };
+      });
+
+      const assignedLessonIds = new Set(
+        modules.flatMap((m) => m.lessons.map((l) => l.id))
+      );
+      const orphanLessons = lRows.filter((l) => !assignedLessonIds.has(String(l.id)));
+      if (orphanLessons.length > 0) {
+        const byModuleName = new Map<string, typeof orphanLessons>();
+        for (const l of orphanLessons) {
+          const mName = String(l.module_name || "Module 1");
+          const list = byModuleName.get(mName) ?? [];
+          list.push(l);
+          byModuleName.set(mName, list);
+        }
+        let nextOrder = modules.length + 1;
+        for (const [mName, list] of byModuleName.entries()) {
+          modules.push({
+            id: `module-${nextOrder}`,
+            title: mName,
+            description: "",
+            order: nextOrder++,
+            lessons: list.map((l) => ({
+              id: String(l.id),
+              title: String(l.title),
+              type: String(l.type ?? "video"),
+              durationMinutes: l.duration_minutes ? Number(l.duration_minutes) : null,
+              order: Number(l.lesson_order ?? 1),
+            })),
+            quizzes: [],
+            assignments: [],
+          });
+        }
+      }
+
+      const assignedQuizIds = new Set(
+        modules.flatMap((m) => m.quizzes.map((q) => q.id))
+      );
+      const orphanQuizzes = qRows.filter((q) => !assignedQuizIds.has(String(q.id)));
+      const assignedAsgIds = new Set(
+        modules.flatMap((m) => m.assignments.map((a) => a.id))
+      );
+      const orphanAsgs = aRows.filter((a) => !assignedAsgIds.has(String(a.id)));
+      if ((orphanQuizzes.length > 0 || orphanAsgs.length > 0) && modules.length > 0) {
+        modules[0]!.quizzes.push(
+          ...orphanQuizzes.map((q) => ({
+            id: String(q.id),
+            title: String(q.title),
+            passingScore: Number(q.passing_score ?? 70),
+            questionCount: Number(q.question_count ?? 0),
+          }))
+        );
+        modules[0]!.assignments.push(
+          ...orphanAsgs.map((a) => ({
+            id: String(a.id),
+            title: String(a.title),
+            dueDate: a.due_date ? String(a.due_date) : "",
+            maxScore: Number(a.max_score ?? 100),
+          }))
+        );
+      }
+
+      return {
+        id: String(o.id),
+        slug: String(o.slug),
+        title: String(o.title),
+        cohortId: cid,
+        programId: String(o.program_id),
+        programName: String(o.program_name),
+        programShortName: String(o.program_short_name),
+        programSlug: String(o.program_slug),
+        activityId: String(o.activity_id),
+        category: String(o.category),
+        summary: String(o.summary),
+        description: String(o.description),
+        eligibility: Array.isArray(o.eligibility) ? o.eligibility : [],
+        benefits: Array.isArray(o.benefits) ? o.benefits : [],
+        requirements: Array.isArray(o.requirements) ? o.requirements : [],
+        ageMin: Number(o.age_min ?? 15),
+        ageMax: Number(o.age_max ?? 35),
+        genderFocus: String(o.gender_focus ?? "all"),
+        location: String(o.location ?? ""),
+        mode: String(o.mode ?? "in_person"),
+        deadline: o.deadline ? String(o.deadline) : "",
+        status: String(o.status),
+        coverImage: o.cover_image_url ? String(o.cover_image_url) : null,
+        level: meta.level ? String(meta.level) : "Beginner",
+        duration: meta.duration ? String(meta.duration) : "",
+        learningHours: meta.learningHours ? Number(meta.learningHours) : null,
+        instructor: meta.instructor ? String(meta.instructor) : "",
+        language: meta.language ? String(meta.language) : "English",
+        totalChapters: modules.length,
+        totalLessons: lRows.length,
+        totalQuizzes: qRows.length,
+        totalAssignments: aRows.length,
+        curriculum: modules,
+      };
+    }),
     enrolledCourses,
     applications: appsRes.rows.map((a) => ({
       id: String(a.id),
@@ -4126,6 +4373,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       createdAt: String(m.created_at),
     })),
   };
+  cacheService.set(cacheKey, result, 45);
+  return result;
 }
 
 function computeQuizTotalMarks(questions: QuizQuestion[]): number {
@@ -4688,6 +4937,10 @@ export async function attemptQuiz(
 }
 
 export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
+  const cacheKey = `learning:hub:${user.id}:${user.role}:${(user.assignedProgramIds ?? []).join(",")}`;
+  const cached = cacheService.get<Record<string, unknown>>(cacheKey);
+  if (cached) return cached;
+
   const { query } = getDeps();
   await ensureELearningSchema(query);
 
@@ -5038,7 +5291,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
     quizAttempts.filter((a) => a.gradingStatus !== "pending_manual").length;
   const lateSubmissions = submissions.filter((s) => s.isLate).length;
 
-  return {
+  const hubResult = {
     stats: {
       totalQuizzes: quizzes.length,
       totalAssignments: assignments.length,
@@ -5053,6 +5306,8 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
     submissions,
     quizAttempts,
   };
+  cacheService.set(cacheKey, hubResult, 45);
+  return hubResult;
 }
 
 /**
