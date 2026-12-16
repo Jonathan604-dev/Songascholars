@@ -22,6 +22,7 @@ import {
   Link2,
   Paperclip,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
   Video,
@@ -302,6 +303,12 @@ export function CourseEditorModal({
   const [kickoffEndTime, setKickoffEndTime] = React.useState("11:30");
   const [kickoffLocation, setKickoffLocation] = React.useState("Online / Kigali");
   const [kickoffMeetingLink, setKickoffMeetingLink] = React.useState("");
+  // Gemini AI Course Assistant state
+  const [showAiPanel, setShowAiPanel] = React.useState(false);
+  const [aiTopic, setAiTopic] = React.useState("");
+  const [aiModuleCount, setAiModuleCount] = React.useState("3");
+  const [aiNotes, setAiNotes] = React.useState("");
+  const [aiBusyKey, setAiBusyKey] = React.useState<string | null>(null);
   const [publishStatus, setPublishStatus] = React.useState<
     "draft" | "under_review" | "published" | "unpublished" | "archived"
   >("published");
@@ -1080,6 +1087,423 @@ export function CourseEditorModal({
     toast.success("Question duplicated.");
   };
 
+  const handleAiGenerateFullCourse = async (syllabusNotes?: string) => {
+    const topicVal = title.trim() || aiTopic.trim();
+    if (topicVal.length < 3) {
+      toast.error("Please enter a Course Title first, then click Auto-Fill with AI.");
+      return;
+    }
+    const combinedNotes = [
+      subtitle.trim() ? `Subtitle: ${subtitle.trim()}` : "",
+      category.trim() ? `Category: ${category.trim()}` : "",
+      aiNotes.trim(),
+      syllabusNotes?.trim() || "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    setAiBusyKey("full");
+    try {
+      const res = await liveCoordinatorApi.generateCourseAiDraft<{
+        courseInfo: {
+          title: string;
+          subtitle?: string;
+          category?: string;
+          summary: string;
+          description: string;
+          level?: "beginner" | "intermediate" | "advanced";
+          durationLabel?: string;
+          estimatedHours?: number;
+          targetAudience?: string;
+          learningObjectives?: string[];
+          skills?: string[];
+          prerequisites?: string[];
+          tags?: string[];
+        };
+        chapters: Array<{
+          title: string;
+          description?: string;
+          learningObjectives?: string[];
+        }>;
+        lessons?: Array<{
+          chapterIndex: number;
+          title: string;
+          type?: "video" | "text" | "practical" | "slides" | "document";
+          durationMinutes?: number;
+          description?: string;
+          contentMarkdown?: string;
+          practicalInstructions?: string;
+          videoTranscript?: string;
+        }>;
+        quizzes?: Array<{
+          chapterIndex: number;
+          title: string;
+          description?: string;
+          timeLimitMinutes?: number;
+          passingScore?: number;
+          maxAttempts?: number;
+          questions: Array<{
+            type?: "multiple_choice" | "multi_select" | "true_false" | "fill_blank" | "short_answer";
+            prompt: string;
+            options?: string[];
+            correctIndex?: number;
+            correctIndices?: number[];
+            acceptedAnswer?: string;
+            marks?: number;
+            explanation?: string;
+          }>;
+        }>;
+        assignments?: Array<{
+          chapterIndex: number;
+          title: string;
+          assignmentType?: string;
+          description?: string;
+          instructions?: string;
+          maxScore?: number;
+          passingScore?: number;
+          submissionFormat?: string;
+          rubric?: Array<{ criterion: string; maxMarks: number }>;
+        }>;
+        completionRules?: {
+          minOverallScore?: number;
+          requireAllLessons?: boolean;
+          requireQuizzes?: boolean;
+          requireAssignments?: boolean;
+        };
+      }>({
+        mode: "full_course",
+        programName: program?.name || "Songa Scholars Foundation",
+        topic: topicVal,
+        level,
+        durationLabel: durationLabel.trim() || "6 Weeks",
+        moduleCount: Math.min(8, Math.max(2, Number(aiModuleCount) || 3)),
+        ...(combinedNotes ? { notes: combinedNotes } : {}),
+      });
+
+      const info = res.courseInfo;
+      setTitle(info.title || topicVal);
+      if (info.subtitle) setSubtitle(info.subtitle);
+      if (info.category) setCategory(info.category);
+      if (info.summary) setSummary(info.summary);
+      if (info.description) setDescription(info.description);
+      if (info.level) setLevel(info.level);
+      if (info.durationLabel) setDurationLabel(info.durationLabel);
+      if (info.estimatedHours) setEstimatedHours(String(info.estimatedHours));
+      if (info.targetAudience) setTargetAudience(info.targetAudience);
+      if (info.learningObjectives?.length) {
+        setObjectivesText(info.learningObjectives.join("\n"));
+      }
+      if (info.skills?.length) setSkillsText(info.skills.join(", "));
+      if (info.prerequisites?.length) {
+        setPrerequisitesText(info.prerequisites.join("\n"));
+      }
+      if (info.tags?.length) setTagsText(info.tags.join(", "));
+
+      const nowMs = Date.now();
+      const newChapters: DraftChapter[] = (res.chapters ?? []).map((ch, idx) => ({
+        tempId: `ai-chap-${nowMs}-${idx}`,
+        title: ch.title,
+        description: ch.description ?? "",
+        objectivesText: (ch.learningObjectives ?? []).join("\n"),
+      }));
+      setDraftChapters(newChapters);
+
+      const newLessons: DraftChapterLesson[] = (res.lessons ?? []).map((l, idx) => {
+        const ch = newChapters[l.chapterIndex] ?? newChapters[0];
+        return {
+          tempId: `ai-lesson-${nowMs}-${idx}`,
+          chapterTempId: ch?.tempId ?? "",
+          moduleName: ch?.title ?? "Module 1",
+          title: l.title,
+          type: (l.type as DraftChapterLesson["type"]) || "video",
+          url: "",
+          imageUrl: "",
+          durationMinutes: String(l.durationMinutes ?? 20),
+          description: l.description ?? "",
+          contentMarkdown: l.contentMarkdown ?? "",
+          practicalInstructions: l.practicalInstructions ?? "",
+          videoTranscript: l.videoTranscript ?? "",
+          videoCaptionsUrl: "",
+          attachments: [],
+        };
+      });
+      setDraftLessons(newLessons);
+
+      const newQuizzes: DraftQuiz[] = (res.quizzes ?? []).map((qz, idx) => {
+        const ch = newChapters[qz.chapterIndex] ?? newChapters[0];
+        return {
+          tempId: `ai-qz-${nowMs}-${idx}`,
+          chapterTempId: ch?.tempId ?? "",
+          title: qz.title,
+          description: qz.description ?? "",
+          timeLimitMinutes: String(qz.timeLimitMinutes ?? 15),
+          passingScore: String(qz.passingScore ?? 70),
+          maxAttempts: String(qz.maxAttempts ?? 3),
+          randomizeQuestions: false,
+          showResultsImmediately: true,
+          allowAnswerReview: true,
+          questions: (qz.questions ?? []).map((qq, qIdx) => ({
+            id: `ai-q-${nowMs}-${idx}-${qIdx}`,
+            type: qq.type || "multiple_choice",
+            prompt: qq.prompt,
+            options:
+              qq.type === "true_false"
+                ? ["True", "False"]
+                : qq.options?.length
+                ? qq.options
+                : ["Option A", "Option B", "Option C", "Option D"],
+            correctIndex: Number(qq.correctIndex ?? 0),
+            correctIndices: qq.correctIndices?.length ? qq.correctIndices : [0],
+            acceptedAnswer: qq.acceptedAnswer ?? "",
+            marks: Number(qq.marks ?? 1),
+            explanation: qq.explanation ?? "",
+            imageUrl: "",
+          })),
+        };
+      });
+      setDraftQuizzes(newQuizzes);
+
+      const newAssignments: DraftAssignment[] = (res.assignments ?? []).map(
+        (asg, idx) => {
+          const ch = newChapters[asg.chapterIndex] ?? newChapters[0];
+          return {
+            tempId: `ai-asg-${nowMs}-${idx}`,
+            chapterTempId: ch?.tempId ?? "",
+            title: asg.title,
+            assignmentType: asg.assignmentType || "practical",
+            description: asg.description ?? "",
+            instructions: asg.instructions ?? asg.description ?? "",
+            dueDate: "",
+            maxScore: String(asg.maxScore ?? 100),
+            passingScore: String(asg.passingScore ?? 60),
+            submissionFormat: asg.submissionFormat || "text_or_file",
+            allowedFileTypesText: "pdf, docx, pptx, zip, png, jpg",
+            maxFileSizeMb: "15",
+            starterFiles: [],
+            rubric:
+              asg.rubric?.length
+                ? asg.rubric
+                : [{ criterion: "Completeness & Quality", maxMarks: 100 }],
+          };
+        }
+      );
+      setDraftAssignments(newAssignments);
+
+      if (res.completionRules) {
+        if (res.completionRules.minOverallScore !== undefined) {
+          setMinOverallScore(String(res.completionRules.minOverallScore));
+        }
+        if (res.completionRules.requireAllLessons !== undefined) {
+          setRequireAllLessons(res.completionRules.requireAllLessons);
+        }
+        if (res.completionRules.requireQuizzes !== undefined) {
+          setRequireQuizzes(res.completionRules.requireQuizzes);
+        }
+        if (res.completionRules.requireAssignments !== undefined) {
+          setRequireAssignments(res.completionRules.requireAssignments);
+        }
+      }
+
+      setShowAiPanel(false);
+      toast.success(
+        `AI generated ${newChapters.length} modules, ${newLessons.length} lessons, ${newQuizzes.length} quizzes, and ${newAssignments.length} assignments! Review each step and attach your videos/files before publishing.`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "AI course generation failed.");
+    } finally {
+      setAiBusyKey(null);
+    }
+  };
+
+  const handleAiSuggestChapters = async () => {
+    const topicVal = title.trim() || aiTopic.trim();
+    if (topicVal.length < 3) {
+      toast.error("Enter a Course Title in Step 1 first.");
+      return;
+    }
+    setAiBusyKey("chapters");
+    try {
+      const res = await liveCoordinatorApi.generateCourseAiDraft<{
+        chapters: Array<{
+          title: string;
+          description?: string;
+          learningObjectives?: string[];
+        }>;
+      }>({
+        mode: "chapters",
+        programName: program?.name || "Songa Scholars Foundation",
+        topic: topicVal,
+        level,
+        moduleCount: Math.min(8, Math.max(2, Number(aiModuleCount) || 4)),
+      });
+      const nowMs = Date.now();
+      const mapped: DraftChapter[] = (res.chapters ?? []).map((ch, idx) => ({
+        tempId: `ai-chap-${nowMs}-${idx}`,
+        title: ch.title,
+        description: ch.description ?? "",
+        objectivesText: (ch.learningObjectives ?? []).join("\n"),
+      }));
+      setDraftChapters((prev) => [...prev, ...mapped]);
+      toast.success(`Added ${mapped.length} AI-suggested chapters.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not suggest chapters.");
+    } finally {
+      setAiBusyKey(null);
+    }
+  };
+
+  const handleAiWriteLesson = async (lesson: DraftChapterLesson) => {
+    const lessonName = lesson.title.trim() || title.trim();
+    if (lessonName.length < 2) {
+      toast.error("Enter a Lesson Title first.");
+      return;
+    }
+    setAiBusyKey(lesson.tempId);
+    try {
+      const res = await liveCoordinatorApi.generateCourseAiDraft<{
+        description?: string;
+        contentMarkdown?: string;
+        practicalInstructions?: string;
+        videoTranscript?: string;
+        durationMinutes?: number;
+      }>({
+        mode: "lesson_content",
+        programName: program?.name || "Songa Scholars Foundation",
+        topic: title.trim() || lessonName,
+        chapterTitle: lesson.moduleName || "Module 1",
+        lessonTitle: lessonName,
+      });
+      setDraftLessons((prev) =>
+        prev.map((x) =>
+          x.tempId === lesson.tempId
+            ? {
+                ...x,
+                description: res.description || x.description,
+                contentMarkdown: res.contentMarkdown || x.contentMarkdown,
+                practicalInstructions:
+                  res.practicalInstructions || x.practicalInstructions,
+                videoTranscript: res.videoTranscript || x.videoTranscript,
+                durationMinutes: res.durationMinutes
+                  ? String(res.durationMinutes)
+                  : x.durationMinutes,
+              }
+            : x
+        )
+      );
+      toast.success(`AI wrote notes, exercise & transcript for "${lessonName}".`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not generate lesson.");
+    } finally {
+      setAiBusyKey(null);
+    }
+  };
+
+  const handleAiGenerateQuizQuestions = async (qz: DraftQuiz) => {
+    const linkedChap = draftChapters.find((c) => c.tempId === qz.chapterTempId);
+    setAiBusyKey(qz.tempId);
+    try {
+      const res = await liveCoordinatorApi.generateCourseAiDraft<{
+        questions: Array<{
+          type?: "multiple_choice" | "multi_select" | "true_false" | "fill_blank" | "short_answer";
+          prompt: string;
+          options?: string[];
+          correctIndex?: number;
+          correctIndices?: number[];
+          acceptedAnswer?: string;
+          marks?: number;
+          explanation?: string;
+        }>;
+      }>({
+        mode: "quiz_questions",
+        programName: program?.name || "Songa Scholars Foundation",
+        topic: title.trim() || qz.title.trim() || "Course Quiz",
+        chapterTitle: linkedChap?.title || qz.title.trim() || "Module 1",
+        questionCount: 4,
+      });
+      const nowMs = Date.now();
+      const added: DraftQuizQuestion[] = (res.questions ?? []).map((qq, idx) => ({
+        id: `ai-q-${nowMs}-${idx}`,
+        type: qq.type || "multiple_choice",
+        prompt: qq.prompt,
+        options:
+          qq.type === "true_false"
+            ? ["True", "False"]
+            : qq.options?.length
+            ? qq.options
+            : ["Option A", "Option B", "Option C", "Option D"],
+        correctIndex: Number(qq.correctIndex ?? 0),
+        correctIndices: qq.correctIndices?.length ? qq.correctIndices : [0],
+        acceptedAnswer: qq.acceptedAnswer ?? "",
+        marks: Number(qq.marks ?? 1),
+        explanation: qq.explanation ?? "",
+        imageUrl: "",
+      }));
+      setDraftQuizzes((prev) =>
+        prev.map((x) =>
+          x.tempId === qz.tempId
+            ? {
+                ...x,
+                questions: [
+                  ...x.questions.filter((existing) => existing.prompt.trim().length > 0),
+                  ...added,
+                ],
+              }
+            : x
+        )
+      );
+      toast.success(`Added ${added.length} AI quiz questions.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not generate questions.");
+    } finally {
+      setAiBusyKey(null);
+    }
+  };
+
+  const handleAiGenerateAssignment = async (asg: DraftAssignment) => {
+    const linkedChap = draftChapters.find((c) => c.tempId === asg.chapterTempId);
+    setAiBusyKey(asg.tempId);
+    try {
+      const res = await liveCoordinatorApi.generateCourseAiDraft<{
+        title?: string;
+        assignmentType?: string;
+        description?: string;
+        instructions?: string;
+        maxScore?: number;
+        passingScore?: number;
+        submissionFormat?: string;
+        rubric?: Array<{ criterion: string; maxMarks: number }>;
+      }>({
+        mode: "assignment",
+        programName: program?.name || "Songa Scholars Foundation",
+        topic: title.trim() || asg.title.trim() || "Practical Course Task",
+        chapterTitle: linkedChap?.title || "Module 1",
+      });
+      setDraftAssignments((prev) =>
+        prev.map((x) =>
+          x.tempId === asg.tempId
+            ? {
+                ...x,
+                title: x.title.trim() ? x.title : res.title || x.title,
+                assignmentType: res.assignmentType || x.assignmentType,
+                description: res.description || x.description,
+                instructions: res.instructions || x.instructions,
+                maxScore: res.maxScore ? String(res.maxScore) : x.maxScore,
+                passingScore: res.passingScore
+                  ? String(res.passingScore)
+                  : x.passingScore,
+                rubric: res.rubric?.length ? res.rubric : x.rubric,
+              }
+            : x
+        )
+      );
+      toast.success("AI generated assignment instructions & rubric.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not generate assignment.");
+    } finally {
+      setAiBusyKey(null);
+    }
+  };
+
   const handleUploadAssignmentStarterFile = async (tempId: string, file: File) => {
     setDraftAssignments((prev) =>
       prev.map((x) =>
@@ -1809,6 +2233,50 @@ export function CourseEditorModal({
           {/* STEP 1: COURSE INFORMATION */}
           {step === "info" && (
             <div className="space-y-3.5">
+              {/* 1-Click Auto-Fill with AI Bar (uses Title + Subtitle or Syllabus) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#EF863E]/30 bg-[#FFF7ED] dark:border-[#EF863E]/25 dark:bg-slate-900 px-3 py-2">
+                <p className="text-xs text-[#475569] dark:text-slate-300">
+                  Type your <strong>Course Title</strong> &amp; <strong>Subtitle</strong> below (or upload a syllabus), then click <strong>Auto-Fill with AI</strong>.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
+                    <Upload className="h-3.5 w-3.5 text-[#EF863E]" />
+                    <span>Upload Syllabus</span>
+                    <input
+                      type="file"
+                      accept=".txt,.md,.csv"
+                      className="hidden"
+                      disabled={aiBusyKey !== null}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        const text = (await file.text()).slice(0, 2800);
+                        setAiNotes(text);
+                        if (!title.trim()) {
+                          setTitle(file.name.replace(/\.[^.]+$/, ""));
+                        }
+                        await handleAiGenerateFullCourse(text);
+                      }}
+                    />
+                  </label>
+                  <PrimaryButton
+                    type="button"
+                    size="sm"
+                    disabled={aiBusyKey !== null}
+                    onClick={() => void handleAiGenerateFullCourse()}
+                    className="gap-1.5 h-8"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      {aiBusyKey === "full"
+                        ? "Generating Course..."
+                        : "Auto-Fill with AI"}
+                    </span>
+                  </PrimaryButton>
+                </div>
+              </div>
+
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField id="c-act" label="Program Activity" required>
                   <Select value={activityId} onValueChange={setActivityId}>
@@ -2013,25 +2481,40 @@ export function CourseEditorModal({
                 <p className="text-xs text-[#64748B] dark:text-slate-400">
                   Create chapters/modules and organize them in the exact learning order.
                 </p>
-                <SecondaryButton
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    const n = draftChapters.length + 1;
-                    setDraftChapters((prev) => [
-                      ...prev,
-                      {
-                        tempId: `chap-${Date.now()}-${n}`,
-                        title: `Chapter ${n}: `,
-                        description: "",
-                        objectivesText: "",
-                      },
-                    ]);
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add Chapter / Module</span>
-                </SecondaryButton>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={aiBusyKey !== null}
+                    onClick={() => void handleAiSuggestChapters()}
+                    className="gap-1.5 text-xs border-[#EF863E]/50 text-[#C26227] hover:bg-[#FFF7ED]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      {aiBusyKey === "chapters" ? "Suggesting..." : "AI Suggest Chapters"}
+                    </span>
+                  </Button>
+                  <SecondaryButton
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      const n = draftChapters.length + 1;
+                      setDraftChapters((prev) => [
+                        ...prev,
+                        {
+                          tempId: `chap-${Date.now()}-${n}`,
+                          title: `Chapter ${n}: `,
+                          description: "",
+                          objectivesText: "",
+                        },
+                      ]);
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Chapter / Module</span>
+                  </SecondaryButton>
+                </div>
               </div>
 
               <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
@@ -2215,6 +2698,20 @@ export function CourseEditorModal({
                           Lesson #{idx + 1}
                         </span>
                         <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={aiBusyKey !== null}
+                            title="Write lesson notes, practical exercise & transcript with AI"
+                            onClick={() => void handleAiWriteLesson(lesson)}
+                            className="h-7 px-2 text-xs gap-1 border-[#EF863E]/50 text-[#C26227] hover:bg-[#FFF7ED]"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            <span>
+                              {aiBusyKey === lesson.tempId ? "Writing..." : "AI Write"}
+                            </span>
+                          </Button>
                           <Button
                             type="button"
                             variant="ghost"
@@ -2743,27 +3240,44 @@ export function CourseEditorModal({
                       key={qz.tempId}
                       className="space-y-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-3.5"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
                           Quiz #{qzIdx + 1}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (qz.existingId) {
-                              const idToDelete = qz.existingId;
-                              setDeletedQuizIds((d) =>
-                                d.includes(idToDelete) ? d : [...d, idToDelete]
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={aiBusyKey !== null}
+                            onClick={() => void handleAiGenerateQuizQuestions(qz)}
+                            className="h-7 px-2 text-[11px] gap-1 border-[#EF863E]/50 text-[#C26227] hover:bg-[#FFF7ED]"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            <span>
+                              {aiBusyKey === qz.tempId
+                                ? "Generating..."
+                                : "AI Generate Questions"}
+                            </span>
+                          </Button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (qz.existingId) {
+                                const idToDelete = qz.existingId;
+                                setDeletedQuizIds((d) =>
+                                  d.includes(idToDelete) ? d : [...d, idToDelete]
+                                );
+                              }
+                              setDraftQuizzes((prev) =>
+                                prev.filter((x) => x.tempId !== qz.tempId)
                               );
-                            }
-                            setDraftQuizzes((prev) =>
-                              prev.filter((x) => x.tempId !== qz.tempId)
-                            );
-                          }}
-                          className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
-                        >
-                          Remove Quiz
-                        </button>
+                            }}
+                            className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                          >
+                            Remove Quiz
+                          </button>
+                        </div>
                       </div>
 
                       <div className="grid gap-2 sm:grid-cols-2">
@@ -3311,27 +3825,44 @@ export function CourseEditorModal({
                       key={asg.tempId}
                       className="space-y-2.5 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-3.5"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
                           Assignment #{idx + 1}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (asg.existingId) {
-                              const idToDelete = asg.existingId;
-                              setDeletedAssignmentIds((d) =>
-                                d.includes(idToDelete) ? d : [...d, idToDelete]
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={aiBusyKey !== null}
+                            onClick={() => void handleAiGenerateAssignment(asg)}
+                            className="h-7 px-2 text-[11px] gap-1 border-[#EF863E]/50 text-[#C26227] hover:bg-[#FFF7ED]"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            <span>
+                              {aiBusyKey === asg.tempId
+                                ? "Generating..."
+                                : "AI Generate Task & Rubric"}
+                            </span>
+                          </Button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (asg.existingId) {
+                                const idToDelete = asg.existingId;
+                                setDeletedAssignmentIds((d) =>
+                                  d.includes(idToDelete) ? d : [...d, idToDelete]
+                                );
+                              }
+                              setDraftAssignments((prev) =>
+                                prev.filter((x) => x.tempId !== asg.tempId)
                               );
-                            }
-                            setDraftAssignments((prev) =>
-                              prev.filter((x) => x.tempId !== asg.tempId)
-                            );
-                          }}
-                          className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
-                        >
-                          Remove
-                        </button>
+                            }}
+                            className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
 
                       <div className="grid gap-2 sm:grid-cols-2">

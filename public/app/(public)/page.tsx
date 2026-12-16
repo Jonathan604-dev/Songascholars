@@ -99,28 +99,78 @@ export default function HomePage() {
           aria-hidden="true"
           className="absolute inset-0 bg-[#14265B]/85"
         />
-        <div className="relative mx-auto max-w-[1280px] px-4 py-20 sm:px-6 lg:py-28">
-          <div className="max-w-2xl space-y-6">
-            <p className="text-xs font-bold tracking-widest text-[#EF863E] uppercase">
-              {publicContent.hero.eyebrow}
-            </p>
-            <h1 className="font-serif text-4xl font-bold tracking-tight text-white sm:text-5xl lg:text-6xl">
-              {publicContent.hero.headline}
-            </h1>
-            <p className="text-base text-white/90 sm:text-lg">
-              {publicContent.hero.supportingText}
-            </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <PrimaryButton size="lg" asChild>
-                <Link href={publicContent.hero.primaryCtaHref}>
-                  {publicContent.hero.primaryCtaLabel}
-                </Link>
-              </PrimaryButton>
-              <SecondaryButton size="lg" tone="light" asChild>
-                <Link href={publicContent.hero.secondaryCtaHref}>
-                  {publicContent.hero.secondaryCtaLabel}
-                </Link>
-              </SecondaryButton>
+        <div className="relative mx-auto max-w-[1280px] px-4 py-10 sm:px-6 sm:py-12 lg:py-14">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-7 space-y-4">
+              <p className="text-xs font-bold tracking-widest text-[#EF863E] uppercase">
+                {publicContent.hero.eyebrow}
+              </p>
+              <h1 className="font-serif text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
+                {publicContent.hero.headline}
+              </h1>
+              <p className="max-w-xl text-sm leading-relaxed text-white/90 sm:text-base">
+                {publicContent.hero.supportingText}
+              </p>
+              <div className="flex flex-wrap gap-3 pt-1">
+                <PrimaryButton size="lg" asChild>
+                  <Link href={publicContent.hero.primaryCtaHref}>
+                    {publicContent.hero.primaryCtaLabel}
+                  </Link>
+                </PrimaryButton>
+                <SecondaryButton size="lg" tone="light" asChild>
+                  <Link href={publicContent.hero.secondaryCtaHref}>
+                    {publicContent.hero.secondaryCtaLabel}
+                  </Link>
+                </SecondaryButton>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5">
+              <div className="rounded-[16px] border border-white/15 border-t-4 border-t-[#EF863E] bg-[#0F1D47] p-5 shadow-lg space-y-4">
+                {heroImage && (
+                  <div className="relative h-36 w-full overflow-hidden rounded-[10px] border border-white/10">
+                    <Image
+                      src={heroImage.url}
+                      alt={heroImage.alt}
+                      fill
+                      unoptimized
+                      className="object-cover"
+                    />
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#EF863E]">
+                    Preparation Before Opportunity
+                  </p>
+                  <p className="font-serif text-base font-bold text-white">
+                    Two Flagship Pathways · One Mission
+                  </p>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <Link
+                    href="/programs/leadership-academy"
+                    className="rounded-[10px] border border-white/10 bg-white/5 p-3 transition-colors hover:bg-white/10"
+                  >
+                    <p className="text-xs font-bold text-white">
+                      Songa Leadership Academy
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-white/75">
+                      Leadership, career &amp; communication skills
+                    </p>
+                  </Link>
+                  <Link
+                    href="/programs/girls-initiative"
+                    className="rounded-[10px] border border-white/10 bg-white/5 p-3 transition-colors hover:bg-white/10"
+                  >
+                    <p className="text-xs font-bold text-white">
+                      Songa Girls Initiative
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-white/75">
+                      Tech Sisters, coding &amp; entrepreneurship
+                    </p>
+                  </Link>
+                </div>
+              </div>
             </div>
           </div>
         </div>

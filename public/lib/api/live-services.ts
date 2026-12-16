@@ -782,6 +782,27 @@ export const liveCoordinatorApi = {
       entity: "programs",
       skipCache: true,
     }),
+  generateCourseAiDraft: <T = Record<string, unknown>>(payload: {
+    mode:
+      | "full_course"
+      | "chapters"
+      | "lesson_content"
+      | "quiz_questions"
+      | "assignment";
+    programName: string;
+    topic: string;
+    level?: string;
+    durationLabel?: string;
+    moduleCount?: number;
+    notes?: string;
+    chapterTitle?: string;
+    lessonTitle?: string;
+    questionCount?: number;
+  }) =>
+    apiFetch<T>("/programs/courses/ai-draft", {
+      method: "POST",
+      body: payload,
+    }),
   updateCoursePublishStatus: (
     courseId: string,
     publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived"

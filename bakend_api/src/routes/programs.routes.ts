@@ -6,6 +6,7 @@ import {
   createEvaluationController,
   createOpportunityController,
   createProgramController,
+  generateCourseAiDraftController,
   getCoordinatorCourseAnalyticsController,
   getCoordinatorCoursesSummaryController,
   getCoordinatorOverviewController,
@@ -34,6 +35,7 @@ import {
   createEvaluationBodySchema,
   createOpportunityBodySchema,
   createProgramBodySchema,
+  generateCourseAiDraftBodySchema,
   toggleCohortMentorBodySchema,
   updateActivityStatusBodySchema,
   updateCoursePublishStatusBodySchema,
@@ -65,6 +67,12 @@ programsRoutes.get(
   "/coordinator/courses/analytics",
   authorize("programs", "view"),
   getCoordinatorCourseAnalyticsController
+);
+programsRoutes.post(
+  "/courses/ai-draft",
+  authorize("opportunities", "create"),
+  validateRequest({ body: generateCourseAiDraftBodySchema }),
+  generateCourseAiDraftController
 );
 programsRoutes.get(
   "/courses/:id/structure",

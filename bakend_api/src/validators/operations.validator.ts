@@ -310,3 +310,24 @@ export const createSaleBodySchema = z
     channel: z.enum(["Event", "Direct", "Online enquiry"]).default("Direct"),
   })
   .strict();
+
+export const generateCourseAiDraftBodySchema = z
+  .object({
+    mode: z.enum([
+      "full_course",
+      "chapters",
+      "lesson_content",
+      "quiz_questions",
+      "assignment",
+    ]),
+    programName: z.string().trim().min(2).max(200),
+    topic: z.string().trim().min(2).max(300),
+    level: z.string().trim().max(40).optional(),
+    durationLabel: z.string().trim().max(80).optional(),
+    moduleCount: z.number().int().min(1).max(8).optional(),
+    notes: z.string().trim().max(3000).optional(),
+    chapterTitle: z.string().trim().max(240).optional(),
+    lessonTitle: z.string().trim().max(240).optional(),
+    questionCount: z.number().int().min(1).max(10).optional(),
+  })
+  .strict();

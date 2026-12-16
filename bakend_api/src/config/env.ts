@@ -36,6 +36,8 @@ const envSchema = z.object({
   SOCKET_IO_PATH: z.string().default("/socket.io"),
   CACHE_DEFAULT_TTL_SECONDS: z.coerce.number().int().positive().default(60),
   CACHE_PUBLIC_TTL_SECONDS: z.coerce.number().int().positive().default(120),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

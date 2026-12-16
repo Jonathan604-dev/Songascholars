@@ -25,6 +25,7 @@ import {
   updateOpportunity,
   updateProgram,
 } from "../services/programs.service.js";
+import { generateCourseAiDraft } from "../services/ai-course.service.js";
 import { UnauthorizedError } from "../utils/errors.js";
 import { sendCachedJson } from "../utils/etag.js";
 
@@ -254,6 +255,20 @@ export async function getCourseStructurePreviewController(
       auth.permissionScope,
       String(req.params.id)
     );
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function generateCourseAiDraftController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    requireAuth(req);
+    const data = await generateCourseAiDraft(req.body);
     res.json(data);
   } catch (err) {
     next(err);
