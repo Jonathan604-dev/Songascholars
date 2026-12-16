@@ -2,6 +2,7 @@
 import { Router } from "express";
 import {
   approveCertificateController,
+  approveLearnerCertificateController,
   attemptQuizController,
   completeMaterialController,
   createAnnouncementController,
@@ -18,7 +19,9 @@ import {
   deleteMaterialController,
   deleteQuizController,
   duplicateMaterialController,
+  enrollInCatalogCourseController,
   evaluateCompletionController,
+  getAdminAssessmentsHubController,
   getCohortProgressController,
   getMyCohortsController,
   getSessionAttendanceController,
@@ -26,6 +29,7 @@ import {
   gradeQuizAttemptController,
   gradeSubmissionController,
   issueCertificateController,
+  listAdminCertificatesQueueController,
   listAnnouncementsController,
   listAssessmentsController,
   listAssignmentsController,
@@ -35,6 +39,7 @@ import {
   listFeedbackController,
   listLessonResourcesController,
   listMaterialsController,
+  listMessageContactsController,
   listQuizResultsController,
   listQuizzesController,
   listSessionsController,
@@ -60,6 +65,7 @@ import { authorize } from "../middlewares/rbac.middleware.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import { uuidParamSchema } from "../validators/common.validator.js";
 import {
+  approveLearnerCertificateBodySchema,
   attemptQuizBodySchema,
   batchAttendanceBodySchema,
   cohortIdParamSchema,
@@ -94,6 +100,11 @@ learningRoutes.use(authenticate);
 
 // 1. Cohorts, Progress & Unified Student E-Learning Workspace
 learningRoutes.get("/student/workspace", getStudentWorkspaceController);
+learningRoutes.post(
+  "/courses/:id/enroll",
+  validateRequest({ params: uuidParamSchema }),
+  enrollInCatalogCourseController
+);
 learningRoutes.get("/cohorts/mine", getMyCohortsController);
 learningRoutes.get(
   "/cohorts/:cohortId/progress",
@@ -311,6 +322,11 @@ learningRoutes.patch(
 );
 
 // 5. Assessments, Certificates, Feedback, Announcements & Direct Messages
+learningRoutes.get(
+  "/assessments/admin-hub",
+  authorize("assessments", "view"),
+  getAdminAssessmentsHubController
+);
 learningRoutes.get("/assessments", authorize("assessments", "view"), listAssessmentsController);
 learningRoutes.post(
   "/assessments",
@@ -319,6 +335,17 @@ learningRoutes.post(
   createAssessmentController
 );
 learningRoutes.get("/certificates", authorize("certificates", "view"), listCertificatesController);
+learningRoutes.get(
+  "/certificates/admin-queue",
+  authorize("certificates", "view"),
+  listAdminCertificatesQueueController
+);
+learningRoutes.post(
+  "/certificates/approve-learner",
+  authorize("certificates", "approve"),
+  validateRequest({ body: approveLearnerCertificateBodySchema }),
+  approveLearnerCertificateController
+);
 learningRoutes.post(
   "/certificates/:id/approve",
   authorize("certificates", "approve"),
@@ -345,6 +372,7 @@ learningRoutes.post(
   createAnnouncementController
 );
 learningRoutes.get("/messages", listDirectMessagesController);
+learningRoutes.get("/messages/contacts", listMessageContactsController);
 learningRoutes.post(
   "/messages",
   validateRequest({ body: sendDirectMessageBodySchema }),

@@ -2,9 +2,16 @@
 
 import * as React from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Link2,
   Plus,
   Settings,
+  Upload,
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -73,6 +80,9 @@ interface DraftChapterLesson {
   title: string;
   type: "video" | "pdf" | "slides" | "document" | "link";
   url: string;
+  mediaId?: string;
+  uploadedFileName?: string;
+  uploading?: boolean;
   durationMinutes: string;
   description: string;
 }
@@ -103,7 +113,8 @@ export function CourseEditorModal({
   editingCourse,
   onSaved,
 }: CourseEditorModalProps) {
-  const [tab, setTab] = React.useState<"basic" | "settings" | "chapters">("basic");
+  const [tab, setTab] = React.useState<"basic" | "settings" | "chapters" | "summary">("basic");
+  const [showOptionalDetails, setShowOptionalDetails] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
   // Basic Info
@@ -158,8 +169,23 @@ export function CourseEditorModal({
   // Initial Chapters & Videos (for new courses)
   const [draftLessons, setDraftLessons] = React.useState<DraftChapterLesson[]>([]);
 
+  // Track modal open transition so background SWR/Socket refreshes NEVER wipe user inputs
+  const initializedKeyRef = React.useRef<string | null>(null);
+
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const initKey = editingCourse ? `edit:${editingCourse.id}` : "create";
+    if (initializedKeyRef.current === initKey) {
+      // Only fill activityId if it was empty and activities just arrived
+      if (!activityId && activities[0]?.id) {
+        setActivityId(activities[0].id);
+      }
+      return;
+    }
+    initializedKeyRef.current = initKey;
     setTab("basic");
     if (editingCourse) {
       const meta = editingCourse.courseMeta ?? {};
@@ -170,13 +196,17 @@ export function CourseEditorModal({
       setCategory(editingCourse.category);
       setSummary(editingCourse.summary);
       setDescription(editingCourse.description);
-      setCoverImage(editingCourse.coverImage || DEFAULT_COVER_FLYER);
+      setCoverImage(editingCourse.coverImage || "");
       setLevel(
         (meta.level as "beginner" | "intermediate" | "advanced") || "beginner"
       );
       setLanguage(String(meta.language ?? "English"));
-      setDurationLabel(String(meta.durationLabel ?? "6 weeks"));
-      setEstimatedHours(String(meta.estimatedHours ?? 12));
+      setDurationLabel(String(meta.durationLabel ?? ""));
+      setEstimatedHours(
+        meta.estimatedHours !== undefined && meta.estimatedHours !== null
+          ? String(meta.estimatedHours)
+          : ""
+      );
       setInstructorName(String(meta.instructorName ?? ""));
       setTargetAudience(String(meta.targetAudience ?? ""));
       setTagsText(Array.isArray(meta.tags) ? meta.tags.join(", ") : "");
@@ -200,24 +230,20 @@ export function CourseEditorModal({
       );
       setIsFree(meta.isFree !== false);
       setPriceAmount(String(meta.priceAmount ?? 0));
-      setMaxLearners(meta.maxLearners ? String(meta.maxLearners) : "60");
+      setMaxLearners(meta.maxLearners ? String(meta.maxLearners) : "");
       setStartDate(
-        editingCourse.startDate
-          ? editingCourse.startDate.slice(0, 10)
-          : new Date().toISOString().slice(0, 10)
+        editingCourse.startDate ? editingCourse.startDate.slice(0, 10) : ""
       );
       setEndDate(
         typeof meta.endDate === "string" && meta.endDate
           ? meta.endDate.slice(0, 10)
-          : new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10)
+          : ""
       );
       setDeadline(
-        editingCourse.deadline
-          ? editingCourse.deadline.slice(0, 10)
-          : new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+        editingCourse.deadline ? editingCourse.deadline.slice(0, 10) : ""
       );
       setAccessDurationDays(
-        meta.accessDurationDays ? String(meta.accessDurationDays) : "180"
+        meta.accessDurationDays ? String(meta.accessDurationDays) : ""
       );
       setAgeMin(String(editingCourse.ageMin ?? 15));
       setAgeMax(String(editingCourse.ageMax ?? 35));
@@ -238,41 +264,34 @@ export function CourseEditorModal({
       );
       setDraftLessons([]);
     } else {
+      // Clean empty fields for a brand-new course — nothing auto-filled without user input
       setActivityId(activities[0]?.id ?? "");
       setTitle("");
       setSubtitle("");
-      setCategory(
-        program?.slug === "girls-initiative"
-          ? "Girls Initiative Course"
-          : "Leadership Course"
-      );
+      setCategory("");
       setSummary("");
       setDescription("");
-      setCoverImage(DEFAULT_COVER_FLYER);
+      setCoverImage("");
       setLevel("beginner");
       setLanguage("English");
-      setDurationLabel("6 weeks");
-      setEstimatedHours("18");
+      setDurationLabel("");
+      setEstimatedHours("");
       setInstructorName("");
-      setTargetAudience(
-        program?.slug === "girls-initiative"
-          ? "Young women and girls across Africa"
-          : "Young African scholars & emerging leaders"
-      );
+      setTargetAudience("");
       setTagsText("");
       setObjectivesText("");
       setSkillsText("");
       setPrerequisitesText("");
-      setRequirementsText("Completed Songa applicant profile");
+      setRequirementsText("");
       setLocation("Kigali, Rwanda");
       setMode("online");
       setIsFree(true);
       setPriceAmount("0");
-      setMaxLearners("60");
-      setStartDate(new Date().toISOString().slice(0, 10));
-      setEndDate(new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10));
-      setDeadline(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
-      setAccessDurationDays("180");
+      setMaxLearners("");
+      setStartDate("");
+      setEndDate("");
+      setDeadline("");
+      setAccessDurationDays("");
       setAgeMin("15");
       setAgeMax("35");
       setCertificateEnabled(true);
@@ -283,27 +302,87 @@ export function CourseEditorModal({
       setRequireAssignments(true);
       setMinOverallScore("70");
       setPublishStatus("published");
-      setDraftLessons([
-        {
-          tempId: `ch-${Date.now()}`,
-          moduleName: "Chapter 1: Introduction",
-          title: "",
-          type: "video",
-          url: "",
-          durationMinutes: "20",
-          description: "",
-        },
-      ]);
+      setDraftLessons([]);
     }
-  }, [open, editingCourse, activities, program?.slug]);
+  }, [open, editingCourse, activities, activityId]);
+
+  const handleUploadDraftFile = async (tempId: string, file: File) => {
+    setDraftLessons((prev) =>
+      prev.map((x) => (x.tempId === tempId ? { ...x, uploading: true } : x))
+    );
+    try {
+      const isVideo = file.type.startsWith("video/");
+      const presigned = await liveCoordinatorApi.presignMediaUpload({
+        purpose: "public_media",
+        fileName: file.name,
+        mimeType: file.type || (isVideo ? "video/mp4" : "application/pdf"),
+        sizeBytes: file.size,
+        category: isVideo ? "course_video" : "course_material",
+      });
+      const putRes = await fetch(presigned.uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type || (isVideo ? "video/mp4" : "application/pdf"),
+        },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error(`Storage upload failed (${putRes.status})`);
+      }
+      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
+        purpose: "public_media",
+        recordId: presigned.recordId,
+      });
+      const finalUrl = confirmed.url || presigned.publicUrl || "";
+      setDraftLessons((prev) =>
+        prev.map((x) =>
+          x.tempId === tempId
+            ? {
+                ...x,
+                uploading: false,
+                mediaId: presigned.recordId,
+                uploadedFileName: file.name,
+                url: finalUrl || x.url,
+                title: x.title.trim() ? x.title : file.name.replace(/\.[^.]+$/, ""),
+              }
+            : x
+        )
+      );
+      toast.success(`Uploaded "${file.name}" to storage.`);
+    } catch (err) {
+      setDraftLessons((prev) =>
+        prev.map((x) => (x.tempId === tempId ? { ...x, uploading: false } : x))
+      );
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Local upload failed. You can also paste a video or file link."
+      );
+    }
+  };
 
   const submitCourse = async (
     overridePublishStatus?: "draft" | "published"
   ) => {
-    if (!program || !activityId || !title.trim() || !summary.trim() || !description.trim()) {
-      toast.error(
-        "Please fill in Program Activity, Course Title, Short Summary, and Full Description."
-      );
+    if (!program) {
+      toast.error("Program scope is still loading. Please try again.");
+      return;
+    }
+    const resolvedActivityId = activityId || activities[0]?.id || "";
+    if (!resolvedActivityId) {
+      toast.error("Please select a Program Activity.");
+      setTab("basic");
+      return;
+    }
+    if (title.trim().length < 3) {
+      toast.error("Course Title must be at least 3 characters.");
+      setTab("basic");
+      return;
+    }
+    const effectiveDescription = description.trim() || summary.trim();
+    const effectiveSummary = summary.trim() || description.trim().slice(0, 240);
+    if (effectiveDescription.length < 10) {
+      toast.error("Course Summary / Description must be at least 10 characters.");
       setTab("basic");
       return;
     }
@@ -316,28 +395,39 @@ export function CourseEditorModal({
           ? "closed"
           : "open";
 
+    const safeIsoDate = (raw: string, fallbackDaysFromNow: number) => {
+      if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        const d = new Date(`${raw}T23:59:59.000Z`);
+        if (!Number.isNaN(d.getTime())) return d.toISOString();
+      }
+      return new Date(Date.now() + fallbackDaysFromNow * 86400000).toISOString();
+    };
+
+    const parsedAgeMin = Math.max(15, Math.min(35, Number(ageMin) || 15));
+    const parsedAgeMax = Math.max(parsedAgeMin, Math.min(35, Number(ageMax) || 35));
+
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
       const payload: Record<string, unknown> = {
         title: title.trim(),
         subtitle: subtitle.trim() || undefined,
-        category: category.trim() || "Course",
-        summary: summary.trim(),
-        description: description.trim(),
-        location: location.trim() || "Kigali, Rwanda",
+        category: category.trim().length >= 2 ? category.trim() : "Course",
+        summary: effectiveSummary,
+        description: effectiveDescription,
+        location: location.trim().length >= 2 ? location.trim() : "Kigali, Rwanda",
         mode,
-        ageMin: Math.max(15, Math.min(35, Number(ageMin) || 15)),
-        ageMax: Math.max(15, Math.min(35, Number(ageMax) || 35)),
-        deadline: new Date(`${deadline}T23:59:59.000Z`).toISOString(),
-        startDate: startDate ? new Date(`${startDate}T08:00:00.000Z`).toISOString() : undefined,
-        endDate: endDate ? new Date(`${endDate}T18:00:00.000Z`).toISOString() : null,
+        ageMin: parsedAgeMin,
+        ageMax: parsedAgeMax,
+        deadline: safeIsoDate(deadline, 60),
+        startDate: startDate ? safeIsoDate(startDate, 0) : undefined,
+        endDate: endDate ? safeIsoDate(endDate, 90) : null,
         status: mappedStatus,
         publishStatus: finalPublish,
         level,
         language: language.trim() || "English",
         durationLabel: durationLabel.trim() || undefined,
-        estimatedHours: Math.max(0, Number(estimatedHours) || 0),
+        estimatedHours: Math.max(0, Math.round(Number(estimatedHours) || 0)),
         instructorName: instructorName.trim() || undefined,
         targetAudience: targetAudience.trim() || undefined,
         tags: splitLines(tagsText),
@@ -347,9 +437,11 @@ export function CourseEditorModal({
         requirements: splitLines(requirementsText),
         isFree,
         priceAmount: isFree ? 0 : Math.max(0, Number(priceAmount) || 0),
-        maxLearners: maxLearners.trim() ? Math.max(1, Number(maxLearners) || 60) : null,
+        maxLearners: maxLearners.trim()
+          ? Math.max(1, Math.round(Number(maxLearners) || 60))
+          : null,
         accessDurationDays: accessDurationDays.trim()
-          ? Math.max(1, Number(accessDurationDays) || 180)
+          ? Math.max(1, Math.round(Number(accessDurationDays) || 180))
           : null,
         certificateEnabled,
         allowDownloads,
@@ -358,7 +450,7 @@ export function CourseEditorModal({
           requireAllLessons,
           requireQuizzes,
           requireAssignments,
-          minOverallScore: Math.max(0, Math.min(100, Number(minOverallScore) || 70)),
+          minOverallScore: Math.max(0, Math.min(100, Math.round(Number(minOverallScore) || 70))),
         },
         ...(coverImage.trim() ? { coverImageUrl: coverImage.trim() } : {}),
       };
@@ -366,19 +458,14 @@ export function CourseEditorModal({
       if (editingCourse) {
         await liveCoordinatorApi.updateOpportunity(editingCourse.id, payload);
       } else {
+        const baseSlug = slugify(title) || "course";
         await liveCoordinatorApi.createOpportunity({
           ...payload,
-          slug: `${slugify(title)}-${Date.now().toString().slice(-5)}`,
+          slug: `${baseSlug}-${Date.now().toString(36)}`,
           programId: program.id,
-          activityId,
-          eligibility: [
-            `Open to learners aged ${ageMin}–${ageMax}`,
-            targetAudience.trim() ||
-              (program.slug === "girls-initiative"
-                ? "Young women and girls across Africa"
-                : "Young African scholars committed to leadership"),
-          ],
-          benefits: ["Structured video chapters", "Hands-on mentorship", "Certificate of completion"],
+          activityId: resolvedActivityId,
+          eligibility: targetAudience.trim() ? [targetAudience.trim()] : [],
+          benefits: [],
           genderFocus: program.slug === "girls-initiative" ? "female" : "all",
           opensAt: nowIso,
         });
@@ -387,26 +474,42 @@ export function CourseEditorModal({
         const validLessons = draftLessons.filter((l) => l.title.trim().length >= 2);
         if (validLessons.length > 0) {
           let targetCohortId =
-            cohorts.find((c) => c.activityId === activityId)?.id ?? "";
+            cohorts.find((c) => c.activityId === resolvedActivityId)?.id ?? "";
           if (!targetCohortId) {
             const createdCohort = (await liveCoordinatorApi.createCohort({
-              activityId,
+              activityId: resolvedActivityId,
               name: `${title.trim()} Cohort`,
-              startDate: startDate
-                ? new Date(`${startDate}T08:00:00.000Z`).toISOString()
-                : nowIso,
-              endDate: endDate
-                ? new Date(`${endDate}T18:00:00.000Z`).toISOString()
-                : new Date(Date.now() + 90 * 86400000).toISOString(),
+              startDate: startDate ? safeIsoDate(startDate, 0) : nowIso,
+              endDate: safeIsoDate(endDate, 90),
               location: location.trim() || "Kigali, Rwanda",
-              capacity: Math.max(1, Number(maxLearners) || 50),
+              capacity: Math.min(500, Math.max(1, Math.round(Number(maxLearners) || 50))),
               status: "in_progress",
             })) as { id?: string };
             targetCohortId = createdCohort?.id ?? "";
           }
           if (targetCohortId) {
+            const chapterIdByName = new Map<string, string>();
+            let chapterOrder = 1;
             for (let i = 0; i < validLessons.length; i += 1) {
               const l = validLessons[i];
+              const modName = l.moduleName.trim() || `Chapter ${chapterOrder}`;
+              let chapId = chapterIdByName.get(modName);
+              if (!chapId) {
+                try {
+                  const createdChap = (await liveCoordinatorApi.createChapter({
+                    cohortId: targetCohortId,
+                    title: modName,
+                    chapterOrder,
+                  })) as { id?: string };
+                  if (createdChap?.id) {
+                    chapId = createdChap.id;
+                    chapterIdByName.set(modName, chapId);
+                  }
+                } catch {
+                  // Fall back to moduleName if chapter creation fails
+                }
+                chapterOrder += 1;
+              }
               let validUrl: string | undefined;
               if (l.url.trim()) {
                 try {
@@ -419,11 +522,13 @@ export function CourseEditorModal({
               const mins = Number.parseInt(l.durationMinutes, 10);
               await liveCoordinatorApi.createMaterial({
                 cohortId: targetCohortId,
+                ...(chapId ? { chapterId: chapId } : {}),
                 title: l.title.trim(),
                 type: l.type,
                 category: l.type === "video" ? "Video Lesson" : "Course Material",
                 ...(validUrl ? { url: validUrl } : {}),
-                moduleName: l.moduleName.trim() || `Chapter ${i + 1}`,
+                ...(l.mediaId ? { mediaId: l.mediaId } : {}),
+                moduleName: modName,
                 lessonOrder: i + 1,
                 ...(l.description.trim() ? { description: l.description.trim() } : {}),
                 ...(Number.isFinite(mins) && mins > 0 ? { durationMinutes: mins } : {}),
@@ -433,18 +538,23 @@ export function CourseEditorModal({
         }
       }
 
-      await invalidateEntityCache("opportunities");
-      await invalidateEntityCache("programs");
-      await invalidateEntityCache("learning");
-      await onSaved();
       toast.success(
         editingCourse
           ? "Course updated in database."
           : finalPublish === "draft"
             ? "Course saved as draft."
-            : "Course published to database!"
+            : "Course published successfully!"
       );
       onOpenChange(false);
+
+      // Refresh cache and course list in the background so the modal never stays stuck spinning
+      void Promise.all([
+        invalidateEntityCache("opportunities"),
+        invalidateEntityCache("programs"),
+        invalidateEntityCache("learning"),
+      ])
+        .then(() => onSaved())
+        .catch(() => undefined);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save course.");
     } finally {
@@ -466,13 +576,24 @@ export function CourseEditorModal({
         </DialogHeader>
 
         {/* Modal Section Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-[#E5E7EB] pb-2">
+        <div className="flex flex-wrap gap-2 border-b border-[#E5E7EB] dark:border-slate-700 pb-2">
           {(
             [
-              { key: "basic", label: "1. Basic Information", icon: BookOpen },
-              { key: "settings", label: "2. Settings & Rules", icon: Settings },
+              { key: "basic" as const, label: "1. Course Info", icon: BookOpen },
+              { key: "settings" as const, label: "2. Settings & Rules", icon: Settings },
               ...(!editingCourse
-                ? [{ key: "chapters" as const, label: `3. Chapters & Videos (${draftLessons.length})`, icon: Video }]
+                ? [
+                    {
+                      key: "chapters" as const,
+                      label: `3. Chapters & Sessions (${draftLessons.length})`,
+                      icon: Video,
+                    },
+                    {
+                      key: "summary" as const,
+                      label: "4. Summary & Publish",
+                      icon: CheckCircle2,
+                    },
+                  ]
                 : []),
             ] as const
           ).map((item) => {
@@ -486,7 +607,7 @@ export function CourseEditorModal({
                   "inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer",
                   tab === item.key
                     ? "bg-[#14265B] text-white"
-                    : "border border-[#E5E7EB] bg-white text-[#1E293B] hover:bg-[#F5F6FA]"
+                    : "border border-[#E5E7EB] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#1E293B] dark:text-slate-200 hover:bg-[#F5F6FA] dark:hover:bg-slate-800"
                 )}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -497,9 +618,10 @@ export function CourseEditorModal({
         </div>
 
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            void submitCourse();
+            void submitCourse(editingCourse ? undefined : "published");
           }}
           className="space-y-4"
         >
@@ -541,44 +663,6 @@ export function CourseEditorModal({
                     placeholder="e.g. Frontend Web Development Bootcamp"
                   />
                 </FormField>
-                <FormField id="c-sub" label="Course Subtitle">
-                  <Input
-                    id="c-sub"
-                    value={subtitle}
-                    onChange={(e) => setSubtitle(e.target.value)}
-                    placeholder="Short tagline for learners"
-                  />
-                </FormField>
-              </div>
-
-              <CoverFlyerPicker
-                id="c-cover"
-                label="Course Thumbnail / Cover Flyer"
-                value={coverImage}
-                onChange={setCoverImage}
-                previewTitle={title || "Course cover preview"}
-              />
-
-              <FormField id="c-sum" label="Short Summary" required>
-                <Input
-                  id="c-sum"
-                  value={summary}
-                  onChange={(e) => setSummary(e.target.value)}
-                  placeholder="One-sentence overview displayed on course cards"
-                />
-              </FormField>
-
-              <FormField id="c-desc" label="Full Course Description" required>
-                <Textarea
-                  id="c-desc"
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Detailed description of curriculum, approach, and outcomes..."
-                />
-              </FormField>
-
-              <div className="grid gap-3 sm:grid-cols-4">
                 <FormField id="c-lvl" label="Level">
                   <Select
                     value={level}
@@ -596,11 +680,36 @@ export function CourseEditorModal({
                     </SelectContent>
                   </Select>
                 </FormField>
-                <FormField id="c-lang" label="Language">
+              </div>
+
+              <FormField id="c-desc" label="Course Summary" required>
+                <Textarea
+                  id="c-desc"
+                  rows={3}
+                  value={description}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    setSummary(e.target.value.slice(0, 240));
+                  }}
+                  placeholder="Write a clear summary of what learners will learn and achieve in this course..."
+                />
+              </FormField>
+
+              <CoverFlyerPicker
+                id="c-cover"
+                label="Course Thumbnail / Cover Flyer"
+                value={coverImage}
+                onChange={setCoverImage}
+                previewTitle={title || "Course cover preview"}
+              />
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <FormField id="c-inst" label="Instructor">
                   <Input
-                    id="c-lang"
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
+                    id="c-inst"
+                    value={instructorName}
+                    onChange={(e) => setInstructorName(e.target.value)}
+                    placeholder="Lead trainer name"
                   />
                 </FormField>
                 <FormField id="c-dur" label="Duration">
@@ -619,72 +728,92 @@ export function CourseEditorModal({
                     max={2000}
                     value={estimatedHours}
                     onChange={(e) => setEstimatedHours(e.target.value)}
+                    placeholder="e.g. 12"
                   />
                 </FormField>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="c-inst" label="Course Instructor">
-                  <Input
-                    id="c-inst"
-                    value={instructorName}
-                    onChange={(e) => setInstructorName(e.target.value)}
-                    placeholder="Lead trainer or instructor name"
-                  />
-                </FormField>
-                <FormField id="c-aud" label="Target Audience">
-                  <Input
-                    id="c-aud"
-                    value={targetAudience}
-                    onChange={(e) => setTargetAudience(e.target.value)}
-                  />
-                </FormField>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="c-tags" label="Tags (comma-separated)">
-                  <Input
-                    id="c-tags"
-                    value={tagsText}
-                    onChange={(e) => setTagsText(e.target.value)}
-                    placeholder="HTML, CSS, JavaScript, Leadership"
-                  />
-                </FormField>
-                <FormField id="c-skills" label="Skills Gained (comma-separated)">
-                  <Input
-                    id="c-skills"
-                    value={skillsText}
-                    onChange={(e) => setSkillsText(e.target.value)}
-                    placeholder="Public Speaking, Teamwork, Web Design"
-                  />
-                </FormField>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField
-                  id="c-obj"
-                  label="Learning Objectives (one per line)"
+              {/* Collapsible Optional Details */}
+              <div className="rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowOptionalDetails((v) => !v)}
+                  className="flex w-full items-center justify-between bg-[#F8FAFC] dark:bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-[#14265B] dark:text-slate-100 cursor-pointer"
                 >
-                  <Textarea
-                    id="c-obj"
-                    rows={3}
-                    value={objectivesText}
-                    onChange={(e) => setObjectivesText(e.target.value)}
-                    placeholder="Build responsive websites&#10;Deliver confident presentations"
-                  />
-                </FormField>
-                <FormField
-                  id="c-pre"
-                  label="Prerequisites & Requirements (one per line)"
-                >
-                  <Textarea
-                    id="c-pre"
-                    rows={3}
-                    value={prerequisitesText}
-                    onChange={(e) => setPrerequisitesText(e.target.value)}
-                    placeholder="Basic computer literacy&#10;Commitment to attend weekly sessions"
-                  />
-                </FormField>
+                  <span>More Optional Details (Subtitle, Tags, Skills, Objectives)</span>
+                  {showOptionalDetails ? (
+                    <ChevronDown className="h-4 w-4" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4" />
+                  )}
+                </button>
+                {showOptionalDetails && (
+                  <div className="space-y-3 p-3.5 border-t border-[#E5E7EB] dark:border-slate-700">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <FormField id="c-sub" label="Course Subtitle">
+                        <Input
+                          id="c-sub"
+                          value={subtitle}
+                          onChange={(e) => setSubtitle(e.target.value)}
+                          placeholder="Short tagline"
+                        />
+                      </FormField>
+                      <FormField id="c-lang" label="Language">
+                        <Input
+                          id="c-lang"
+                          value={language}
+                          onChange={(e) => setLanguage(e.target.value)}
+                        />
+                      </FormField>
+                      <FormField id="c-aud" label="Target Audience">
+                        <Input
+                          id="c-aud"
+                          value={targetAudience}
+                          onChange={(e) => setTargetAudience(e.target.value)}
+                          placeholder="Who should take this course"
+                        />
+                      </FormField>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <FormField id="c-tags" label="Tags (comma-separated)">
+                        <Input
+                          id="c-tags"
+                          value={tagsText}
+                          onChange={(e) => setTagsText(e.target.value)}
+                          placeholder="HTML, CSS, Leadership"
+                        />
+                      </FormField>
+                      <FormField id="c-skills" label="Skills Gained (comma-separated)">
+                        <Input
+                          id="c-skills"
+                          value={skillsText}
+                          onChange={(e) => setSkillsText(e.target.value)}
+                          placeholder="Public Speaking, Web Design"
+                        />
+                      </FormField>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <FormField id="c-obj" label="Learning Objectives (one per line)">
+                        <Textarea
+                          id="c-obj"
+                          rows={2}
+                          value={objectivesText}
+                          onChange={(e) => setObjectivesText(e.target.value)}
+                          placeholder="Build responsive websites"
+                        />
+                      </FormField>
+                      <FormField id="c-pre" label="Prerequisites (one per line)">
+                        <Textarea
+                          id="c-pre"
+                          rows={2}
+                          value={prerequisitesText}
+                          onChange={(e) => setPrerequisitesText(e.target.value)}
+                          placeholder="Basic computer literacy"
+                        />
+                      </FormField>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -945,114 +1074,295 @@ export function CourseEditorModal({
                 </SecondaryButton>
               </div>
 
-              <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                {draftLessons.map((lesson, idx) => (
-                  <div
-                    key={lesson.tempId}
-                    className="space-y-2 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#14265B]">
-                        Session #{idx + 1}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftLessons((prev) =>
-                            prev.filter((x) => x.tempId !== lesson.tempId)
-                          )
-                        }
-                        className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <Input
-                        placeholder="Chapter name (e.g. Chapter 1: Intro)"
-                        value={lesson.moduleName}
-                        onChange={(e) =>
-                          setDraftLessons((prev) =>
-                            prev.map((x) =>
-                              x.tempId === lesson.tempId
-                                ? { ...x, moduleName: e.target.value }
-                                : x
-                            )
-                          )
-                        }
-                        className="h-8 bg-white text-xs"
-                      />
-                      <Input
-                        placeholder="Lesson / Video title"
-                        value={lesson.title}
-                        onChange={(e) =>
-                          setDraftLessons((prev) =>
-                            prev.map((x) =>
-                              x.tempId === lesson.tempId
-                                ? { ...x, title: e.target.value }
-                                : x
-                            )
-                          )
-                        }
-                        className="h-8 bg-white text-xs"
-                      />
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      <Select
-                        value={lesson.type}
-                        onValueChange={(v) =>
-                          setDraftLessons((prev) =>
-                            prev.map((x) =>
-                              x.tempId === lesson.tempId
-                                ? {
-                                    ...x,
-                                    type: v as DraftChapterLesson["type"],
-                                  }
-                                : x
-                            )
-                          )
-                        }
-                      >
-                        <SelectTrigger className="h-8 bg-white text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="video">Video</SelectItem>
-                          <SelectItem value="pdf">PDF</SelectItem>
-                          <SelectItem value="slides">Slides</SelectItem>
-                          <SelectItem value="document">Document</SelectItem>
-                          <SelectItem value="link">Link</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        placeholder="Video / Resource URL (https://...)"
-                        value={lesson.url}
-                        onChange={(e) =>
-                          setDraftLessons((prev) =>
-                            prev.map((x) =>
-                              x.tempId === lesson.tempId
-                                ? { ...x, url: e.target.value }
-                                : x
-                            )
-                          )
-                        }
-                        className="h-8 bg-white text-xs sm:col-span-2"
-                      />
-                    </div>
+              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                {draftLessons.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
+                    <Video className="mx-auto h-7 w-7 text-[#EF863E]" />
+                    <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
+                      No chapters or sessions added yet
+                    </p>
+                    <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                      Click <strong>Add Chapter / Video</strong> above to upload local videos/files or paste YouTube, Vimeo, or resource links.
+                    </p>
                   </div>
-                ))}
+                ) : (
+                  draftLessons.map((lesson, idx) => (
+                    <div
+                      key={lesson.tempId}
+                      className="space-y-2.5 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-3.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
+                          Session #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftLessons((prev) =>
+                              prev.filter((x) => x.tempId !== lesson.tempId)
+                            )
+                          }
+                          className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Input
+                          placeholder="Chapter name (e.g. Chapter 1: Intro)"
+                          value={lesson.moduleName}
+                          onChange={(e) =>
+                            setDraftLessons((prev) =>
+                              prev.map((x) =>
+                                x.tempId === lesson.tempId
+                                  ? { ...x, moduleName: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="h-8 bg-white dark:bg-slate-950 text-xs"
+                        />
+                        <Input
+                          placeholder="Session / Video title"
+                          value={lesson.title}
+                          onChange={(e) =>
+                            setDraftLessons((prev) =>
+                              prev.map((x) =>
+                                x.tempId === lesson.tempId
+                                  ? { ...x, title: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="h-8 bg-white dark:bg-slate-950 text-xs"
+                        />
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Select
+                          value={lesson.type}
+                          onValueChange={(v) =>
+                            setDraftLessons((prev) =>
+                              prev.map((x) =>
+                                x.tempId === lesson.tempId
+                                  ? {
+                                      ...x,
+                                      type: v as DraftChapterLesson["type"],
+                                    }
+                                  : x
+                              )
+                            )
+                          }
+                        >
+                          <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="video">Video</SelectItem>
+                            <SelectItem value="pdf">PDF</SelectItem>
+                            <SelectItem value="slides">Slides</SelectItem>
+                            <SelectItem value="document">Document</SelectItem>
+                            <SelectItem value="link">External Link</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          type="number"
+                          min={1}
+                          placeholder="Duration (minutes, e.g. 20)"
+                          value={lesson.durationMinutes}
+                          onChange={(e) =>
+                            setDraftLessons((prev) =>
+                              prev.map((x) =>
+                                x.tempId === lesson.tempId
+                                  ? { ...x, durationMinutes: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="h-8 bg-white dark:bg-slate-950 text-xs"
+                        />
+                      </div>
+
+                      {/* Upload Local Video/File OR Paste Link */}
+                      <div className="grid gap-2 sm:grid-cols-2 pt-1">
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-200 flex items-center gap-1">
+                            <Upload className="h-3 w-3 text-[#EF863E]" />
+                            Upload Local Video / File
+                          </p>
+                          <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#14265B]/30 bg-white dark:bg-slate-950 px-2.5 text-xs font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800">
+                            <Upload className="h-3.5 w-3.5 text-[#EF863E]" />
+                            <span>
+                              {lesson.uploading
+                                ? "Uploading..."
+                                : lesson.uploadedFileName
+                                ? "Replace Local File"
+                                : "Choose Local File"}
+                            </span>
+                            <input
+                              type="file"
+                              accept="video/mp4,video/webm,video/quicktime,.pdf,.ppt,.pptx,.doc,.docx"
+                              className="hidden"
+                              disabled={lesson.uploading}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleUploadDraftFile(lesson.tempId, f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                          {lesson.uploadedFileName && (
+                            <p className="flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 truncate">
+                              <CheckCircle2 className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{lesson.uploadedFileName}</span>
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-200 flex items-center gap-1">
+                            <Link2 className="h-3 w-3 text-[#EF863E]" />
+                            Or Paste Video / Resource Link
+                          </p>
+                          <Input
+                            placeholder="https://youtube.com/... or https://..."
+                            value={lesson.url}
+                            onChange={(e) =>
+                              setDraftLessons((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === lesson.tempId
+                                    ? { ...x, url: e.target.value }
+                                    : x
+                                )
+                              )
+                            }
+                            className="h-8 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}
 
-          <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB]">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
+          {/* TAB 4: COURSE SUMMARY & PUBLISH */}
+          {tab === "summary" && !editingCourse && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-[#14265B]/20 bg-[#EEF2FA] dark:bg-slate-900 dark:border-slate-700 p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#EF863E]">
+                      {program?.name} · {category.trim() || "Course"}
+                    </p>
+                    <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-white">
+                      {title.trim() || "Untitled Course"}
+                    </h3>
+                  </div>
+                  <span className="rounded-full bg-[#14265B] px-3 py-1 text-xs font-semibold text-white capitalize">
+                    {level} · {mode.replace("_", " ")}
+                  </span>
+                </div>
+                <p className="text-xs text-[#334155] dark:text-slate-300">
+                  {description.trim() || summary.trim() || "No course summary entered yet."}
+                </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-[#475569] dark:text-slate-400">
+                  <span>
+                    <strong>Activity:</strong>{" "}
+                    {activities.find((a) => a.id === activityId)?.name || "Not selected"}
+                  </span>
+                  {instructorName.trim() && (
+                    <span>
+                      <strong>Instructor:</strong> {instructorName.trim()}
+                    </span>
+                  )}
+                  {durationLabel.trim() && (
+                    <span>
+                      <strong>Duration:</strong> {durationLabel.trim()}
+                    </span>
+                  )}
+                  <span>
+                    <strong>Certificate:</strong>{" "}
+                    {certificateEnabled ? `Enabled (min ${minOverallScore}%)` : "Disabled"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#E5E7EB] dark:border-slate-700 p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
+                    Chapters &amp; Sessions Ready to Publish ({draftLessons.filter((l) => l.title.trim().length >= 2).length})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTab("chapters")}
+                    className="text-xs font-semibold text-[#EF863E] hover:underline cursor-pointer"
+                  >
+                    Edit Sessions
+                  </button>
+                </div>
+                {draftLessons.filter((l) => l.title.trim().length >= 2).length === 0 ? (
+                  <p className="text-xs text-[#64748B] dark:text-slate-400">
+                    No sessions added yet — you can go back to Step 3 to upload videos/files now, or publish and add chapters/sessions anytime from Manage Chapters &amp; Videos.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {draftLessons
+                      .filter((l) => l.title.trim().length >= 2)
+                      .map((l, idx) => (
+                        <li
+                          key={l.tempId}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                        >
+                          <div>
+                            <span className="font-semibold text-[#14265B] dark:text-slate-100">
+                              Session {idx + 1}: {l.title}
+                            </span>
+                            <span className="ml-2 text-[#64748B] dark:text-slate-400">
+                              ({l.moduleName || `Chapter ${idx + 1}`})
+                            </span>
+                          </div>
+                          <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            {l.uploadedFileName
+                              ? `Uploaded: ${l.uploadedFileName}`
+                              : l.url.trim()
+                              ? "Link attached"
+                              : l.type}
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5E7EB] dark:border-slate-700">
+            <div className="flex items-center gap-2">
+              {!editingCourse && tab !== "basic" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    if (tab === "settings") setTab("basic");
+                    else if (tab === "chapters") setTab("settings");
+                    else if (tab === "summary") setTab("chapters");
+                  }}
+                  className="gap-1.5"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onOpenChange(false)}
+                >
+                  Cancel
+                </Button>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {!editingCourse && (
                 <SecondaryButton
@@ -1064,9 +1374,67 @@ export function CourseEditorModal({
                   Save as Draft
                 </SecondaryButton>
               )}
-              <PrimaryButton type="submit" size="sm" loading={saving}>
-                {editingCourse ? "Save Course Changes" : "Publish Course"}
-              </PrimaryButton>
+              {editingCourse ? (
+                <PrimaryButton
+                  type="button"
+                  size="sm"
+                  loading={saving}
+                  onClick={() => void submitCourse()}
+                >
+                  Save Course Changes
+                </PrimaryButton>
+              ) : tab === "basic" ? (
+                <PrimaryButton
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    if (title.trim().length < 3) {
+                      toast.error("Please enter a Course Title (at least 3 characters).");
+                      return;
+                    }
+                    if ((description.trim() || summary.trim()).length < 10) {
+                      toast.error("Please enter a Course Summary (at least 10 characters).");
+                      return;
+                    }
+                    setTab("settings");
+                  }}
+                  className="gap-1.5"
+                >
+                  <span>Next: Settings &amp; Rules</span>
+                  <ArrowRight className="h-4 w-4" />
+                </PrimaryButton>
+              ) : tab === "settings" ? (
+                <PrimaryButton
+                  type="button"
+                  size="sm"
+                  onClick={() => setTab("chapters")}
+                  className="gap-1.5"
+                >
+                  <span>Next: Chapters &amp; Sessions</span>
+                  <ArrowRight className="h-4 w-4" />
+                </PrimaryButton>
+              ) : tab === "chapters" ? (
+                <PrimaryButton
+                  type="button"
+                  size="sm"
+                  onClick={() => setTab("summary")}
+                  className="gap-1.5"
+                >
+                  <span>Next: Summary &amp; Publish</span>
+                  <ArrowRight className="h-4 w-4" />
+                </PrimaryButton>
+              ) : (
+                <PrimaryButton
+                  type="button"
+                  size="sm"
+                  loading={saving}
+                  onClick={() => void submitCourse("published")}
+                  className="gap-1.5"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Publish Course</span>
+                </PrimaryButton>
+              )}
             </div>
           </DialogFooter>
         </form>

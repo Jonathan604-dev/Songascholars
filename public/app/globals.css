@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --brand-blue: #14265B;
@@ -24,6 +25,12 @@
 
   --background: #ffffff;
   --foreground: #1e293b;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 html.dark {

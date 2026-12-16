@@ -263,72 +263,132 @@ export default function CoordinatorDashboardPage() {
               </div>
             )}
 
-            {/* Welcome & Live Real-Time Status Banner */}
-            <Card className="border-t-4 border-t-[#EF863E]">
-              <CardHeader className="pb-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <CardTitle className="text-xl text-[#14265B]">
-                      Welcome,{" "}
-                      {user ? `${user.firstName} ${user.lastName}` : "Coordinator"}
-                    </CardTitle>
-                    <p className="mt-1 text-sm text-[#64748B]">
-                      Live operational overview for{" "}
-                      <strong className="text-[#14265B]">{programNames}</strong>.
+            {/* Welcome Hero Banner — Deep Navy + Burnt Orange Accent */}
+            <div className="rounded-[14px] bg-[#14265B] text-white border-b-4 border-b-[#EF863E] p-5 sm:p-6 shadow-sm">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="space-y-2">
+                  <span className="inline-flex items-center rounded-full bg-[#EF863E] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
+                    {programNames}
+                  </span>
+                  <h2 className="font-serif text-xl sm:text-2xl font-bold text-white">
+                    Welcome,{" "}
+                    {user ? `${user.firstName} ${user.lastName}` : "Coordinator"}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-200">
+                    Manage courses, sessions, assessments, learner progress, and certificates for{" "}
+                    <strong className="text-white">{programNames}</strong>.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <Link
+                    href={`${portalBase}/programs`}
+                    className="inline-flex items-center gap-2 rounded-[10px] bg-[#EF863E] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#D9702A] transition-colors"
+                  >
+                    <Layers className="h-4 w-4" />
+                    <span>Manage Courses</span>
+                  </Link>
+                  <Link
+                    href={`${portalBase}/assessments`}
+                    className="inline-flex items-center gap-2 rounded-[10px] bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#14265B] hover:bg-slate-100 transition-colors"
+                  >
+                    <FileCheck className="h-4 w-4 text-[#EF863E]" />
+                    <span>Assessments &amp; Grading</span>
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* Primary Real-Data KPIs — Rich Mixed Brand Color Cards */}
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              <Card className="border border-[#14265B]/20 border-t-4 border-t-[#14265B] bg-[#EEF2FA] dark:bg-slate-900 dark:border-slate-800 shadow-sm">
+                <CardContent className="p-4 sm:p-5 flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#14265B]/80 dark:text-slate-300">
+                      Total Applications
+                    </p>
+                    <p className="font-serif text-2xl sm:text-3xl font-bold text-[#14265B] dark:text-white tabular-nums">
+                      {stats?.totalApplications ?? 0}
+                    </p>
+                    <p className="text-xs font-medium text-[#334155] dark:text-slate-400">
+                      {stats?.pendingReviews ?? 0} pending · {stats?.acceptedCount ?? 0} accepted
                     </p>
                   </div>
-                </div>
-              </CardHeader>
-            </Card>
+                  <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#14265B] text-white">
+                    <FileCheck className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
 
-            {/* Primary Real-Data KPIs */}
-            <StatCardRow>
-              <StatCard
-                label="Total Applications"
-                value={stats?.totalApplications ?? 0}
-                trend={`${stats?.pendingReviews ?? 0} pending · ${
-                  stats?.acceptedCount ?? 0
-                } accepted`}
-                icon={<FileCheck className="h-5 w-5" />}
-              />
-              <StatCard
-                label="Enrolled Participants"
-                value={stats?.totalParticipants ?? 0}
-                trend={`${stats?.activeParticipants ?? 0} active · ${
-                  stats?.averageProgressPercent ?? 0
-                }% avg progress`}
-                icon={<GraduationCap className="h-5 w-5" />}
-              />
-              <StatCard
-                label="Cohorts & Mentors"
-                value={stats?.totalCohorts ?? 0}
-                trend={`${stats?.activeCohorts ?? 0} active · ${
-                  stats?.assignedMentorsCount ?? 0
-                } mentors`}
-                icon={<Users className="h-5 w-5" />}
-              />
-              <StatCard
-                label="Training Sessions"
-                value={stats?.upcomingSessionsCount ?? 0}
-                trend={`${stats?.completedSessionsCount ?? 0} completed · ${
-                  stats?.attendanceRatePercent ?? 0
-                }% attendance`}
-                icon={<Calendar className="h-5 w-5" />}
-              />
-            </StatCardRow>
+              <Card className="border border-[#EF863E]/30 border-t-4 border-t-[#EF863E] bg-[#FFF4EB] dark:bg-slate-900 dark:border-slate-800 shadow-sm">
+                <CardContent className="p-4 sm:p-5 flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#9A3412] dark:text-orange-300">
+                      Enrolled Participants
+                    </p>
+                    <p className="font-serif text-2xl sm:text-3xl font-bold text-[#14265B] dark:text-white tabular-nums">
+                      {stats?.totalParticipants ?? 0}
+                    </p>
+                    <p className="text-xs font-medium text-[#7C2D12]/80 dark:text-slate-400">
+                      {stats?.activeParticipants ?? 0} active · {stats?.averageProgressPercent ?? 0}% avg progress
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#EF863E] text-white">
+                    <GraduationCap className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
 
-            {/* Full Operational Statistics Strip */}
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <Card>
+              <Card className="border border-[#047857]/25 border-t-4 border-t-[#047857] bg-[#ECFDF5] dark:bg-slate-900 dark:border-slate-800 shadow-sm">
+                <CardContent className="p-4 sm:p-5 flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#065F46] dark:text-emerald-300">
+                      Cohorts &amp; Mentors
+                    </p>
+                    <p className="font-serif text-2xl sm:text-3xl font-bold text-[#14265B] dark:text-white tabular-nums">
+                      {stats?.totalCohorts ?? 0}
+                    </p>
+                    <p className="text-xs font-medium text-[#065F46]/80 dark:text-slate-400">
+                      {stats?.activeCohorts ?? 0} active · {stats?.assignedMentorsCount ?? 0} mentors
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#047857] text-white">
+                    <Users className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+
+              <Card className="border border-[#1D4ED8]/25 border-t-4 border-t-[#1D4ED8] bg-[#EFF6FF] dark:bg-slate-900 dark:border-slate-800 shadow-sm">
+                <CardContent className="p-4 sm:p-5 flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#1E40AF] dark:text-blue-300">
+                      Training Sessions
+                    </p>
+                    <p className="font-serif text-2xl sm:text-3xl font-bold text-[#14265B] dark:text-white tabular-nums">
+                      {stats?.upcomingSessionsCount ?? 0}
+                    </p>
+                    <p className="text-xs font-medium text-[#1E40AF]/80 dark:text-slate-400">
+                      {stats?.completedSessionsCount ?? 0} completed · {stats?.attendanceRatePercent ?? 0}% attendance
+                    </p>
+                  </div>
+                  <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#1D4ED8] text-white">
+                    <Calendar className="h-5 w-5" />
+                  </span>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Full Operational Statistics Strip — Bold Left Brand Stripes */}
+            <div className="grid gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <Card className="border-l-4 border-l-[#14265B] bg-white dark:bg-slate-900 shadow-sm">
                 <CardContent className="p-4 flex items-center gap-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#14265B] text-white">
                     <Layers className="h-5 w-5" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#64748B]">
+                    <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
                       Programs &amp; Activities
                     </p>
-                    <p className="text-lg font-bold text-[#14265B]">
+                    <p className="text-lg font-bold text-[#14265B] dark:text-white">
                       {stats?.assignedProgramsCount ?? 0} ·{" "}
                       {stats?.activeActivitiesCount ?? 0}/
                       {stats?.activitiesCount ?? 0} active
@@ -337,18 +397,18 @@ export default function CoordinatorDashboardPage() {
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="border-l-4 border-l-[#EF863E] bg-white dark:bg-slate-900 shadow-sm">
                 <CardContent className="p-4 flex items-center gap-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#D9702A]">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#EF863E] text-white">
                     <Briefcase className="h-5 w-5" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#64748B]">
+                    <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
                       Opportunities &amp; Courses
                     </p>
-                    <p className="text-lg font-bold text-[#14265B]">
+                    <p className="text-lg font-bold text-[#14265B] dark:text-white">
                       {stats?.openOpportunities ?? 0} open{" "}
-                      <span className="text-xs font-medium text-[#64748B]">
+                      <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
                         / {stats?.totalOpportunities ?? 0} total
                       </span>
                     </p>
@@ -356,18 +416,18 @@ export default function CoordinatorDashboardPage() {
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="border-l-4 border-l-[#047857] bg-white dark:bg-slate-900 shadow-sm">
                 <CardContent className="p-4 flex items-center gap-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#047857] text-white">
                     <CalendarDays className="h-5 w-5" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#64748B]">
+                    <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
                       Events &amp; RSVPs
                     </p>
-                    <p className="text-lg font-bold text-[#14265B]">
+                    <p className="text-lg font-bold text-[#14265B] dark:text-white">
                       {stats?.upcomingEventsCount ?? 0} upcoming{" "}
-                      <span className="text-xs font-medium text-[#64748B]">
+                      <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
                         · {stats?.totalEventRsvps ?? 0} RSVPs
                       </span>
                     </p>
@@ -375,18 +435,18 @@ export default function CoordinatorDashboardPage() {
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="border-l-4 border-l-[#C26227] bg-white dark:bg-slate-900 shadow-sm">
                 <CardContent className="p-4 flex items-center gap-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#FEF3C7] text-[#B45309]">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#C26227] text-white">
                     <Megaphone className="h-5 w-5" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#64748B]">
+                    <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
                       Announcements &amp; Alerts
                     </p>
-                    <p className="text-lg font-bold text-[#14265B]">
+                    <p className="text-lg font-bold text-[#14265B] dark:text-white">
                       {stats?.announcementsCount ?? 0}{" "}
-                      <span className="text-xs font-medium text-[#64748B]">
+                      <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
                         · {stats?.unreadNotificationsCount ?? 0} unread
                       </span>
                     </p>
@@ -395,23 +455,49 @@ export default function CoordinatorDashboardPage() {
               </Card>
             </div>
 
-            {/* Complete Real-Data Breakdown Strip (Applications + Attendance) */}
+            {/* Complete Real-Data Breakdown Strip — Soft Color-Coded Cards */}
             <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
               {[
-                { label: "Pending Review", value: stats?.pendingReviews ?? 0, accent: "text-[#C26227]" },
-                { label: "Accepted", value: stats?.acceptedCount ?? 0, accent: "text-[#047857]" },
-                { label: "Enrolled", value: stats?.enrolledApplicationsCount ?? 0, accent: "text-[#14265B]" },
-                { label: "Waitlisted", value: stats?.waitlistedCount ?? 0, accent: "text-[#B45309]" },
-                { label: "Rejected", value: stats?.rejectedCount ?? 0, accent: "text-[#B91C1C]" },
+                {
+                  label: "Pending Review",
+                  value: stats?.pendingReviews ?? 0,
+                  accent: "text-[#C26227] dark:text-orange-300",
+                  surface: "bg-[#FFF4EB] border-[#EF863E]/30 dark:bg-slate-900 dark:border-slate-800",
+                },
+                {
+                  label: "Accepted",
+                  value: stats?.acceptedCount ?? 0,
+                  accent: "text-[#047857] dark:text-emerald-300",
+                  surface: "bg-[#ECFDF5] border-[#047857]/25 dark:bg-slate-900 dark:border-slate-800",
+                },
+                {
+                  label: "Enrolled",
+                  value: stats?.enrolledApplicationsCount ?? 0,
+                  accent: "text-[#14265B] dark:text-blue-200",
+                  surface: "bg-[#EEF2FA] border-[#14265B]/25 dark:bg-slate-900 dark:border-slate-800",
+                },
+                {
+                  label: "Waitlisted",
+                  value: stats?.waitlistedCount ?? 0,
+                  accent: "text-[#B45309] dark:text-amber-300",
+                  surface: "bg-[#FEF3C7] border-[#D97706]/30 dark:bg-slate-900 dark:border-slate-800",
+                },
+                {
+                  label: "Rejected",
+                  value: stats?.rejectedCount ?? 0,
+                  accent: "text-[#B91C1C] dark:text-red-300",
+                  surface: "bg-[#FEF2F2] border-[#DC2626]/25 dark:bg-slate-900 dark:border-slate-800",
+                },
                 {
                   label: "Attendance",
                   value: `${stats?.attendancePresentCount ?? 0}/${stats?.attendanceTotalRecords ?? 0}`,
-                  accent: "text-[#1D4ED8]",
+                  accent: "text-[#1D4ED8] dark:text-sky-300",
+                  surface: "bg-[#EFF6FF] border-[#1D4ED8]/25 dark:bg-slate-900 dark:border-slate-800",
                 },
               ].map((item) => (
-                <Card key={item.label}>
+                <Card key={item.label} className={`border ${item.surface}`}>
                   <CardContent className="p-3.5 text-center">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#475569] dark:text-slate-400">
                       {item.label}
                     </p>
                     <p className={`mt-1 text-xl font-bold tabular-nums ${item.accent}`}>

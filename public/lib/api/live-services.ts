@@ -182,6 +182,16 @@ export const liveLearningApi = {
       userScope: userId,
       skipCache,
     }),
+  enrollInCourse: (opportunityId: string) =>
+    apiFetch<{
+      enrolled: boolean;
+      cohortId: string;
+      cohortName: string;
+      programName: string;
+    }>(`/learning/courses/${opportunityId}/enroll`, {
+      method: "POST",
+      entity: "learning",
+    }),
   completeMaterial: (materialId: string) =>
     apiFetch<{ materialId: string; completed: boolean; progressPercent: number }>(
       `/learning/materials/${materialId}/complete`,
@@ -196,17 +206,27 @@ export const liveLearningApi = {
       entity: "learning",
       body: { textResponse },
     }),
-  attemptQuiz: (quizId: string, answers: Record<string, number>) =>
+  attemptQuiz: (quizId: string, answers: Record<string, unknown>) =>
     apiFetch<{
       score: number;
       maxScore: number;
       percent: number;
       passed: boolean;
+      gradingStatus?: string;
       review: Array<{
         questionId: string;
-        selectedIndex: number | null;
-        correctIndex: number;
+        type?: string;
+        prompt?: string;
+        options?: string[];
+        selectedAnswer: unknown;
+        correctIndex?: number | null;
+        correctIndices?: number[] | null;
+        acceptedAnswers?: string[] | null;
+        matchingPairs?: Array<{ left: string; right: string }> | null;
         correct: boolean;
+        marksAwarded?: number;
+        maxMarks?: number;
+        explanation?: string | null;
       }>;
     }>(`/learning/quizzes/${quizId}/attempt`, {
       method: "POST",
@@ -227,6 +247,34 @@ export const liveLearningApi = {
     apiFetch(`/learning/messages/${messageId}/read`, {
       method: "PATCH",
       entity: "learning",
+    }),
+  listDirectMessages: <T = { items: Array<Record<string, unknown>> }>(
+    userId: string,
+    skipCache = false
+  ) =>
+    apiFetch<T>("/learning/messages", {
+      entity: "learning",
+      userScope: userId,
+      skipCache,
+    }),
+  listMessageContacts: <
+    T = {
+      items: Array<{
+        id: string;
+        name: string;
+        email: string;
+        role: string;
+        label: string;
+      }>;
+    },
+  >(
+    userId: string,
+    skipCache = false
+  ) =>
+    apiFetch<T>("/learning/messages/contacts", {
+      entity: "learning",
+      userScope: userId,
+      skipCache,
     }),
   createSupportTicket: (payload: { subject: string; message: string }) =>
     apiFetch("/support/tickets", {
@@ -742,6 +790,38 @@ export const liveCoordinatorApi = {
       method: "PATCH",
       entity: "opportunities",
       body: { publishStatus },
+    }),
+  listCertificatesQueue: <T = Record<string, unknown>>(
+    userId: string,
+    skipCache = false
+  ) =>
+    apiFetch<T>("/learning/certificates/admin-queue", {
+      entity: "learning",
+      userScope: userId,
+      skipCache,
+    }),
+  getAssessmentsHub: <T = Record<string, unknown>>(
+    userId: string,
+    skipCache = false
+  ) =>
+    apiFetch<T>("/learning/assessments/admin-hub", {
+      entity: "learning",
+      userScope: userId,
+      skipCache,
+    }),
+  approveLearnerCertificate: (payload: {
+    participantId: string;
+    cohortId: string;
+  }) =>
+    apiFetch<{
+      id: string;
+      status: string;
+      verificationCode: string;
+      issuedAt: string;
+    }>("/learning/certificates/approve-learner", {
+      method: "POST",
+      entity: "learning",
+      body: payload,
     }),
   listChapters: <T = { items: Array<Record<string, unknown>> }>(
     cohortId: string

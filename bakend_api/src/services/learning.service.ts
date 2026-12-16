@@ -879,11 +879,65 @@ export async function deleteMaterial(
   return { deleted: true };
 }
 
+async function getOrderedCohortLessonIds(
+  queryFn: ReturnType<typeof getDeps>["query"],
+  cohortId: string
+): Promise<Array<{ id: string; title: string }>> {
+  const [chapRes, matRes] = await Promise.all([
+    queryFn<{ id: string; title: string }>(
+      `
+        SELECT id, title
+        FROM course_chapters
+        WHERE cohort_id = $1
+        ORDER BY chapter_order ASC, created_at ASC
+      `,
+      [cohortId]
+    ),
+    queryFn<{
+      id: string;
+      title: string;
+      chapter_id: string | null;
+      module_name: string | null;
+      lesson_order: number | null;
+    }>(
+      `
+        SELECT id, title, chapter_id, module_name, lesson_order
+        FROM learning_materials
+        WHERE cohort_id = $1
+        ORDER BY lesson_order ASC, added_at ASC
+      `,
+      [cohortId]
+    ),
+  ]);
+
+  const ordered: Array<{ id: string; title: string }> = [];
+  const seen = new Set<string>();
+
+  for (const ch of chapRes.rows) {
+    for (const m of matRes.rows) {
+      if (seen.has(m.id)) continue;
+      if (m.chapter_id === ch.id || (!m.chapter_id && m.module_name === ch.title)) {
+        seen.add(m.id);
+        ordered.push({ id: m.id, title: m.title });
+      }
+    }
+  }
+
+  for (const m of matRes.rows) {
+    if (seen.has(m.id)) continue;
+    seen.add(m.id);
+    ordered.push({ id: m.id, title: m.title });
+  }
+
+  return ordered;
+}
+
 export async function completeMaterial(
   user: AuthenticatedRequestUser,
   materialId: string
 ) {
   const { query, transaction } = getDeps();
+  await ensureELearningSchema(query);
   const res = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
     [materialId]
@@ -891,6 +945,30 @@ export async function completeMaterial(
   const mat = res.rows[0];
   if (!mat) throw new NotFoundError("Learning material not found");
   await assertCohortAccess(user, mat.cohort_id);
+
+  // Enforce sequential session progression: learners cannot skip ahead without finishing previous sessions
+  const orderedLessons = await getOrderedCohortLessonIds(query, mat.cohort_id);
+  const targetIdx = orderedLessons.findIndex((l) => l.id === mat.id);
+  if (targetIdx > 0) {
+    const completedRes = await query<{ material_id: string }>(
+      `
+        SELECT mc.material_id
+        FROM material_completions mc
+        INNER JOIN learning_materials lm ON lm.id = mc.material_id
+        WHERE mc.participant_id = $1 AND lm.cohort_id = $2
+      `,
+      [user.id, mat.cohort_id]
+    );
+    const completedSet = new Set(completedRes.rows.map((r) => r.material_id));
+    for (let i = 0; i < targetIdx; i += 1) {
+      const prev = orderedLessons[i];
+      if (prev && !completedSet.has(prev.id)) {
+        throw new ValidationError(
+          `You must complete Session ${i + 1} ("${prev.title}") before unlocking this session.`
+        );
+      }
+    }
+  }
 
   const progressPercent = await transaction(async (tx) => {
     await tx.query(
@@ -1758,17 +1836,174 @@ export async function createAnnouncement(
 
 export async function listDirectMessages(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
-  const res = await query(
+  const res = await query<Record<string, unknown>>(
     `
-      SELECT id, sender_id, recipient_id, subject, body, read_at, created_at
-      FROM direct_messages
-      WHERE sender_id = $1 OR recipient_id = $1
-      ORDER BY created_at DESC
-      LIMIT 100
+      SELECT dm.id, dm.sender_id, dm.recipient_id, dm.subject, dm.body, dm.read_at, dm.created_at,
+             CONCAT(s.first_name, ' ', s.last_name) AS sender_name,
+             s.email AS sender_email,
+             s.role::text AS sender_role,
+             CONCAT(r.first_name, ' ', r.last_name) AS recipient_name,
+             r.email AS recipient_email,
+             r.role::text AS recipient_role
+      FROM direct_messages dm
+      LEFT JOIN users s ON s.id = dm.sender_id
+      LEFT JOIN users r ON r.id = dm.recipient_id
+      WHERE dm.sender_id = $1 OR dm.recipient_id = $1
+      ORDER BY dm.created_at DESC
+      LIMIT 250
     `,
     [user.id]
   );
-  return res.rows;
+  return res.rows.map((m) => ({
+    id: String(m.id),
+    senderId: String(m.sender_id),
+    recipientId: String(m.recipient_id),
+    senderName: String(m.sender_name ?? "").trim() || "Songa User",
+    senderEmail: String(m.sender_email ?? ""),
+    senderRole: String(m.sender_role ?? ""),
+    recipientName: String(m.recipient_name ?? "").trim() || "Songa User",
+    recipientEmail: String(m.recipient_email ?? ""),
+    recipientRole: String(m.recipient_role ?? ""),
+    subject: String(m.subject),
+    body: String(m.body),
+    readAt: m.read_at ? String(m.read_at) : null,
+    createdAt: String(m.created_at),
+  }));
+}
+
+export async function listMessageContacts(user: AuthenticatedRequestUser) {
+  const { query } = getDeps();
+
+  if (user.role === "applicant" || user.role === "participant") {
+    const [adminsRes, mentorsRes] = await Promise.all([
+      query<Record<string, unknown>>(
+        `
+          SELECT DISTINCT u.id,
+                 CONCAT(u.first_name, ' ', u.last_name) AS name,
+                 u.email,
+                 u.role::text AS role,
+                 COALESCE(p.name, 'Songa Scholars Foundation') AS context_label
+          FROM users u
+          LEFT JOIN program_assignments pa ON pa.user_id = u.id
+          LEFT JOIN programs p ON p.id = pa.program_id
+          WHERE u.role IN ('coordinator', 'manager')
+            AND u.status = 'active'
+          ORDER BY context_label ASC, name ASC
+        `
+      ),
+      query<Record<string, unknown>>(
+        `
+          SELECT DISTINCT u.id,
+                 CONCAT(u.first_name, ' ', u.last_name) AS name,
+                 u.email,
+                 u.role::text AS role,
+                 c.name AS context_label
+          FROM enrollments e
+          INNER JOIN cohort_mentors cm ON cm.cohort_id = e.cohort_id
+          INNER JOIN cohorts c ON c.id = e.cohort_id
+          INNER JOIN users u ON u.id = cm.mentor_id
+          WHERE e.participant_id = $1 AND u.status = 'active'
+          ORDER BY name ASC
+        `,
+        [user.id]
+      ),
+    ]);
+
+    const seen = new Set<string>();
+    const contacts: Array<{
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      label: string;
+    }> = [];
+
+    for (const row of [...adminsRes.rows, ...mentorsRes.rows]) {
+      const id = String(row.id);
+      if (id === user.id || seen.has(id)) continue;
+      seen.add(id);
+      contacts.push({
+        id,
+        name: String(row.name ?? "").trim() || String(row.email ?? ""),
+        email: String(row.email ?? ""),
+        role: String(row.role ?? ""),
+        label: String(row.context_label ?? "Program Admin"),
+      });
+    }
+    return contacts;
+  }
+
+  if (user.role === "coordinator" || user.role === "manager") {
+    const programIds = user.assignedProgramIds;
+    const res = await query<Record<string, unknown>>(
+      `
+        SELECT DISTINCT u.id,
+               CONCAT(u.first_name, ' ', u.last_name) AS name,
+               u.email,
+               u.role::text AS role,
+               COALESCE(
+                 (
+                   SELECT c.name
+                   FROM enrollments e
+                   INNER JOIN cohorts c ON c.id = e.cohort_id
+                   INNER JOIN program_activities pa ON pa.id = c.activity_id
+                   WHERE e.participant_id = u.id AND pa.program_id = ANY($1::uuid[])
+                   LIMIT 1
+                 ),
+                 'Program Applicant'
+               ) AS context_label
+        FROM users u
+        WHERE u.id != $2
+          AND u.status = 'active'
+          AND (
+            EXISTS (
+              SELECT 1 FROM applications a
+              WHERE a.applicant_id = u.id AND a.program_id = ANY($1::uuid[])
+            )
+            OR EXISTS (
+              SELECT 1 FROM enrollments e
+              INNER JOIN cohorts c ON c.id = e.cohort_id
+              INNER JOIN program_activities pa ON pa.id = c.activity_id
+              WHERE e.participant_id = u.id AND pa.program_id = ANY($1::uuid[])
+            )
+            OR EXISTS (
+              SELECT 1 FROM direct_messages dm
+              WHERE (dm.sender_id = u.id AND dm.recipient_id = $2)
+                 OR (dm.recipient_id = u.id AND dm.sender_id = $2)
+            )
+          )
+        ORDER BY name ASC
+        LIMIT 200
+      `,
+      [programIds, user.id]
+    );
+
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name ?? "").trim() || String(r.email ?? ""),
+      email: String(r.email ?? ""),
+      role: String(r.role ?? ""),
+      label: String(r.context_label ?? "Learner"),
+    }));
+  }
+
+  const allRes = await query<Record<string, unknown>>(
+    `
+      SELECT id, CONCAT(first_name, ' ', last_name) AS name, email, role::text AS role
+      FROM users
+      WHERE id != $1 AND status = 'active'
+      ORDER BY first_name ASC
+      LIMIT 200
+    `,
+    [user.id]
+  );
+  return allRes.rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name ?? "").trim() || String(r.email ?? ""),
+    email: String(r.email ?? ""),
+    role: String(r.role ?? ""),
+    label: String(r.role ?? "User"),
+  }));
 }
 
 export async function sendDirectMessage(
@@ -1776,20 +2011,49 @@ export async function sendDirectMessage(
   input: { recipientId: string; subject: string; body: string }
 ) {
   const { query } = getDeps();
-  const res = await query<{ id: string }>(
+  const res = await query<Record<string, unknown>>(
     `
       INSERT INTO direct_messages (sender_id, recipient_id, subject, body)
       VALUES ($1, $2, $3, $4)
       RETURNING *
     `,
-    [user.id, input.recipientId, input.subject, input.body]
+    [user.id, input.recipientId, input.subject.trim(), input.body.trim()]
   );
+
+  // Create persistent notification for recipient so they are alerted immediately
+  const senderRes = await query<{ full_name: string }>(
+    "SELECT CONCAT(first_name, ' ', last_name) AS full_name FROM users WHERE id = $1",
+    [user.id]
+  );
+  const senderLabel = senderRes.rows[0]?.full_name?.trim() || user.email;
+  await query(
+    `
+      INSERT INTO notifications (user_id, title, body, category, link)
+      VALUES ($1, $2, $3, 'Message', NULL)
+    `,
+    [
+      input.recipientId,
+      `New message from ${senderLabel}`,
+      `${input.subject.trim()}: ${input.body.trim().slice(0, 140)}`,
+    ]
+  ).catch(() => undefined);
 
   realtimeService.emitToRooms(
     [`user:${input.recipientId}`],
     SOCKET_EVENTS.NOTIFICATION_NEW,
-    { category: "Message", messageId: res.rows[0]?.id }
+    {
+      category: "Message",
+      messageId: res.rows[0]?.id,
+      senderName: senderLabel,
+      subject: input.subject.trim(),
+    }
   );
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${input.recipientId}`, `user:${user.id}`],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
 
   return res.rows[0];
 }
@@ -2680,7 +2944,7 @@ export async function evaluateCourseCompletionRules(
           INSERT INTO certificates (
             participant_id, cohort_id, title, issued_at, status, verification_code
           )
-          VALUES ($1, $2, $3, NOW(), 'issued', $4)
+          VALUES ($1, $2, $3, NULL, 'pending', $4)
           RETURNING *
         `,
         [participantId, cohortId, certTitle, verificationCode]
@@ -2688,12 +2952,13 @@ export async function evaluateCourseCompletionRules(
       certificate = inserted.rows[0] ?? null;
 
       realtimeService.emitToRooms(
-        [`user:${participantId}`],
+        [`program:${String(meta.program_id)}`, `user:${participantId}`],
         SOCKET_EVENTS.NOTIFICATION_NEW,
         {
           category: "Certificate",
           cohortId,
           verificationCode,
+          status: "pending",
         }
       );
     }
@@ -2812,6 +3077,297 @@ export async function verifyCertificateByCode(code: string) {
   };
 }
 
+// ============================================================================
+// ADMIN CERTIFICATE APPROVAL QUEUE & APPROVAL WORKFLOW
+// ============================================================================
+
+export async function listAdminCertificatesQueue(user: AuthenticatedRequestUser) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const isAll = user.role === "admin" || user.role === "super_admin";
+  let programIds: string[];
+  if (isAll) {
+    const pRes = await query<{ id: string }>("SELECT id FROM programs");
+    programIds = pRes.rows.map((r) => r.id);
+  } else {
+    programIds = user.assignedProgramIds;
+  }
+
+  if (programIds.length === 0) {
+    return {
+      stats: {
+        totalLearners: 0,
+        pendingApproval: 0,
+        approvedIssued: 0,
+        inProgress: 0,
+      },
+      items: [],
+    };
+  }
+
+  const res = await query<Record<string, unknown>>(
+    `
+      SELECT
+        e.id AS enrollment_id,
+        e.participant_id,
+        e.cohort_id,
+        e.status::text AS enrollment_status,
+        COALESCE(e.progress_percent, 0)::int AS progress_percent,
+        e.created_at AS enrolled_at,
+        CONCAT(u.first_name, ' ', u.last_name) AS learner_name,
+        u.email AS learner_email,
+        c.name AS cohort_name,
+        p.id AS program_id,
+        p.name AS program_name,
+        (SELECT COUNT(*)::int FROM learning_materials lm WHERE lm.cohort_id = c.id) AS total_lessons,
+        (
+          SELECT COUNT(*)::int
+          FROM material_completions mc
+          INNER JOIN learning_materials lm ON lm.id = mc.material_id
+          WHERE lm.cohort_id = c.id AND mc.participant_id = e.participant_id
+        ) AS completed_lessons,
+        (SELECT COUNT(*)::int FROM course_quizzes q WHERE q.cohort_id = c.id) AS total_quizzes,
+        (
+          SELECT COUNT(*)::int
+          FROM course_quizzes q
+          WHERE q.cohort_id = c.id
+            AND EXISTS (
+              SELECT 1 FROM quiz_attempts qa
+              WHERE qa.quiz_id = q.id AND qa.participant_id = e.participant_id AND qa.passed = TRUE
+            )
+        ) AS passed_quizzes,
+        (SELECT COUNT(*)::int FROM assignments a WHERE a.cohort_id = c.id) AS total_assignments,
+        (
+          SELECT COUNT(*)::int
+          FROM assignments a
+          WHERE a.cohort_id = c.id
+            AND EXISTS (
+              SELECT 1 FROM submissions s
+              WHERE s.assignment_id = a.id AND s.participant_id = e.participant_id
+                AND s.status IN ('submitted', 'late', 'graded', 'under_review')
+            )
+        ) AS submitted_assignments,
+        cert.id AS certificate_id,
+        cert.status::text AS certificate_status,
+        cert.verification_code,
+        cert.issued_at
+      FROM enrollments e
+      INNER JOIN users u ON u.id = e.participant_id
+      INNER JOIN cohorts c ON c.id = e.cohort_id
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      INNER JOIN programs p ON p.id = pa.program_id
+      LEFT JOIN certificates cert ON cert.participant_id = e.participant_id AND cert.cohort_id = e.cohort_id
+      WHERE pa.program_id = ANY($1::uuid[])
+      ORDER BY
+        CASE
+          WHEN cert.status = 'pending' THEN 1
+          WHEN cert.status IS NULL AND e.status = 'completed' THEN 2
+          WHEN cert.status IN ('approved', 'issued') THEN 4
+          ELSE 3
+        END,
+        e.created_at DESC
+    `,
+    [programIds]
+  );
+
+  let pendingApproval = 0;
+  let approvedIssued = 0;
+  let inProgress = 0;
+
+  const items = res.rows.map((r) => {
+    const totalLessons = Number(r.total_lessons ?? 0);
+    const completedLessons = Number(r.completed_lessons ?? 0);
+    const totalQuizzes = Number(r.total_quizzes ?? 0);
+    const passedQuizzes = Number(r.passed_quizzes ?? 0);
+    const totalAssignments = Number(r.total_assignments ?? 0);
+    const submittedAssignments = Number(r.submitted_assignments ?? 0);
+    const enrollmentStatus = String(r.enrollment_status);
+    const rawProgress = Number(r.progress_percent ?? 0);
+    const progressPercent =
+      totalLessons > 0
+        ? Math.round((completedLessons / totalLessons) * 100)
+        : rawProgress;
+
+    const hasContent =
+      totalLessons > 0 || totalQuizzes > 0 || totalAssignments > 0;
+    const allLessonsDone = totalLessons === 0 || completedLessons >= totalLessons;
+    const allQuizzesDone = totalQuizzes === 0 || passedQuizzes >= totalQuizzes;
+    const allAssignmentsDone =
+      totalAssignments === 0 || submittedAssignments >= totalAssignments;
+
+    const allRequirementsMet = hasContent
+      ? allLessonsDone && allQuizzesDone && allAssignmentsDone
+      : enrollmentStatus === "completed" || progressPercent >= 100;
+
+    const certStatus = r.certificate_status ? String(r.certificate_status) : null;
+    const isIssued = certStatus === "issued" || certStatus === "approved";
+    const isPending = !isIssued && (certStatus === "pending" || allRequirementsMet);
+
+    if (isIssued) approvedIssued += 1;
+    else if (isPending) pendingApproval += 1;
+    else inProgress += 1;
+
+    return {
+      enrollmentId: String(r.enrollment_id),
+      participantId: String(r.participant_id),
+      learnerName: String(r.learner_name ?? "").trim(),
+      learnerEmail: String(r.learner_email ?? ""),
+      cohortId: String(r.cohort_id),
+      cohortName: String(r.cohort_name),
+      programId: String(r.program_id),
+      programName: String(r.program_name),
+      enrollmentStatus,
+      progressPercent,
+      totalLessons,
+      completedLessons,
+      totalQuizzes,
+      passedQuizzes,
+      totalAssignments,
+      submittedAssignments,
+      allRequirementsMet,
+      certificateId: r.certificate_id ? String(r.certificate_id) : null,
+      certificateStatus: certStatus,
+      verificationCode: r.verification_code ? String(r.verification_code) : null,
+      issuedAt: r.issued_at ? String(r.issued_at) : null,
+      enrolledAt: String(r.enrolled_at),
+    };
+  });
+
+  return {
+    stats: {
+      totalLearners: items.length,
+      pendingApproval,
+      approvedIssued,
+      inProgress,
+    },
+    items,
+  };
+}
+
+export async function approveAndIssueLearnerCertificate(
+  user: AuthenticatedRequestUser,
+  participantId: string,
+  cohortId: string
+) {
+  await assertCohortAccess(user, cohortId);
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  // Verify enrollment exists
+  const enrollRes = await query<{ id: string; status: string; progress_percent: number }>(
+    "SELECT id, status::text AS status, progress_percent FROM enrollments WHERE participant_id = $1 AND cohort_id = $2",
+    [participantId, cohortId]
+  );
+  const enroll = enrollRes.rows[0];
+  if (!enroll) {
+    throw new NotFoundError("Learner enrollment not found in this cohort");
+  }
+
+  // Evaluate live course completion requirements
+  const evaluation = await evaluateCourseCompletionRules(participantId, cohortId);
+  const hasAnyContent =
+    evaluation.metrics.totalLessons > 0 ||
+    evaluation.metrics.totalQuizzes > 0 ||
+    evaluation.metrics.totalAssignments > 0;
+  const meetsRequirements = hasAnyContent
+    ? evaluation.eligible
+    : enroll.status === "completed" || Number(enroll.progress_percent ?? 0) >= 100;
+
+  if (!meetsRequirements) {
+    const missing = evaluation.checks
+      .filter((c) => !c.passed)
+      .map((c) => `${c.label} (${c.detail})`)
+      .join(", ");
+    throw new ValidationError(
+      `Cannot approve certificate yet. Learner has not completed all course requirements: ${missing || "Course not yet 100% completed"}`
+    );
+  }
+
+  // Fetch cohort & program names
+  const metaRes = await query<{ cohort_name: string; program_name: string }>(
+    `
+      SELECT c.name AS cohort_name, p.name AS program_name
+      FROM cohorts c
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      INNER JOIN programs p ON p.id = pa.program_id
+      WHERE c.id = $1
+    `,
+    [cohortId]
+  );
+  const meta = metaRes.rows[0];
+  const certTitle = meta
+    ? `${meta.cohort_name} — ${meta.program_name}`
+    : "Songa Course Certificate";
+
+  // Check if a certificate row already exists
+  const existing = await query<{ id: string; verification_code: string }>(
+    "SELECT id, verification_code FROM certificates WHERE participant_id = $1 AND cohort_id = $2 LIMIT 1",
+    [participantId, cohortId]
+  );
+
+  let certRow: Record<string, unknown> | undefined;
+  if (existing.rows[0]) {
+    const upd = await query<Record<string, unknown>>(
+      `
+        UPDATE certificates
+        SET status = 'issued',
+            issued_at = COALESCE(issued_at, NOW())
+        WHERE id = $1
+        RETURNING *
+      `,
+      [existing.rows[0].id]
+    );
+    certRow = upd.rows[0];
+  } else {
+    const year = new Date().getFullYear();
+    const rand = crypto.randomBytes(4).toString("hex").toUpperCase();
+    const verificationCode = `SONGA-${year}-${rand}`;
+    const ins = await query<Record<string, unknown>>(
+      `
+        INSERT INTO certificates (
+          participant_id, cohort_id, title, issued_at, status, verification_code
+        )
+        VALUES ($1, $2, $3, NOW(), 'issued', $4)
+        RETURNING *
+      `,
+      [participantId, cohortId, certTitle, verificationCode]
+    );
+    certRow = ins.rows[0];
+  }
+
+  await query(
+    "UPDATE enrollments SET status = 'completed', progress_percent = 100 WHERE participant_id = $1 AND cohort_id = $2",
+    [participantId, cohortId]
+  );
+
+  realtimeService.emitToRooms(
+    [`user:${participantId}`],
+    SOCKET_EVENTS.NOTIFICATION_NEW,
+    {
+      category: "Certificate",
+      cohortId,
+      verificationCode: certRow?.verification_code,
+      status: "issued",
+    }
+  );
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${participantId}`, `cohort:${cohortId}`],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return {
+    id: String(certRow?.id ?? ""),
+    participantId,
+    cohortId,
+    status: "issued",
+    verificationCode: String(certRow?.verification_code ?? ""),
+    issuedAt: certRow?.issued_at ? String(certRow.issued_at) : new Date().toISOString(),
+  };
+}
+
 export type QuizQuestionType =
   | "multiple_choice"
   | "multi_select"
@@ -2853,7 +3409,18 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
               o.age_min, o.age_max, o.gender_focus::text AS gender_focus,
               o.location, o.mode::text AS mode, o.deadline, o.status::text AS status,
               p.name AS program_name, p.short_name AS program_short_name, p.slug AS program_slug,
-              m.url AS cover_image_url
+              m.url AS cover_image_url,
+              (
+                SELECT c.id
+                FROM cohorts c
+                INNER JOIN program_activities pa ON pa.id = c.activity_id
+                WHERE pa.program_id = o.program_id
+                ORDER BY
+                  CASE WHEN o.activity_id IS NOT NULL AND c.activity_id = o.activity_id THEN 0 ELSE 1 END ASC,
+                  CASE WHEN LOWER(c.name) = LOWER(o.title) THEN 0 ELSE 1 END ASC,
+                  c.created_at DESC
+                LIMIT 1
+              ) AS cohort_id
        FROM opportunities o
        INNER JOIN programs p ON p.id = o.program_id
        LEFT JOIN media_items m ON m.id = o.cover_media_id
@@ -2964,7 +3531,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     ),
     cohortIds.length > 0
       ? query<Record<string, unknown>>(
-          `SELECT a.id, a.cohort_id, a.title, a.description, a.due_date, a.max_score,
+          `SELECT a.id, a.cohort_id, a.chapter_id, a.lesson_id, a.title, a.description, a.due_date, a.max_score,
                   a.created_at, c.name AS cohort_name
            FROM assignments a
            INNER JOIN cohorts c ON c.id = a.cohort_id
@@ -2982,8 +3549,9 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     ),
     cohortIds.length > 0
       ? query<Record<string, unknown>>(
-          `SELECT q.id, q.cohort_id, q.title, q.description, q.questions_json,
-                  q.passing_score, q.created_at, c.name AS cohort_name
+          `SELECT q.id, q.cohort_id, q.chapter_id, q.lesson_id, q.title, q.description, q.questions_json,
+                  q.passing_score, q.max_attempts, q.time_limit_minutes,
+                  q.show_results_immediately, q.allow_answer_review, q.created_at, c.name AS cohort_name
            FROM course_quizzes q
            INNER JOIN cohorts c ON c.id = q.cohort_id
            WHERE q.cohort_id = ANY($1::uuid[])
@@ -2992,7 +3560,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         )
       : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
     query<Record<string, unknown>>(
-      `SELECT id, quiz_id, answers_json, score, max_score, passed, submitted_at
+      `SELECT id, quiz_id, answers_json, score, max_score, percentage, passed,
+              grading_status, feedback, submitted_at
        FROM quiz_attempts
        WHERE participant_id = $1
        ORDER BY submitted_at DESC`,
@@ -3144,7 +3713,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     chapterOrder: Number(ch.chapter_order ?? 1),
   }));
 
-  const materials = materialsRes.rows.map((m) => {
+  const rawMaterials = materialsRes.rows.map((m) => {
     const id = String(m.id);
     return {
       id,
@@ -3177,11 +3746,56 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     };
   });
 
+  // Compute strict sequential session locking per cohort (Session N+1 unlocks only after Session N is completed)
+  const lockedMaterialIds = new Set<string>();
+  for (const cid of cohortIds) {
+    const chs = chapters
+      .filter((c) => c.cohortId === cid)
+      .sort((a, b) => a.chapterOrder - b.chapterOrder);
+    const mats = rawMaterials
+      .filter((m) => m.cohortId === cid)
+      .sort((a, b) => a.lessonOrder - b.lessonOrder);
+
+    const ordered: typeof mats = [];
+    const seen = new Set<string>();
+    for (const ch of chs) {
+      for (const m of mats) {
+        if (seen.has(m.id)) continue;
+        if (m.chapterId === ch.id || (!m.chapterId && m.moduleName === ch.title)) {
+          seen.add(m.id);
+          ordered.push(m);
+        }
+      }
+    }
+    for (const m of mats) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      ordered.push(m);
+    }
+
+    let previousCompleted = true;
+    for (let i = 0; i < ordered.length; i += 1) {
+      const item = ordered[i];
+      if (!item) continue;
+      if (i > 0 && !previousCompleted && !item.completed) {
+        lockedMaterialIds.add(item.id);
+      }
+      previousCompleted = previousCompleted && item.completed;
+    }
+  }
+
+  const materials = rawMaterials.map((m) => ({
+    ...m,
+    isLocked: lockedMaterialIds.has(m.id),
+  }));
+
   const assignments = assignmentsRes.rows.map((a) => {
     const sub = submissionByAssignment.get(String(a.id));
     return {
       id: String(a.id),
       cohortId: String(a.cohort_id),
+      chapterId: a.chapter_id ? String(a.chapter_id) : null,
+      lessonId: a.lesson_id ? String(a.lesson_id) : null,
       cohortName: String(a.cohort_name ?? ""),
       title: String(a.title),
       description: String(a.description),
@@ -3207,27 +3821,67 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       : [];
     const attempts = attemptsByQuiz.get(String(q.id)) ?? [];
     const latest = attempts[0] ?? null;
+    const allowReview = q.allow_answer_review !== false;
+    const canRevealAnswers = Boolean(latest) && allowReview;
+
     return {
       id: String(q.id),
       cohortId: String(q.cohort_id),
+      chapterId: q.chapter_id ? String(q.chapter_id) : null,
+      lessonId: q.lesson_id ? String(q.lesson_id) : null,
       cohortName: String(q.cohort_name ?? ""),
       title: String(q.title),
       description: q.description ? String(q.description) : "",
       passingScore: Number(q.passing_score ?? 70),
+      maxAttempts: Number(q.max_attempts ?? 3),
+      timeLimitMinutes:
+        q.time_limit_minutes !== null && q.time_limit_minutes !== undefined
+          ? Number(q.time_limit_minutes)
+          : null,
+      allowAnswerReview: allowReview,
       questionCount: rawQs.length,
-      questions: rawQs.map((item) => ({
-        id: item.id,
-        prompt: item.prompt,
-        options: item.options,
-        ...(latest ? { correctIndex: item.correctIndex } : {}),
-      })),
+      questions: rawQs.map((item) => {
+        const qType = item.type ?? "multiple_choice";
+        const pairs = item.matchingPairs ?? [];
+        const matchingLeft = pairs.map((p) => p.left);
+        const matchingRightOptions = [...pairs.map((p) => p.right)].sort();
+        return {
+          id: item.id,
+          type: qType,
+          prompt: item.prompt,
+          options: item.options ?? [],
+          marks: Number(item.marks ?? 1),
+          ...(qType === "matching" ? { matchingLeft, matchingRightOptions } : {}),
+          // SECURITY: Never send answer keys before the learner submits an attempt
+          ...(canRevealAnswers
+            ? {
+                correctIndex: item.correctIndex ?? null,
+                correctIndices: item.correctIndices ?? null,
+                acceptedAnswers: item.acceptedAnswers ?? null,
+                matchingPairs: item.matchingPairs ?? null,
+                explanation: item.explanation ?? null,
+              }
+            : {}),
+        };
+      }),
       latestAttempt: latest
         ? {
             id: String(latest.id),
             score: Number(latest.score ?? 0),
             maxScore: Number(latest.max_score ?? rawQs.length),
+            percentage:
+              Number(latest.percentage ?? 0) > 0
+                ? Number(latest.percentage)
+                : Number(latest.max_score ?? 0) > 0
+                ? Math.round(
+                    (Number(latest.score ?? 0) / Number(latest.max_score ?? 1)) *
+                      100
+                  )
+                : 0,
             passed: Boolean(latest.passed),
-            answers: (latest.answers_json as Record<string, number>) ?? {},
+            gradingStatus: String(latest.grading_status ?? "auto_graded"),
+            feedback: latest.feedback ? String(latest.feedback) : null,
+            answers: (latest.answers_json as Record<string, unknown>) ?? {},
             submittedAt: String(latest.submitted_at),
           }
         : null,
@@ -3392,6 +4046,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       id: String(o.id),
       slug: String(o.slug),
       title: String(o.title),
+      cohortId: o.cohort_id ? String(o.cohort_id) : null,
       programId: String(o.program_id),
       programName: String(o.program_name),
       programShortName: String(o.program_short_name),
@@ -3972,10 +4627,13 @@ export async function attemptQuiz(
     return {
       questionId: q.id,
       type: qType,
+      prompt: q.prompt,
+      options: q.options ?? [],
       selectedAnswer: rawAns ?? null,
       correctIndex: q.correctIndex ?? null,
       correctIndices: q.correctIndices ?? null,
       acceptedAnswers: q.acceptedAnswers ?? null,
+      matchingPairs: q.matchingPairs ?? null,
       correct,
       marksAwarded: correct ? marks : 0,
       maxMarks: marks,
@@ -4026,5 +4684,491 @@ export async function attemptQuiz(
     passed,
     gradingStatus,
     review,
+  };
+}
+
+export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  let cohortsRes: {
+    rows: Array<{ id: string; name: string; program_name: string }>;
+  };
+
+  if (user.role === "coordinator" || user.role === "manager") {
+    const programIds = user.assignedProgramIds ?? [];
+    if (programIds.length === 0) {
+      return {
+        stats: {
+          totalQuizzes: 0,
+          totalAssignments: 0,
+          pendingAssignmentGrades: 0,
+          pendingQuizGrades: 0,
+          totalGraded: 0,
+          lateSubmissions: 0,
+        },
+        cohorts: [],
+        quizzes: [],
+        assignments: [],
+        submissions: [],
+        quizAttempts: [],
+      };
+    }
+    cohortsRes = await query<{ id: string; name: string; program_name: string }>(
+      `
+        SELECT c.id, c.name, p.name AS program_name
+        FROM cohorts c
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        INNER JOIN programs p ON p.id = pa.program_id
+        WHERE pa.program_id = ANY($1::uuid[])
+        ORDER BY c.created_at DESC
+      `,
+      [programIds]
+    );
+  } else if (user.role === "mentor") {
+    cohortsRes = await query<{ id: string; name: string; program_name: string }>(
+      `
+        SELECT c.id, c.name, p.name AS program_name
+        FROM cohorts c
+        INNER JOIN cohort_mentors cm ON cm.cohort_id = c.id
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        INNER JOIN programs p ON p.id = pa.program_id
+        WHERE cm.mentor_id = $1
+        ORDER BY c.created_at DESC
+      `,
+      [user.id]
+    );
+  } else {
+    cohortsRes = await query<{ id: string; name: string; program_name: string }>(
+      `
+        SELECT c.id, c.name, p.name AS program_name
+        FROM cohorts c
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        INNER JOIN programs p ON p.id = pa.program_id
+        ORDER BY c.created_at DESC
+      `
+    );
+  }
+
+  const cohortIds = cohortsRes.rows.map((c) => c.id);
+  if (cohortIds.length === 0) {
+    return {
+      stats: {
+        totalQuizzes: 0,
+        totalAssignments: 0,
+        pendingAssignmentGrades: 0,
+        pendingQuizGrades: 0,
+        totalGraded: 0,
+        lateSubmissions: 0,
+      },
+      cohorts: [],
+      quizzes: [],
+      assignments: [],
+      submissions: [],
+      quizAttempts: [],
+    };
+  }
+
+  const [chaptersRes, lessonsRes, quizzesRes, assignmentsRes, submissionsRes, attemptsRes] =
+    await Promise.all([
+      query<{ id: string; cohort_id: string; title: string }>(
+        `
+          SELECT id, cohort_id, title
+          FROM course_chapters
+          WHERE cohort_id = ANY($1::uuid[])
+          ORDER BY chapter_order ASC, created_at ASC
+        `,
+        [cohortIds]
+      ),
+      query<{ id: string; cohort_id: string; chapter_id: string | null; title: string; lesson_order: number | null }>(
+        `
+          SELECT id, cohort_id, chapter_id, title, lesson_order
+          FROM learning_materials
+          WHERE cohort_id = ANY($1::uuid[])
+          ORDER BY lesson_order ASC, added_at ASC
+        `,
+        [cohortIds]
+      ),
+      query<Record<string, unknown>>(
+        `
+          SELECT q.id, q.cohort_id, q.chapter_id, q.title, q.description,
+                 q.time_limit_minutes, q.total_marks, q.passing_score, q.max_attempts,
+                 q.questions_json, q.created_at,
+                 c.name AS cohort_name,
+                 cc.title AS chapter_title,
+                 (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count,
+                 (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.grading_status = 'pending_manual') AS pending_manual_count
+          FROM course_quizzes q
+          INNER JOIN cohorts c ON c.id = q.cohort_id
+          LEFT JOIN course_chapters cc ON cc.id = q.chapter_id
+          WHERE q.cohort_id = ANY($1::uuid[])
+          ORDER BY q.created_at DESC
+        `,
+        [cohortIds]
+      ),
+      query<Record<string, unknown>>(
+        `
+          SELECT a.id, a.cohort_id, a.chapter_id, a.title, a.description,
+                 a.assignment_type, a.due_date, a.max_score, a.passing_score,
+                 a.rubric_json, a.created_at,
+                 c.name AS cohort_name,
+                 cc.title AS chapter_title,
+                 (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = a.id) AS submission_count,
+                 (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') AS graded_count,
+                 (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = a.id AND s.status IN ('submitted', 'late', 'under_review')) AS pending_grade_count,
+                 (SELECT COUNT(*)::int FROM submissions s WHERE s.assignment_id = a.id AND (s.is_late = TRUE OR s.status = 'late')) AS late_count
+          FROM assignments a
+          INNER JOIN cohorts c ON c.id = a.cohort_id
+          LEFT JOIN course_chapters cc ON cc.id = a.chapter_id
+          WHERE a.cohort_id = ANY($1::uuid[])
+          ORDER BY a.due_date DESC NULLS LAST, a.created_at DESC
+        `,
+        [cohortIds]
+      ),
+      query<Record<string, unknown>>(
+        `
+          SELECT s.id, s.assignment_id, s.participant_id, s.status::text AS status,
+                 s.attempt_number, s.is_late, s.submitted_at, s.text_response,
+                 s.score, s.feedback, s.feedback_document_id, s.rubric_scores_json,
+                 s.graded_at,
+                 a.cohort_id, a.title AS assignment_title, a.max_score, a.passing_score,
+                 a.rubric_json,
+                 c.name AS cohort_name,
+                 CONCAT(u.first_name, ' ', u.last_name) AS learner_name,
+                 u.email AS learner_email,
+                 fd.file_name AS feedback_file_name,
+                 COALESCE(
+                   (
+                     SELECT json_agg(
+                       json_build_object(
+                         'id', ud.id,
+                         'fileName', ud.file_name,
+                         'mimeType', ud.mime_type,
+                         'sizeBytes', ud.size_bytes
+                       )
+                     )
+                     FROM uploaded_documents ud
+                     WHERE ud.submission_id = s.id
+                   ),
+                   '[]'::json
+                 ) AS documents
+          FROM submissions s
+          INNER JOIN assignments a ON a.id = s.assignment_id
+          INNER JOIN cohorts c ON c.id = a.cohort_id
+          INNER JOIN users u ON u.id = s.participant_id
+          LEFT JOIN uploaded_documents fd ON fd.id = s.feedback_document_id
+          WHERE a.cohort_id = ANY($1::uuid[])
+          ORDER BY
+            CASE WHEN s.status IN ('submitted', 'late', 'under_review') THEN 0 ELSE 1 END ASC,
+            s.submitted_at DESC NULLS LAST
+          LIMIT 300
+        `,
+        [cohortIds]
+      ),
+      query<Record<string, unknown>>(
+        `
+          SELECT qa.id, qa.quiz_id, qa.participant_id, qa.attempt_number,
+                 qa.answers_json, qa.score, qa.max_score, qa.percentage, qa.passed,
+                 qa.grading_status, qa.feedback, qa.submitted_at, qa.graded_at,
+                 q.cohort_id, q.title AS quiz_title, q.passing_score, q.questions_json,
+                 c.name AS cohort_name,
+                 CONCAT(u.first_name, ' ', u.last_name) AS learner_name,
+                 u.email AS learner_email
+          FROM quiz_attempts qa
+          INNER JOIN course_quizzes q ON q.id = qa.quiz_id
+          INNER JOIN cohorts c ON c.id = q.cohort_id
+          INNER JOIN users u ON u.id = qa.participant_id
+          WHERE q.cohort_id = ANY($1::uuid[])
+          ORDER BY
+            CASE WHEN qa.grading_status = 'pending_manual' THEN 0 ELSE 1 END ASC,
+            qa.submitted_at DESC
+          LIMIT 300
+        `,
+        [cohortIds]
+      ),
+    ]);
+
+  const chaptersByCohort = new Map<string, Array<{ id: string; title: string }>>();
+  for (const ch of chaptersRes.rows) {
+    const list = chaptersByCohort.get(ch.cohort_id) ?? [];
+    list.push({ id: ch.id, title: ch.title });
+    chaptersByCohort.set(ch.cohort_id, list);
+  }
+
+  const lessonsByCohort = new Map<
+    string,
+    Array<{ id: string; chapterId: string | null; title: string }>
+  >();
+  for (const l of lessonsRes.rows) {
+    const list = lessonsByCohort.get(l.cohort_id) ?? [];
+    list.push({ id: l.id, chapterId: l.chapter_id, title: l.title });
+    lessonsByCohort.set(l.cohort_id, list);
+  }
+
+  const cohorts = cohortsRes.rows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    programName: c.program_name,
+    chapters: chaptersByCohort.get(c.id) ?? [],
+    lessons: lessonsByCohort.get(c.id) ?? [],
+  }));
+
+  const quizzes = quizzesRes.rows.map((q) => {
+    const questions = Array.isArray(q.questions_json) ? q.questions_json : [];
+    return {
+      id: String(q.id),
+      cohortId: String(q.cohort_id),
+      cohortName: String(q.cohort_name ?? ""),
+      chapterId: q.chapter_id ? String(q.chapter_id) : null,
+      chapterTitle: q.chapter_title ? String(q.chapter_title) : null,
+      title: String(q.title),
+      description: q.description ? String(q.description) : "",
+      timeLimitMinutes:
+        q.time_limit_minutes !== null && q.time_limit_minutes !== undefined
+          ? Number(q.time_limit_minutes)
+          : null,
+      totalMarks: Number(q.total_marks ?? 0),
+      passingScore: Number(q.passing_score ?? 70),
+      maxAttempts: Number(q.max_attempts ?? 3),
+      questionCount: questions.length,
+      attemptCount: Number(q.attempt_count ?? 0),
+      pendingManualCount: Number(q.pending_manual_count ?? 0),
+      createdAt: String(q.created_at),
+    };
+  });
+
+  const assignments = assignmentsRes.rows.map((a) => ({
+    id: String(a.id),
+    cohortId: String(a.cohort_id),
+    cohortName: String(a.cohort_name ?? ""),
+    chapterId: a.chapter_id ? String(a.chapter_id) : null,
+    chapterTitle: a.chapter_title ? String(a.chapter_title) : null,
+    title: String(a.title),
+    description: a.description ? String(a.description) : "",
+    assignmentType: String(a.assignment_type ?? "written"),
+    dueDate: a.due_date ? String(a.due_date) : "",
+    maxScore: Number(a.max_score ?? 100),
+    passingScore: Number(a.passing_score ?? 50),
+    rubric: Array.isArray(a.rubric_json) ? a.rubric_json : [],
+    submissionCount: Number(a.submission_count ?? 0),
+    gradedCount: Number(a.graded_count ?? 0),
+    pendingGradeCount: Number(a.pending_grade_count ?? 0),
+    lateCount: Number(a.late_count ?? 0),
+    createdAt: String(a.created_at),
+  }));
+
+  const submissions = submissionsRes.rows.map((s) => ({
+    id: String(s.id),
+    assignmentId: String(s.assignment_id),
+    assignmentTitle: String(s.assignment_title ?? ""),
+    cohortId: String(s.cohort_id),
+    cohortName: String(s.cohort_name ?? ""),
+    participantId: String(s.participant_id),
+    learnerName: String(s.learner_name ?? "").trim() || String(s.learner_email ?? ""),
+    learnerEmail: String(s.learner_email ?? ""),
+    status: String(s.status),
+    attemptNumber: Number(s.attempt_number ?? 1),
+    isLate: Boolean(s.is_late ?? s.status === "late"),
+    submittedAt: s.submitted_at ? String(s.submitted_at) : null,
+    textResponse: s.text_response ? String(s.text_response) : "",
+    score: s.score !== null && s.score !== undefined ? Number(s.score) : null,
+    maxScore: Number(s.max_score ?? 100),
+    passingScore: Number(s.passing_score ?? 50),
+    rubric: Array.isArray(s.rubric_json) ? s.rubric_json : [],
+    feedback: s.feedback ? String(s.feedback) : "",
+    feedbackDocumentId: s.feedback_document_id ? String(s.feedback_document_id) : null,
+    feedbackFileName: s.feedback_file_name ? String(s.feedback_file_name) : null,
+    rubricScores: (s.rubric_scores_json as Record<string, number>) ?? {},
+    documents: Array.isArray(s.documents) ? s.documents : [],
+    gradedAt: s.graded_at ? String(s.graded_at) : null,
+  }));
+
+  const quizAttempts = attemptsRes.rows.map((qa) => {
+    const score = Number(qa.score ?? 0);
+    const maxScore = Number(qa.max_score ?? 0);
+    const percentage =
+      Number(qa.percentage ?? 0) > 0
+        ? Number(qa.percentage)
+        : maxScore > 0
+        ? Math.round((score / maxScore) * 100)
+        : 0;
+    const rawQuestions = Array.isArray(qa.questions_json)
+      ? (qa.questions_json as Array<Record<string, unknown>>)
+      : [];
+    const shortAnswerQuestions = rawQuestions
+      .filter((q) => String(q.type ?? "") === "short_answer")
+      .map((q) => ({
+        id: String(q.id ?? ""),
+        prompt: String(q.prompt ?? ""),
+        marks: Number(q.marks ?? 1),
+      }));
+
+    return {
+      id: String(qa.id),
+      quizId: String(qa.quiz_id),
+      quizTitle: String(qa.quiz_title ?? ""),
+      cohortId: String(qa.cohort_id),
+      cohortName: String(qa.cohort_name ?? ""),
+      participantId: String(qa.participant_id),
+      learnerName: String(qa.learner_name ?? "").trim() || String(qa.learner_email ?? ""),
+      learnerEmail: String(qa.learner_email ?? ""),
+      attemptNumber: Number(qa.attempt_number ?? 1),
+      answers: (qa.answers_json as Record<string, unknown>) ?? {},
+      shortAnswerQuestions,
+      score,
+      maxScore,
+      percentage,
+      passingScore: Number(qa.passing_score ?? 70),
+      passed: Boolean(qa.passed),
+      gradingStatus: String(qa.grading_status ?? "auto_graded"),
+      feedback: qa.feedback ? String(qa.feedback) : "",
+      submittedAt: String(qa.submitted_at),
+      gradedAt: qa.graded_at ? String(qa.graded_at) : null,
+    };
+  });
+
+  const pendingAssignmentGrades = submissions.filter((s) =>
+    ["submitted", "late", "under_review"].includes(s.status)
+  ).length;
+  const pendingQuizGrades = quizAttempts.filter(
+    (a) => a.gradingStatus === "pending_manual"
+  ).length;
+  const totalGraded =
+    submissions.filter((s) => s.status === "graded").length +
+    quizAttempts.filter((a) => a.gradingStatus !== "pending_manual").length;
+  const lateSubmissions = submissions.filter((s) => s.isLate).length;
+
+  return {
+    stats: {
+      totalQuizzes: quizzes.length,
+      totalAssignments: assignments.length,
+      pendingAssignmentGrades,
+      pendingQuizGrades,
+      totalGraded,
+      lateSubmissions,
+    },
+    cohorts,
+    quizzes,
+    assignments,
+    submissions,
+    quizAttempts,
+  };
+}
+
+/**
+ * Instant self-enrollment for already-registered applicants/learners so they
+ * can click "Start Studying" on any published course without registering again.
+ */
+export async function enrollInCatalogCourse(
+  user: AuthenticatedRequestUser,
+  opportunityId: string
+) {
+  const { query } = getDeps();
+  await ensureELearningSchema(query);
+
+  const oppRes = await query<{
+    id: string;
+    title: string;
+    program_id: string;
+    activity_id: string | null;
+    location: string | null;
+    program_name: string;
+  }>(
+    `
+      SELECT o.id, o.title, o.program_id, o.activity_id, o.location, p.name AS program_name
+      FROM opportunities o
+      INNER JOIN programs p ON p.id = o.program_id
+      WHERE o.id = $1
+        AND o.status != 'draft'
+        AND COALESCE(o.publish_status, 'published') = 'published'
+    `,
+    [opportunityId]
+  );
+
+  const opp = oppRes.rows[0];
+  if (!opp) {
+    throw new NotFoundError("Published course not found");
+  }
+
+  // Resolve the best matching cohort for this course
+  const cohortRes = await query<{ id: string; name: string }>(
+    `
+      SELECT c.id, c.name
+      FROM cohorts c
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      WHERE pa.program_id = $1
+      ORDER BY
+        CASE WHEN $2::uuid IS NOT NULL AND c.activity_id = $2::uuid THEN 0 ELSE 1 END ASC,
+        CASE WHEN LOWER(c.name) = LOWER($3) THEN 0 ELSE 1 END ASC,
+        c.created_at DESC
+      LIMIT 1
+    `,
+    [opp.program_id, opp.activity_id, opp.title]
+  );
+
+  let cohortId = cohortRes.rows[0]?.id ?? null;
+  let cohortName = cohortRes.rows[0]?.name ?? opp.title;
+
+  if (!cohortId) {
+    let activityId = opp.activity_id;
+    if (!activityId) {
+      const actRes = await query<{ id: string }>(
+        "SELECT id FROM program_activities WHERE program_id = $1 ORDER BY created_at ASC LIMIT 1",
+        [opp.program_id]
+      );
+      if (actRes.rows[0]?.id) {
+        activityId = actRes.rows[0].id;
+      } else {
+        const slug = `${opp.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48)}-${Date.now().toString(36)}`;
+        const createdAct = await query<{ id: string }>(
+          `
+            INSERT INTO program_activities (program_id, slug, name, description, status)
+            VALUES ($1, $2, $3, $4, 'active')
+            RETURNING id
+          `,
+          [opp.program_id, slug, opp.title, `Self-paced course activity for ${opp.title}`]
+        );
+        activityId = createdAct.rows[0]!.id;
+      }
+    }
+
+    const createdCohort = await query<{ id: string; name: string }>(
+      `
+        INSERT INTO cohorts (activity_id, name, start_date, end_date, location, capacity, status)
+        VALUES ($1, $2, CURRENT_DATE, CURRENT_DATE + INTERVAL '180 days', $3, 500, 'active')
+        RETURNING id, name
+      `,
+      [activityId, opp.title, opp.location || "Online / Kigali"]
+    );
+    cohortId = createdCohort.rows[0]!.id;
+    cohortName = createdCohort.rows[0]!.name;
+  }
+
+  await query(
+    `
+      INSERT INTO enrollments (cohort_id, participant_id, status, progress_percent)
+      VALUES ($1, $2, 'active', 0)
+      ON CONFLICT (cohort_id, participant_id) DO NOTHING
+    `,
+    [cohortId, user.id]
+  );
+
+  realtimeService.broadcastInvalidation({
+    rooms: [
+      `user:${user.id}`,
+      `cohort:${cohortId}`,
+      "role:coordinator",
+      "role:manager",
+    ],
+    entity: "learning",
+    scope: "cohort",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+
+  return {
+    enrolled: true,
+    cohortId,
+    cohortName,
+    programName: opp.program_name,
   };
 }

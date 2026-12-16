@@ -54,6 +54,7 @@ interface ManagedAssignmentRecord {
   id: string;
   cohortId: string;
   chapterId?: string | null;
+  lessonId?: string | null;
   title: string;
   description: string;
   instructions: string;
@@ -103,6 +104,10 @@ interface AssignmentBuilderModalProps {
   onOpenChange: (open: boolean) => void;
   cohort: { id: string; name: string } | null;
   chapters?: Array<{ id: string; title: string }>;
+  lessons?: Array<{ id: string; chapterId?: string | null; title: string }>;
+  defaultChapterId?: string | null;
+  defaultLessonId?: string | null;
+  autoOpenCreate?: boolean;
   onChanged?: () => Promise<void>;
 }
 
@@ -131,6 +136,10 @@ export function AssignmentBuilderModal({
   onOpenChange,
   cohort,
   chapters = [],
+  lessons = [],
+  defaultChapterId = null,
+  defaultLessonId = null,
+  autoOpenCreate = false,
   onChanged,
 }: AssignmentBuilderModalProps) {
   const [view, setView] = React.useState<"list" | "editor" | "grading">("list");
@@ -144,6 +153,7 @@ export function AssignmentBuilderModal({
   const [description, setDescription] = React.useState("");
   const [instructions, setInstructions] = React.useState("");
   const [chapterId, setChapterId] = React.useState("none");
+  const [lessonId, setLessonId] = React.useState("none");
   const [assignmentType, setAssignmentType] = React.useState("written");
   const [dueDate, setDueDate] = React.useState(toDateTimeLocal());
   const [maxScore, setMaxScore] = React.useState("100");
@@ -188,37 +198,53 @@ export function AssignmentBuilderModal({
     }
   }, [cohort?.id]);
 
+  const openCreateForm = React.useCallback(
+    (prefillChapter?: string | null, prefillLesson?: string | null) => {
+      setEditingId(null);
+      setTitle("");
+      setDescription("");
+      setInstructions("");
+      setChapterId(prefillChapter || "none");
+      setLessonId(prefillLesson || "none");
+      setAssignmentType("written");
+      setDueDate(toDateTimeLocal());
+      setMaxScore("100");
+      setPassingScore("60");
+      setSubmissionFormat("text_or_file");
+      setAllowedTypes("pdf, docx, pptx, zip, png, jpg");
+      setMaxFileSizeMb("15");
+      setMaxAttempts("2");
+      setLatePolicy("allow_with_flag");
+      setResourceUrl("");
+      setRubric([
+        { criterion: "Content Quality & Accuracy", maxMarks: 60 },
+        { criterion: "Clarity & Presentation", maxMarks: 40 },
+      ]);
+      setView("editor");
+    },
+    []
+  );
+
   React.useEffect(() => {
     if (open && cohort?.id) {
-      setView("list");
       setEditingId(null);
       setGradingAssignment(null);
       void loadAssignments();
+      if (autoOpenCreate) {
+        openCreateForm(defaultChapterId, defaultLessonId);
+      } else {
+        setView("list");
+      }
     }
-  }, [open, cohort?.id, loadAssignments]);
-
-  const openCreateForm = () => {
-    setEditingId(null);
-    setTitle("");
-    setDescription("");
-    setInstructions("");
-    setChapterId("none");
-    setAssignmentType("written");
-    setDueDate(toDateTimeLocal());
-    setMaxScore("100");
-    setPassingScore("60");
-    setSubmissionFormat("text_or_file");
-    setAllowedTypes("pdf, docx, pptx, zip, png, jpg");
-    setMaxFileSizeMb("15");
-    setMaxAttempts("2");
-    setLatePolicy("allow_with_flag");
-    setResourceUrl("");
-    setRubric([
-      { criterion: "Content Quality & Accuracy", maxMarks: 60 },
-      { criterion: "Clarity & Presentation", maxMarks: 40 },
-    ]);
-    setView("editor");
-  };
+  }, [
+    open,
+    cohort?.id,
+    loadAssignments,
+    autoOpenCreate,
+    defaultChapterId,
+    defaultLessonId,
+    openCreateForm,
+  ]);
 
   const openEditForm = (a: ManagedAssignmentRecord) => {
     setEditingId(a.id);
@@ -226,6 +252,7 @@ export function AssignmentBuilderModal({
     setDescription(a.description);
     setInstructions(a.instructions ?? "");
     setChapterId(a.chapterId ?? "none");
+    setLessonId(a.lessonId ?? "none");
     setAssignmentType(a.assignmentType || "written");
     setDueDate(toDateTimeLocal(a.dueDate));
     setMaxScore(String(a.maxScore ?? 100));
@@ -280,6 +307,7 @@ export function AssignmentBuilderModal({
       description: description.trim(),
       instructions: instructions.trim() || (editingId ? null : undefined),
       chapterId: chapterId === "none" ? (editingId ? null : undefined) : chapterId,
+      lessonId: lessonId === "none" ? (editingId ? null : undefined) : lessonId,
       assignmentType,
       dueDate: isoDue,
       maxScore: Math.max(1, Number(maxScore) || 100),
@@ -450,7 +478,7 @@ export function AssignmentBuilderModal({
               <PrimaryButton
                 type="button"
                 size="sm"
-                onClick={openCreateForm}
+                onClick={() => openCreateForm(defaultChapterId, defaultLessonId)}
                 className="gap-1.5"
               >
                 <Plus className="h-4 w-4" />
@@ -492,7 +520,7 @@ export function AssignmentBuilderModal({
                 <PrimaryButton
                   type="button"
                   size="sm"
-                  onClick={openCreateForm}
+                  onClick={() => openCreateForm(defaultChapterId, defaultLessonId)}
                   className="gap-1.5"
                 >
                   <Plus className="h-4 w-4" />
@@ -615,8 +643,14 @@ export function AssignmentBuilderModal({
                 </Select>
               </FormField>
 
-              <FormField id="asg-chapter" label="Related Chapter">
-                <Select value={chapterId} onValueChange={setChapterId}>
+              <FormField id="asg-chapter" label="Related Unit / Chapter">
+                <Select
+                  value={chapterId}
+                  onValueChange={(v) => {
+                    setChapterId(v);
+                    setLessonId("none");
+                  }}
+                >
                   <SelectTrigger id="asg-chapter">
                     <SelectValue />
                   </SelectTrigger>
@@ -627,6 +661,26 @@ export function AssignmentBuilderModal({
                         {c.title}
                       </SelectItem>
                     ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+
+              <FormField id="asg-lesson" label="Related Session (optional)">
+                <Select value={lessonId} onValueChange={setLessonId}>
+                  <SelectTrigger id="asg-lesson">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">All Sessions in Unit</SelectItem>
+                    {lessons
+                      .filter(
+                        (l) => chapterId === "none" || l.chapterId === chapterId
+                      )
+                      .map((l, idx) => (
+                        <SelectItem key={l.id} value={l.id}>
+                          Session {idx + 1}: {l.title}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               </FormField>

@@ -21,6 +21,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   ClipboardList,
   Compass,
   Database,
@@ -96,7 +97,7 @@ import {
 } from "@/lib/config/roles.config";
 import { liveAuthApi } from "@/lib/api/live-services";
 import { clearPrivateIndexedDbCache } from "@/lib/cache/idb-cache";
-import { createEmptyLiveDatabase } from "@/lib/mock-data/seed";
+import { createEmptyLiveDatabase } from "@/lib/types/live-database";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 import type { RoleKey } from "@/types";
@@ -114,6 +115,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Calendar,
   CalendarDays,
   CheckSquare,
+  ClipboardCheck,
   ClipboardList,
   Compass,
   Database,
@@ -689,7 +691,7 @@ export function DashboardShell({
   };
 
   return (
-    <div className="flex min-h-screen bg-[#F5F6FA]">
+    <div className="flex min-h-screen w-full overflow-x-clip bg-[#F5F6FA] dark:bg-slate-950">
       <div className="hidden lg:block shrink-0">
         <div className="sticky top-0 h-screen">
           <DashboardSidebar
@@ -702,7 +704,10 @@ export function DashboardShell({
       </div>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-64 p-0 bg-[#14265B] border-0">
+        <SheetContent
+          side="left"
+          className="w-[85vw] max-w-[280px] p-0 bg-[#14265B] border-0"
+        >
           <SheetHeader className="sr-only">
             <SheetTitle>Dashboard Navigation</SheetTitle>
           </SheetHeader>
@@ -714,14 +719,17 @@ export function DashboardShell({
         </SheetContent>
       </Sheet>
 
-      <div className="flex flex-1 flex-col min-w-0">
+      <div className="flex flex-1 flex-col min-w-0 max-w-full">
         <DashboardHeader
           title={pageTitle}
           role={role}
           onOpenMobileMenu={() => setMobileOpen(true)}
           onLogout={handleLogout}
         />
-        <main id="main-content" className="flex-1 p-4 sm:p-6">
+        <main
+          id="main-content"
+          className="flex-1 w-full min-w-0 px-3 py-4 sm:p-6"
+        >
           {children}
         </main>
       </div>

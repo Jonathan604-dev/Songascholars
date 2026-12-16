@@ -2,8 +2,7 @@ import type { AuthSession, GuardianConsent, RoleKey, User } from "@/types";
 import { liveAuthApi } from "@/lib/api/live-services";
 import { clearPrivateIndexedDbCache } from "@/lib/cache/idb-cache";
 import { siteConfig } from "@/lib/config/site.config";
-import { createEmptyLiveDatabase } from "@/lib/mock-data/seed";
-import { DEMO_PASSWORD } from "@/lib/mock-data/users";
+import { createEmptyLiveDatabase } from "@/lib/types/live-database";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { simulateLatency } from "./service-utils";
 
@@ -60,10 +59,7 @@ export const mockAuthService: AuthService = {
     );
 
     // Authenticate real Neon PostgreSQL accounts against the live backend API
-    if (
-      !normalized.endsWith("@demo.songa.test") &&
-      (!user || !userPasswordMemoryHashes.has(user.id))
-    ) {
+    if (!user || !userPasswordMemoryHashes.has(user.id)) {
       try {
         const liveRes = await liveAuthApi.login(normalized, password, rememberMe);
         const liveUser = liveRes.user as {
@@ -152,14 +148,10 @@ export const mockAuthService: AuthService = {
     }
 
     let valid = false;
-    if (user.email.endsWith("@demo.songa.test")) {
-      valid = password === DEMO_PASSWORD;
-    } else {
-      const memHash = userPasswordMemoryHashes.get(user.id);
-      if (memHash) {
-        const candidateHash = await sha256Salted(password, user.id);
-        valid = candidateHash === memHash;
-      }
+    const memHash = userPasswordMemoryHashes.get(user.id);
+    if (memHash) {
+      const candidateHash = await sha256Salted(password, user.id);
+      valid = candidateHash === memHash;
     }
 
     if (!valid) {

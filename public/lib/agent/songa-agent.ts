@@ -1,7 +1,7 @@
 import { brandConfig } from "@/lib/config/brand.config";
 import { ROLES_CONFIG, getDashboardBaseRoute } from "@/lib/config/roles.config";
 import { siteConfig } from "@/lib/config/site.config";
-import type { DemoDatabase } from "@/lib/mock-data/seed";
+import type { DemoDatabase } from "@/lib/types/live-database";
 import {
   contentService,
   opportunitiesService,

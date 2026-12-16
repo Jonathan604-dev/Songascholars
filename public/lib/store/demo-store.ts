@@ -10,9 +10,8 @@ import type {
 } from "@/types";
 import {
   createEmptyLiveDatabase,
-  createSeedDatabase,
   type DemoDatabase,
-} from "@/lib/mock-data/seed";
+} from "@/lib/types/live-database";
 import { siteConfig } from "@/lib/config/site.config";
 
 export const DEMO_STORAGE_KEY = siteConfig.demoMode
@@ -182,9 +181,7 @@ export function readSessionFromBrowser(): AuthSession | null {
 export const useDemoStore = create<DemoStoreState>()(
   persist(
     (set, get) => ({
-      db: siteConfig.demoMode
-        ? createSeedDatabase()
-        : createEmptyLiveDatabase(),
+      db: createEmptyLiveDatabase(),
       hasSeeded: true,
       session: null,
       sidebarCollapsed: false,
@@ -206,9 +203,7 @@ export const useDemoStore = create<DemoStoreState>()(
       loginLockedUntil: null,
 
       resetDemoData: () => {
-        const freshDb = siteConfig.demoMode
-          ? createSeedDatabase()
-          : createEmptyLiveDatabase();
+        const freshDb = createEmptyLiveDatabase();
         writeSessionToBrowser(null);
         set({
           db: freshDb,

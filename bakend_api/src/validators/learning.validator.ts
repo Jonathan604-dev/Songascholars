@@ -147,6 +147,13 @@ export const saveLessonNoteBodySchema = z
   })
   .strict();
 
+export const approveLearnerCertificateBodySchema = z
+  .object({
+    participantId: uuidSchema,
+    cohortId: uuidSchema,
+  })
+  .strict();
+
 export const createChapterBodySchema = z
   .object({
     cohortId: uuidSchema,

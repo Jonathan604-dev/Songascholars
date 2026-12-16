@@ -1,4 +1,4 @@
-import type { DemoDatabase } from "@/lib/mock-data/seed";
+import type { DemoDatabase } from "@/lib/types/live-database";
 
 export function getParticipantScope(db: DemoDatabase, participantId?: string) {
   if (!participantId) {

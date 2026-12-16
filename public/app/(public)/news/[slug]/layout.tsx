@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { createSeedCms } from "@/lib/mock-data/cms";
 import { buildPublicMetadata } from "@/lib/seo/metadata";
 
 export async function generateMetadata({
@@ -8,10 +7,8 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const art = createSeedCms().articles.find((a) => a.slug === slug);
   return buildPublicMetadata({
-    title: art?.title ?? "Article",
-    description: art?.excerpt,
+    title: "News & Story",
     path: `/news/${slug}`,
   });
 }

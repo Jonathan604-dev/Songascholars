@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DemoDatabase } from "@/lib/mock-data/seed";
+import type { DemoDatabase } from "@/lib/types/live-database";
 
 export const demoBackupDatasetSchema = z.object({
   users: z.array(

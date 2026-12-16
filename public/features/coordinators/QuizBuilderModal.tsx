@@ -111,6 +111,10 @@ interface QuizBuilderModalProps {
   onOpenChange: (open: boolean) => void;
   cohort: { id: string; name: string } | null;
   chapters?: Array<{ id: string; title: string }>;
+  lessons?: Array<{ id: string; chapterId?: string | null; title: string }>;
+  defaultChapterId?: string | null;
+  defaultLessonId?: string | null;
+  autoOpenCreate?: boolean;
   onChanged?: () => Promise<void>;
 }
 
@@ -197,6 +201,10 @@ export function QuizBuilderModal({
   onOpenChange,
   cohort,
   chapters = [],
+  lessons = [],
+  defaultChapterId = null,
+  defaultLessonId = null,
+  autoOpenCreate = false,
   onChanged,
 }: QuizBuilderModalProps) {
   const [view, setView] = React.useState<"list" | "editor" | "results">("list");
@@ -211,6 +219,7 @@ export function QuizBuilderModal({
   const [description, setDescription] = React.useState("");
   const [instructions, setInstructions] = React.useState("");
   const [chapterId, setChapterId] = React.useState<string>("none");
+  const [lessonId, setLessonId] = React.useState<string>("none");
   const [timeLimitMinutes, setTimeLimitMinutes] = React.useState("");
   const [passingScore, setPassingScore] = React.useState("70");
   const [maxAttempts, setMaxAttempts] = React.useState("3");
@@ -246,31 +255,47 @@ export function QuizBuilderModal({
     }
   }, [cohort?.id]);
 
+  const openCreateQuiz = React.useCallback(
+    (prefillChapter?: string | null, prefillLesson?: string | null) => {
+      setEditingQuizId(null);
+      setEditorTab("settings");
+      setTitle("");
+      setDescription("");
+      setInstructions("Read each question carefully before submitting.");
+      setChapterId(prefillChapter || "none");
+      setLessonId(prefillLesson || "none");
+      setTimeLimitMinutes("20");
+      setPassingScore("70");
+      setMaxAttempts("3");
+      setRandomizeQuestions(false);
+      setShowResultsImmediately(true);
+      setAllowAnswerReview(true);
+      setQuestions([makeEmptyQuestion("multiple_choice")]);
+      setView("editor");
+    },
+    []
+  );
+
   React.useEffect(() => {
     if (open && cohort?.id) {
-      setView("list");
       setEditingQuizId(null);
       setResultsQuiz(null);
       void loadQuizzes();
+      if (autoOpenCreate) {
+        openCreateQuiz(defaultChapterId, defaultLessonId);
+      } else {
+        setView("list");
+      }
     }
-  }, [open, cohort?.id, loadQuizzes]);
-
-  const openCreateQuiz = () => {
-    setEditingQuizId(null);
-    setEditorTab("settings");
-    setTitle("");
-    setDescription("");
-    setInstructions("Read each question carefully before submitting.");
-    setChapterId("none");
-    setTimeLimitMinutes("20");
-    setPassingScore("70");
-    setMaxAttempts("3");
-    setRandomizeQuestions(false);
-    setShowResultsImmediately(true);
-    setAllowAnswerReview(true);
-    setQuestions([makeEmptyQuestion("multiple_choice")]);
-    setView("editor");
-  };
+  }, [
+    open,
+    cohort?.id,
+    loadQuizzes,
+    autoOpenCreate,
+    defaultChapterId,
+    defaultLessonId,
+    openCreateQuiz,
+  ]);
 
   const openEditQuiz = (quiz: ManagedQuizRecord) => {
     setEditingQuizId(quiz.id);
@@ -279,6 +304,7 @@ export function QuizBuilderModal({
     setDescription(quiz.description ?? "");
     setInstructions(quiz.instructions ?? "");
     setChapterId(quiz.chapterId ?? "none");
+    setLessonId(quiz.lessonId ?? "none");
     setTimeLimitMinutes(quiz.timeLimitMinutes ? String(quiz.timeLimitMinutes) : "");
     setPassingScore(String(quiz.passingScore ?? 70));
     setMaxAttempts(String(quiz.maxAttempts ?? 3));
@@ -463,6 +489,7 @@ export function QuizBuilderModal({
       description: description.trim() || undefined,
       instructions: instructions.trim() || undefined,
       chapterId: chapterId === "none" ? (editingQuizId ? null : undefined) : chapterId,
+      lessonId: lessonId === "none" ? (editingQuizId ? null : undefined) : lessonId,
       timeLimitMinutes:
         Number.isFinite(parsedTime) && parsedTime > 0
           ? parsedTime
@@ -570,7 +597,7 @@ export function QuizBuilderModal({
               <PrimaryButton
                 type="button"
                 size="sm"
-                onClick={openCreateQuiz}
+                onClick={() => openCreateQuiz(defaultChapterId, defaultLessonId)}
                 className="gap-1.5"
               >
                 <Plus className="h-4 w-4" />
@@ -612,7 +639,7 @@ export function QuizBuilderModal({
                 <PrimaryButton
                   type="button"
                   size="sm"
-                  onClick={openCreateQuiz}
+                  onClick={() => openCreateQuiz(defaultChapterId, defaultLessonId)}
                   className="gap-1.5"
                 >
                   <Plus className="h-4 w-4" />
@@ -747,8 +774,14 @@ export function QuizBuilderModal({
                 </FormField>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <FormField id="quiz-chapter" label="Related Chapter (optional)">
-                    <Select value={chapterId} onValueChange={setChapterId}>
+                  <FormField id="quiz-chapter" label="Related Unit / Chapter (optional)">
+                    <Select
+                      value={chapterId}
+                      onValueChange={(v) => {
+                        setChapterId(v);
+                        setLessonId("none");
+                      }}
+                    >
                       <SelectTrigger id="quiz-chapter">
                         <SelectValue />
                       </SelectTrigger>
@@ -762,6 +795,29 @@ export function QuizBuilderModal({
                       </SelectContent>
                     </Select>
                   </FormField>
+
+                  <FormField id="quiz-lesson" label="Related Session (optional)">
+                    <Select value={lessonId} onValueChange={setLessonId}>
+                      <SelectTrigger id="quiz-lesson">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">All Sessions in Unit</SelectItem>
+                        {lessons
+                          .filter(
+                            (l) => chapterId === "none" || l.chapterId === chapterId
+                          )
+                          .map((l, idx) => (
+                            <SelectItem key={l.id} value={l.id}>
+                              Session {idx + 1}: {l.title}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
 
                   <FormField id="quiz-time" label="Time Limit (minutes, optional)">
                     <Input

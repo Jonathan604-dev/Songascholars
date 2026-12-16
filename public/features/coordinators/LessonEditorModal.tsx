@@ -3,8 +3,10 @@
 import * as React from "react";
 import {
   BookOpen,
+  ClipboardCheck,
   Code2,
   ExternalLink,
+  FileCheck2,
   FileText,
   Film,
   Layers,
@@ -83,8 +85,10 @@ interface LessonEditorModalProps {
   cohortId: string;
   chapter: { id: string; title: string } | null;
   editingLesson: ManagedLessonRecord | null;
-  initialTab?: "details" | "video" | "content" | "resources";
+  initialTab?: "details" | "video" | "content" | "resources" | "assessments";
   nextLessonOrder: number;
+  onAddQuiz?: (chapterId: string | null, lessonId: string) => void;
+  onAddAssignment?: (chapterId: string | null, lessonId: string) => void;
   onSaved: () => Promise<void>;
 }
 
@@ -148,11 +152,13 @@ export function LessonEditorModal({
   editingLesson,
   initialTab = "details",
   nextLessonOrder,
+  onAddQuiz,
+  onAddAssignment,
   onSaved,
 }: LessonEditorModalProps) {
-  const [tab, setTab] = React.useState<"details" | "video" | "content" | "resources">(
-    initialTab
-  );
+  const [tab, setTab] = React.useState<
+    "details" | "video" | "content" | "resources" | "assessments"
+  >(initialTab);
   const [saving, setSaving] = React.useState(false);
 
   // Core lesson fields
@@ -282,13 +288,12 @@ export function LessonEditorModal({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const persistSession = async (): Promise<string | null> => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length < 2) {
-      toast.error("Lesson title must be at least 2 characters.");
+      toast.error("Session title must be at least 2 characters.");
       setTab("details");
-      return;
+      return null;
     }
 
     const trimmedUrl = url.trim();
@@ -298,7 +303,7 @@ export function LessonEditorModal({
       } catch {
         toast.error("Please enter a valid URL starting with https://");
         setTab("video");
-        return;
+        return null;
       }
     }
 
@@ -309,7 +314,7 @@ export function LessonEditorModal({
       } catch {
         toast.error("Please enter a valid Captions (.vtt) URL.");
         setTab("video");
-        return;
+        return null;
       }
     }
 
@@ -319,6 +324,7 @@ export function LessonEditorModal({
 
     setSaving(true);
     try {
+      let savedLessonId = editingLesson?.id ?? null;
       if (editingLesson) {
         await liveCoordinatorApi.updateMaterial(editingLesson.id, {
           title: trimmedTitle,
@@ -339,9 +345,9 @@ export function LessonEditorModal({
               ? parsedDuration
               : null,
         });
-        toast.success(`Lesson "${trimmedTitle}" updated.`);
+        toast.success(`Session "${trimmedTitle}" updated.`);
       } else {
-        await liveCoordinatorApi.createMaterial({
+        const created = (await liveCoordinatorApi.createMaterial({
           cohortId,
           ...(chapter ? { chapterId: chapter.id, moduleName: chapter.title } : {}),
           title: trimmedTitle,
@@ -365,18 +371,38 @@ export function LessonEditorModal({
           ...(Number.isFinite(parsedDuration) && parsedDuration > 0
             ? { durationMinutes: parsedDuration }
             : {}),
-        });
-        toast.success(`Lesson "${trimmedTitle}" saved to database.`);
+        })) as { id?: string } | null;
+        savedLessonId = created?.id ? String(created.id) : null;
+        toast.success(`Session "${trimmedTitle}" saved to database.`);
       }
 
       await invalidateEntityCache("learning");
       await invalidateEntityCache("programs");
       await onSaved();
-      onOpenChange(false);
+      return savedLessonId;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save lesson.");
+      toast.error(err instanceof Error ? err.message : "Could not save session.");
+      return null;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = await persistSession();
+    if (id) {
+      onOpenChange(false);
+    }
+  };
+
+  const handleSaveAndLaunchAssessment = async (kind: "quiz" | "assignment") => {
+    const savedId = editingLesson?.id ?? (await persistSession());
+    if (!savedId) return;
+    if (kind === "quiz") {
+      onAddQuiz?.(chapter?.id ?? null, savedId);
+    } else {
+      onAddAssignment?.(chapter?.id ?? null, savedId);
     }
   };
 
@@ -400,10 +426,11 @@ export function LessonEditorModal({
         <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
           {(
             [
-              { id: "details", label: "1. Lesson Info", icon: BookOpen },
+              { id: "details", label: "1. Session Info", icon: BookOpen },
               { id: "video", label: "2. Video & Media", icon: Video },
               { id: "content", label: "3. Reading & Practical", icon: FileText },
               { id: "resources", label: "4. Downloadable Files", icon: Paperclip },
+              { id: "assessments", label: "5. Quizzes & Assessments", icon: ClipboardCheck },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -670,7 +697,7 @@ export function LessonEditorModal({
             </div>
           )}
 
-          {tab !== "resources" && (
+          {tab !== "resources" && tab !== "assessments" && (
             <DialogFooter className="pt-2">
               <SecondaryButton
                 type="button"
@@ -718,6 +745,96 @@ export function LessonEditorModal({
               <SecondaryButton type="button" onClick={() => onOpenChange(false)}>
                 Done
               </SecondaryButton>
+            </DialogFooter>
+          </div>
+        )}
+
+        {/* TAB 5: SESSION QUIZZES, ASSIGNMENTS & ASSESSMENT ACTIVITIES */}
+        {tab === "assessments" && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-3">
+              <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
+                Attach Assessments Directly to This Session
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Create an auto-graded Quiz (with hidden answer keys until submitted) or a graded Assignment linked directly to this session.
+                {!editingLesson
+                  ? " Clicking a button below will save this session first and open the assessment builder."
+                  : ""}
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSaveAndLaunchAssessment("quiz")}
+                  className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-3.5 text-left hover:border-[#EF863E] transition-colors"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EF863E]/15 text-[#C26227]">
+                    <ClipboardCheck className="h-5 w-5" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
+                      {editingLesson ? "Create Session Quiz" : "Save Session & Create Quiz"}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Multiple choice, multi-select, true/false, fill-in-the-blank, matching &amp; short-answer with auto-grading.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSaveAndLaunchAssessment("assignment")}
+                  className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-3.5 text-left hover:border-emerald-500 transition-colors"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+                    <FileCheck2 className="h-5 w-5" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
+                      {editingLesson
+                        ? "Create Session Assignment"
+                        : "Save Session & Create Assignment"}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Written, practical project, coding, research, file upload, presentation, or group activity with rubric.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <FormField
+              id="lesson-practical-activity"
+              label="Inline Practical Exercise / Session Activity (Optional)"
+              hint="Displayed inside the classroom right below the session content"
+            >
+              <Textarea
+                id="lesson-practical-activity"
+                rows={4}
+                value={practicalInstructions}
+                onChange={(e) => setPracticalInstructions(e.target.value)}
+                placeholder="Describe any hands-on exercise, reflection prompt, or practice activity for this session..."
+              />
+            </FormField>
+
+            <DialogFooter className="pt-2">
+              <SecondaryButton type="button" onClick={() => onOpenChange(false)}>
+                Close
+              </SecondaryButton>
+              <PrimaryButton
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  const id = await persistSession();
+                  if (id) onOpenChange(false);
+                }}
+                className="gap-1.5"
+              >
+                <Save className="h-4 w-4" />
+                {saving ? "Saving..." : "Save Session"}
+              </PrimaryButton>
             </DialogFooter>
           </div>
         )}

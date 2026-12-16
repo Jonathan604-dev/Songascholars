@@ -1,5 +1,5 @@
 import { DEFAULT_PERMISSION_MATRIX } from "@/lib/permissions/permission-matrix";
-import type { PlatformDemoSettings } from "@/lib/mock-data/seed";
+import type { PlatformDemoSettings } from "@/lib/types/live-database";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { simulateLatency } from "./service-utils";
 import type { PermissionMatrix, RoleKey, User } from "@/types";

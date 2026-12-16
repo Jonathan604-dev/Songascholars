@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { StudentQuizDialog } from "@/features/student/StudentQuizDialog";
 import {
   useStudentWorkspace,
   type StudentAssignmentItem,
@@ -44,10 +45,9 @@ export default function ApplicantAssignmentsPage() {
   const [activeQuiz, setActiveQuiz] = React.useState<StudentQuizItem | null>(
     null
   );
-  const [quizAnswers, setQuizAnswers] = React.useState<Record<string, number>>(
-    {}
+  const [quizDialogMode, setQuizDialogMode] = React.useState<"take" | "review">(
+    "take"
   );
-  const [submittingQuiz, setSubmittingQuiz] = React.useState(false);
 
   const assignments = data?.assignments ?? [];
   const quizzes = data?.quizzes ?? [];
@@ -86,25 +86,6 @@ export default function ApplicantAssignmentsPage() {
       );
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleAttemptQuiz = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeQuiz) return;
-    setSubmittingQuiz(true);
-    try {
-      const res = await liveLearningApi.attemptQuiz(activeQuiz.id, quizAnswers);
-      await reload(true);
-      toast.success(
-        `Quiz graded: ${res.score}/${res.maxScore} (${res.percent}%) — ${res.passed ? "Passed" : "Retry"}`
-      );
-      setActiveQuiz(null);
-      setQuizAnswers({});
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not submit quiz.");
-    } finally {
-      setSubmittingQuiz(false);
     }
   };
 
@@ -308,15 +289,28 @@ export default function ApplicantAssignmentsPage() {
                           </p>
                         )}
                       </div>
-                      <PrimaryButton
-                        size="sm"
-                        onClick={() => {
-                          setActiveQuiz(q);
-                          setQuizAnswers({});
-                        }}
-                      >
-                        {q.latestAttempt ? "Retake Quiz" : "Take Quiz"}
-                      </PrimaryButton>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {q.latestAttempt && (
+                          <SecondaryButton
+                            size="sm"
+                            onClick={() => {
+                              setQuizDialogMode("review");
+                              setActiveQuiz(q);
+                            }}
+                          >
+                            View Grade &amp; Answers
+                          </SecondaryButton>
+                        )}
+                        <PrimaryButton
+                          size="sm"
+                          onClick={() => {
+                            setQuizDialogMode("take");
+                            setActiveQuiz(q);
+                          }}
+                        >
+                          {q.latestAttempt ? "Retake Quiz" : "Take Quiz"}
+                        </PrimaryButton>
+                      </div>
                     </div>
                   ))
                 )}
@@ -361,72 +355,15 @@ export default function ApplicantAssignmentsPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Take Quiz Dialog */}
-        <Dialog
-          open={Boolean(activeQuiz)}
-          onOpenChange={(open) => !open && setActiveQuiz(null)}
-        >
-          <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>{activeQuiz?.title}</DialogTitle>
-              <DialogDescription>
-                Select one option per question and submit for instant grading.
-              </DialogDescription>
-            </DialogHeader>
-            {activeQuiz && (
-              <form onSubmit={handleAttemptQuiz} className="space-y-4">
-                {activeQuiz.questions.map((q, idx) => (
-                  <div
-                    key={q.id}
-                    className="space-y-2 rounded-[8px] border border-[#E5E7EB] p-3.5"
-                  >
-                    <p className="text-sm font-bold text-[#14265B]">
-                      {idx + 1}. {q.prompt}
-                    </p>
-                    <div className="space-y-1.5">
-                      {q.options.map((opt, optIdx) => (
-                        <label
-                          key={optIdx}
-                          className="flex items-center gap-2 rounded-[6px] border border-[#E5E7EB] px-3 py-2 text-sm cursor-pointer hover:bg-[#F8FAFC]"
-                        >
-                          <input
-                            type="radio"
-                            name={`quiz-${q.id}`}
-                            checked={quizAnswers[q.id] === optIdx}
-                            onChange={() =>
-                              setQuizAnswers((prev) => ({
-                                ...prev,
-                                [q.id]: optIdx,
-                              }))
-                            }
-                          />
-                          <span>{opt}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setActiveQuiz(null)}
-                  >
-                    Cancel
-                  </Button>
-                  <PrimaryButton
-                    type="submit"
-                    size="sm"
-                    loading={submittingQuiz}
-                  >
-                    Submit Quiz
-                  </PrimaryButton>
-                </div>
-              </form>
-            )}
-          </DialogContent>
-        </Dialog>
+        {/* Instant Auto-Graded Quiz & Answer Review Dialog */}
+        <StudentQuizDialog
+          quiz={activeQuiz}
+          initialMode={quizDialogMode}
+          onClose={() => setActiveQuiz(null)}
+          onSubmitted={async () => {
+            await reload(true);
+          }}
+        />
       </DashboardShell>
     </DashboardRouteGuard>
   );

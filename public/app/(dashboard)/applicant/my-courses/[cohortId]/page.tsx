@@ -47,6 +47,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { StudentQuizDialog } from "@/features/student/StudentQuizDialog";
 import {
   useStudentWorkspace,
   type StudentAssignmentItem,
@@ -127,8 +128,7 @@ export default function CourseClassroomPage() {
 
   // Quiz Modal state
   const [activeQuiz, setActiveQuiz] = React.useState<StudentQuizItem | null>(null);
-  const [quizAnswers, setQuizAnswers] = React.useState<Record<string, number>>({});
-  const [submittingQuiz, setSubmittingQuiz] = React.useState(false);
+  const [quizDialogMode, setQuizDialogMode] = React.useState<"take" | "review">("take");
 
   // Assignment Submission Modal state
   const [submitTarget, setSubmitTarget] = React.useState<StudentAssignmentItem | null>(null);
@@ -207,25 +207,39 @@ export default function CourseClassroomPage() {
     [chapterGroups]
   );
 
-  // Initialize selected lesson (respecting ?lesson= query param or first incomplete lesson)
+  const isLessonLockedForLearner = React.useCallback(
+    (lesson: StudentMaterialItem, flatIdx: number) => {
+      if (flatIdx <= 0 || lesson.completed) return false;
+      for (let i = 0; i < flatIdx; i += 1) {
+        const prev = orderedFlatLessons[i];
+        if (prev && !prev.completed) return true;
+      }
+      return false;
+    },
+    [orderedFlatLessons]
+  );
+
+  // Initialize selected lesson (respecting ?lesson= only if unlocked, else first incomplete session)
   React.useEffect(() => {
     if (orderedFlatLessons.length === 0) return;
-    if (
-      selectedLessonId &&
-      orderedFlatLessons.some((l) => l.id === selectedLessonId)
-    ) {
-      return;
+    if (selectedLessonId) {
+      const selIdx = orderedFlatLessons.findIndex((l) => l.id === selectedLessonId);
+      const sel = selIdx >= 0 ? orderedFlatLessons[selIdx] : null;
+      if (sel && !isLessonLockedForLearner(sel, selIdx)) {
+        return;
+      }
     }
-    if (
-      requestedLessonId &&
-      orderedFlatLessons.some((l) => l.id === requestedLessonId)
-    ) {
-      setSelectedLessonId(requestedLessonId);
-      return;
+    if (requestedLessonId) {
+      const reqIdx = orderedFlatLessons.findIndex((l) => l.id === requestedLessonId);
+      const reqLesson = reqIdx >= 0 ? orderedFlatLessons[reqIdx] : null;
+      if (reqLesson && !isLessonLockedForLearner(reqLesson, reqIdx)) {
+        setSelectedLessonId(reqLesson.id);
+        return;
+      }
     }
     const firstIncomplete = orderedFlatLessons.find((l) => !l.completed);
     setSelectedLessonId((firstIncomplete ?? orderedFlatLessons[0]).id);
-  }, [orderedFlatLessons, requestedLessonId, selectedLessonId]);
+  }, [orderedFlatLessons, requestedLessonId, selectedLessonId, isLessonLockedForLearner]);
 
   // Expand all chapters by default
   React.useEffect(() => {
@@ -288,23 +302,29 @@ export default function CourseClassroomPage() {
     }
   };
 
-  const isLessonLockedForLearner = (lesson: StudentMaterialItem, flatIdx: number) => {
-    if (!lesson.isLocked || flatIdx <= 0) return false;
-    const prev = orderedFlatLessons[flatIdx - 1];
-    return prev ? !prev.completed : false;
-  };
-
   const handleMarkComplete = async (lesson: StudentMaterialItem) => {
     setCompletingId(lesson.id);
     try {
       const res = await liveLearningApi.completeMaterial(lesson.id);
       await reload(true);
-      toast.success(
-        `Lesson completed! Course progress is now ${res.progressPercent}%.`
-      );
+      const currentIdx = orderedFlatLessons.findIndex((l) => l.id === lesson.id);
+      const upcoming =
+        currentIdx >= 0 && currentIdx < orderedFlatLessons.length - 1
+          ? orderedFlatLessons[currentIdx + 1]
+          : null;
+      if (upcoming) {
+        setSelectedLessonId(upcoming.id);
+        toast.success(
+          `Session completed (${res.progressPercent}%). Next session "${upcoming.title}" is now unlocked!`
+        );
+      } else {
+        toast.success(
+          `Session completed! Course progress is now ${res.progressPercent}%.`
+        );
+      }
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not mark lesson complete."
+        err instanceof Error ? err.message : "Could not mark session complete."
       );
     } finally {
       setCompletingId(null);
@@ -342,28 +362,6 @@ export default function CourseClassroomPage() {
           err instanceof Error ? err.message : "Could not download file."
         );
       }
-    }
-  };
-
-  const handleSubmitQuiz = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeQuiz) return;
-    setSubmittingQuiz(true);
-    try {
-      const res = await liveLearningApi.attemptQuiz(activeQuiz.id, quizAnswers);
-      await reload(true);
-      toast.success(
-        res.passed
-          ? `Quiz passed! Score: ${res.score}/${res.maxScore} (${res.percent}%).`
-          : `Quiz submitted. Score: ${res.score}/${res.maxScore} (${res.percent}%).`
-      );
-      setActiveQuiz(null);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not submit quiz."
-      );
-    } finally {
-      setSubmittingQuiz(false);
     }
   };
 
@@ -480,7 +478,7 @@ export default function CourseClassroomPage() {
                     Course Curriculum
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="p-2 max-h-[680px] overflow-y-auto space-y-2">
+                <CardContent className="p-2 max-h-[300px] lg:max-h-[680px] overflow-y-auto space-y-2">
                   {chapterGroups.length === 0 ? (
                     <p className="p-4 text-center text-xs text-slate-500">
                       Lessons will appear here once published by your instructor.
@@ -530,8 +528,20 @@ export default function CourseClassroomPage() {
                                   <li key={lesson.id}>
                                     <button
                                       type="button"
-                                      disabled={locked}
-                                      onClick={() => setSelectedLessonId(lesson.id)}
+                                      onClick={() => {
+                                        if (locked) {
+                                          const blocking = orderedFlatLessons.find(
+                                            (x, idx) => idx < flatIdx && !x.completed
+                                          );
+                                          toast.info(
+                                            blocking
+                                              ? `Complete "${blocking.title}" first to unlock this session.`
+                                              : "Complete the previous session first to unlock this session."
+                                          );
+                                          return;
+                                        }
+                                        setSelectedLessonId(lesson.id);
+                                      }}
                                       className={cn(
                                         "w-full flex items-start gap-2 px-3 py-2.5 text-left text-xs transition-colors",
                                         isActive
@@ -559,20 +569,24 @@ export default function CourseClassroomPage() {
                                       )}
                                       <div className="min-w-0 flex-1">
                                         <p className="line-clamp-2 leading-snug">
+                                          <span className="font-semibold">
+                                            Session {flatIdx + 1}:
+                                          </span>{" "}
                                           {lesson.title}
                                         </p>
-                                        {lesson.durationMinutes && (
-                                          <p
-                                            className={cn(
-                                              "text-[10px] mt-0.5",
-                                              isActive
-                                                ? "text-white/85"
-                                                : "text-slate-400"
-                                            )}
-                                          >
-                                            {lesson.durationMinutes} min
-                                          </p>
-                                        )}
+                                        <div
+                                          className={cn(
+                                            "flex items-center gap-2 text-[10px] mt-0.5",
+                                            isActive
+                                              ? "text-white/85"
+                                              : "text-slate-400"
+                                          )}
+                                        >
+                                          {lesson.durationMinutes && (
+                                            <span>{lesson.durationMinutes} min</span>
+                                          )}
+                                          {locked && <span>Locked</span>}
+                                        </div>
                                       </div>
                                     </button>
                                   </li>
@@ -853,13 +867,28 @@ export default function CourseClassroomPage() {
                       <SecondaryButton
                         type="button"
                         size="sm"
-                        disabled={!nextLesson}
-                        onClick={() =>
-                          nextLesson && setSelectedLessonId(nextLesson.id)
+                        disabled={!nextLesson || !activeLesson.completed}
+                        title={
+                          nextLesson && !activeLesson.completed
+                            ? "Complete this session first to unlock the next session"
+                            : undefined
                         }
+                        onClick={() => {
+                          if (!nextLesson) return;
+                          if (!activeLesson.completed) {
+                            toast.info(
+                              "Please complete the current session first to unlock the next session."
+                            );
+                            return;
+                          }
+                          setSelectedLessonId(nextLesson.id);
+                        }}
                         className="gap-1"
                       >
-                        Next
+                        {nextLesson && !activeLesson.completed ? (
+                          <Lock className="h-3.5 w-3.5" />
+                        ) : null}
+                        Next Session
                         <ChevronRight className="h-4 w-4" />
                       </SecondaryButton>
                     </div>
@@ -1033,22 +1062,37 @@ export default function CourseClassroomPage() {
                                 {q.questionCount} questions · Pass {q.passingScore}%
                               </p>
                               {q.latestAttempt && (
-                                <p className="text-[11px] font-semibold text-emerald-700">
+                                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                                   Latest: {q.latestAttempt.score}/{q.latestAttempt.maxScore}{" "}
-                                  ({q.latestAttempt.passed ? "Passed" : "Retry"})
+                                  ({q.latestAttempt.passed ? "Passed" : "Not Passed"})
                                 </p>
                               )}
-                              <PrimaryButton
-                                type="button"
-                                size="sm"
-                                onClick={() => {
-                                  setActiveQuiz(q);
-                                  setQuizAnswers({});
-                                }}
-                                className="h-7 w-full text-xs"
-                              >
-                                {q.latestAttempt ? "Retake Quiz" : "Take Quiz"}
-                              </PrimaryButton>
+                              <div className="flex flex-wrap gap-1.5">
+                                {q.latestAttempt && (
+                                  <SecondaryButton
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => {
+                                      setQuizDialogMode("review");
+                                      setActiveQuiz(q);
+                                    }}
+                                    className="h-7 flex-1 text-xs"
+                                  >
+                                    View Grade &amp; Answers
+                                  </SecondaryButton>
+                                )}
+                                <PrimaryButton
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => {
+                                    setQuizDialogMode("take");
+                                    setActiveQuiz(q);
+                                  }}
+                                  className="h-7 flex-1 text-xs"
+                                >
+                                  {q.latestAttempt ? "Retake Quiz" : "Take Quiz"}
+                                </PrimaryButton>
+                              </div>
                             </div>
                           ))
                         )}
@@ -1141,66 +1185,15 @@ export default function CourseClassroomPage() {
           </div>
         )}
 
-        {/* Quiz Runner Modal */}
-        <Dialog
-          open={Boolean(activeQuiz)}
-          onOpenChange={(open) => !open && setActiveQuiz(null)}
-        >
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="text-[#14265B] dark:text-slate-100">
-                {activeQuiz?.title}
-              </DialogTitle>
-              <DialogDescription>
-                {activeQuiz?.description || "Select the best answer for each question."}
-              </DialogDescription>
-            </DialogHeader>
-            {activeQuiz && (
-              <form onSubmit={handleSubmitQuiz} className="space-y-4">
-                {activeQuiz.questions.map((q, idx) => (
-                  <div
-                    key={q.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-2"
-                  >
-                    <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-                      {idx + 1}. {q.prompt}
-                    </p>
-                    <div className="space-y-1.5">
-                      {q.options.map((opt, oIdx) => (
-                        <label
-                          key={oIdx}
-                          className="flex items-center gap-2 rounded-lg border border-slate-100 dark:border-slate-800 px-3 py-2 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
-                        >
-                          <input
-                            type="radio"
-                            name={`q-${q.id}`}
-                            checked={quizAnswers[q.id] === oIdx}
-                            onChange={() =>
-                              setQuizAnswers((prev) => ({ ...prev, [q.id]: oIdx }))
-                            }
-                            className="accent-[#EF863E]"
-                          />
-                          <span>{opt}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                <DialogFooter>
-                  <SecondaryButton
-                    type="button"
-                    onClick={() => setActiveQuiz(null)}
-                  >
-                    Cancel
-                  </SecondaryButton>
-                  <PrimaryButton type="submit" disabled={submittingQuiz}>
-                    {submittingQuiz ? "Submitting..." : "Submit Quiz"}
-                  </PrimaryButton>
-                </DialogFooter>
-              </form>
-            )}
-          </DialogContent>
-        </Dialog>
+        {/* Instant Auto-Graded Quiz & Answer Review Dialog */}
+        <StudentQuizDialog
+          quiz={activeQuiz}
+          initialMode={quizDialogMode}
+          onClose={() => setActiveQuiz(null)}
+          onSubmitted={async () => {
+            await reload(true);
+          }}
+        />
 
         {/* Assignment Submission Modal */}
         <Dialog

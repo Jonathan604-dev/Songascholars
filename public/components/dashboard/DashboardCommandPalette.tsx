@@ -15,7 +15,7 @@ import { ROLES_CONFIG } from "@/lib/config/roles.config";
 import { can } from "@/lib/permissions/can";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import type { RoleKey, User } from "@/types";
-import type { DemoDatabase } from "@/lib/mock-data/seed";
+import type { DemoDatabase } from "@/lib/types/live-database";
 
 export interface CommandSearchResult {
   id: string;

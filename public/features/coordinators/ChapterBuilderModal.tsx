@@ -137,8 +137,40 @@ export function ChapterBuilderModal({
     "details" | "video" | "content" | "resources"
   >("details");
   const [quizModalOpen, setQuizModalOpen] = React.useState(false);
+  const [quizTargetContext, setQuizTargetContext] = React.useState<{
+    chapterId?: string | null;
+    lessonId?: string | null;
+    autoCreate?: boolean;
+  }>({});
   const [assignmentModalOpen, setAssignmentModalOpen] = React.useState(false);
+  const [assignmentTargetContext, setAssignmentTargetContext] = React.useState<{
+    chapterId?: string | null;
+    lessonId?: string | null;
+    autoCreate?: boolean;
+  }>({});
   const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const openQuizBuilder = (
+    chapterId?: string | null,
+    lessonId?: string | null,
+    autoCreate = false
+  ) => {
+    setQuizTargetContext({ chapterId: chapterId ?? null, lessonId: lessonId ?? null, autoCreate });
+    setQuizModalOpen(true);
+  };
+
+  const openAssignmentBuilder = (
+    chapterId?: string | null,
+    lessonId?: string | null,
+    autoCreate = false
+  ) => {
+    setAssignmentTargetContext({
+      chapterId: chapterId ?? null,
+      lessonId: lessonId ?? null,
+      autoCreate,
+    });
+    setAssignmentModalOpen(true);
+  };
 
   const loadCurriculum = React.useCallback(async () => {
     if (!cohort?.id) return;
@@ -464,7 +496,7 @@ export function ChapterBuilderModal({
                 <SecondaryButton
                   type="button"
                   size="sm"
-                  onClick={() => setAssignmentModalOpen(true)}
+                  onClick={() => openAssignmentBuilder(null, null, false)}
                   className="gap-1.5"
                 >
                   <FileCheck2 className="h-4 w-4 text-[#EF863E]" />
@@ -473,7 +505,7 @@ export function ChapterBuilderModal({
                 <SecondaryButton
                   type="button"
                   size="sm"
-                  onClick={() => setQuizModalOpen(true)}
+                  onClick={() => openQuizBuilder(null, null, false)}
                   className="gap-1.5"
                 >
                   <ClipboardCheck className="h-4 w-4 text-[#EF863E]" />
@@ -504,7 +536,7 @@ export function ChapterBuilderModal({
             </div>
             <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Total Lessons
+                Total Sessions
               </p>
               <p className="text-xl font-bold text-[#14265B] dark:text-slate-100">
                 {lessons.length}
@@ -512,12 +544,21 @@ export function ChapterBuilderModal({
             </div>
             <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Video Lessons
+                Video Sessions
               </p>
               <p className="text-xl font-bold text-[#EF863E]">
                 {lessons.filter((l) => l.type === "video").length}
               </p>
             </div>
+          </div>
+
+          {/* Sequential Progression Notice */}
+          <div className="flex items-start gap-2.5 rounded-lg border border-[#14265B]/15 dark:border-slate-700 bg-[#14265B]/5 dark:bg-slate-800/60 px-3.5 py-2.5 text-xs text-[#14265B] dark:text-slate-200">
+            <Lock className="h-4 w-4 text-[#EF863E] shrink-0 mt-0.5" />
+            <p>
+              <span className="font-semibold">Sequential Session Lock Active:</span>{" "}
+              Add as many chapters and sessions as needed. Learners study session by session in the exact order below and cannot skip ahead until they complete the previous session.
+            </p>
           </div>
 
           {/* Create / Edit Chapter Form */}
@@ -696,7 +737,7 @@ export function ChapterBuilderModal({
                           </span>
                           <Badge variant="outline" className="shrink-0 text-[11px]">
                             {chLessons.length}{" "}
-                            {chLessons.length === 1 ? "lesson" : "lessons"}
+                            {chLessons.length === 1 ? "session" : "sessions"}
                           </Badge>
                         </button>
                       </div>
@@ -740,11 +781,11 @@ export function ChapterBuilderModal({
                           variant="ghost"
                           size="sm"
                           onClick={() => openAddLessonModal(chapter)}
-                          title="Add lesson inside chapter"
+                          title="Add session inside chapter"
                           className="h-7 px-2 text-xs gap-1 text-[#C26227] hover:text-[#14265B]"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          Lesson
+                          Session
                         </Button>
                         <Button
                           type="button"
@@ -797,27 +838,43 @@ export function ChapterBuilderModal({
                           </div>
                         )}
 
-                        {/* Lessons List inside Chapter */}
+                        {/* Sessions List inside Chapter */}
                         {chLessons.length === 0 ? (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 py-1">
-                            No lessons in this chapter yet. Click &ldquo;+ Lesson&rdquo; to open the Lesson &amp; Video Builder.
-                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 px-3 py-2.5">
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              No sessions in this chapter yet. Add Session 1 to start this chapter.
+                            </p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openAddLessonModal(chapter)}
+                              className="h-7 px-2.5 text-xs gap-1 border-[#EF863E] text-[#C26227] hover:bg-[#EF863E]/10"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Add Session 1
+                            </Button>
+                          </div>
                         ) : (
-                          <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-100 dark:border-slate-800">
-                            {chLessons.map((lesson, lIdx) => (
-                              <div
-                                key={lesson.id}
-                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#14265B]/10 dark:bg-slate-800">
-                                    <LessonTypeIcon type={lesson.type} />
-                                  </span>
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5">
-                                      <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                        {lIdx + 1}. {lesson.title}
-                                      </p>
+                          <div className="space-y-2">
+                            <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-100 dark:border-slate-800">
+                              {chLessons.map((lesson, lIdx) => (
+                                <div
+                                  key={lesson.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#14265B]/10 dark:bg-slate-800">
+                                      <LessonTypeIcon type={lesson.type} />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="shrink-0 rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-[#14265B] dark:text-slate-200">
+                                          Session {lIdx + 1}
+                                        </span>
+                                        <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                          {lesson.title}
+                                        </p>
                                       {lesson.isLocked && (
                                         <Lock
                                           className="h-3 w-3 text-amber-600 shrink-0"
@@ -894,6 +951,32 @@ export function ChapterBuilderModal({
                                     variant="ghost"
                                     size="sm"
                                     onClick={() =>
+                                      openQuizBuilder(chapter.id, lesson.id, true)
+                                    }
+                                    title="Add quiz for this session"
+                                    className="h-7 px-2 text-[11px] gap-1 text-[#14265B] dark:text-slate-200"
+                                  >
+                                    <ClipboardCheck className="h-3.5 w-3.5 text-[#EF863E]" />
+                                    Quiz
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
+                                      openAssignmentBuilder(chapter.id, lesson.id, true)
+                                    }
+                                    title="Add assignment for this session"
+                                    className="h-7 px-2 text-[11px] gap-1 text-[#14265B] dark:text-slate-200"
+                                  >
+                                    <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
+                                    Assign
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
                                       openEditLessonModal(chapter, lesson, "resources")
                                     }
                                     title="Attach downloadable files"
@@ -937,6 +1020,41 @@ export function ChapterBuilderModal({
                                 </div>
                               </div>
                             ))}
+                            </div>
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openQuizBuilder(chapter.id, null, true)}
+                                className="h-7 px-2.5 text-xs gap-1"
+                              >
+                                <ClipboardCheck className="h-3.5 w-3.5 text-[#EF863E]" />
+                                Add Chapter Quiz
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  openAssignmentBuilder(chapter.id, null, true)
+                                }
+                                className="h-7 px-2.5 text-xs gap-1"
+                              >
+                                <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
+                                Add Chapter Assignment
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openAddLessonModal(chapter)}
+                                className="h-7 px-2.5 text-xs gap-1 border-[#EF863E]/60 text-[#C26227] hover:bg-[#EF863E]/10 dark:text-orange-300"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                Add Session {chLessons.length + 1}
+                              </Button>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1007,6 +1125,14 @@ export function ChapterBuilderModal({
           editingLesson={editingLesson}
           initialTab={lessonInitialTab}
           nextLessonOrder={nextOrderForTarget}
+          onAddQuiz={(cId, lId) => {
+            setLessonModalOpen(false);
+            openQuizBuilder(cId, lId, true);
+          }}
+          onAddAssignment={(cId, lId) => {
+            setLessonModalOpen(false);
+            openAssignmentBuilder(cId, lId, true);
+          }}
           onSaved={async () => {
             await loadCurriculum();
             await onChanged();
@@ -1021,6 +1147,14 @@ export function ChapterBuilderModal({
           onOpenChange={setQuizModalOpen}
           cohort={cohort}
           chapters={chapters.map((c) => ({ id: c.id, title: c.title }))}
+          lessons={lessons.map((l) => ({
+            id: l.id,
+            chapterId: l.chapterId,
+            title: l.title,
+          }))}
+          defaultChapterId={quizTargetContext.chapterId}
+          defaultLessonId={quizTargetContext.lessonId}
+          autoOpenCreate={quizTargetContext.autoCreate}
           onChanged={onChanged}
         />
       )}
@@ -1032,6 +1166,14 @@ export function ChapterBuilderModal({
           onOpenChange={setAssignmentModalOpen}
           cohort={cohort}
           chapters={chapters.map((c) => ({ id: c.id, title: c.title }))}
+          lessons={lessons.map((l) => ({
+            id: l.id,
+            chapterId: l.chapterId,
+            title: l.title,
+          }))}
+          defaultChapterId={assignmentTargetContext.chapterId}
+          defaultLessonId={assignmentTargetContext.lessonId}
+          autoOpenCreate={assignmentTargetContext.autoCreate}
           onChanged={onChanged}
         />
       )}

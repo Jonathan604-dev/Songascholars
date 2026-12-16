@@ -24,6 +24,7 @@ export interface StudentCatalogCourse {
   id: string;
   slug: string;
   title: string;
+  cohortId?: string | null;
   programId: string;
   programName: string;
   programShortName: string;
@@ -161,6 +162,8 @@ export interface StudentMaterialItem {
 export interface StudentAssignmentItem {
   id: string;
   cohortId: string;
+  chapterId?: string | null;
+  lessonId?: string | null;
   cohortName: string;
   title: string;
   description: string;
@@ -177,26 +180,45 @@ export interface StudentAssignmentItem {
   } | null;
 }
 
+export interface StudentQuizQuestion {
+  id: string;
+  type?: string;
+  prompt: string;
+  options: string[];
+  marks?: number;
+  matchingLeft?: string[];
+  matchingRightOptions?: string[];
+  // Only present AFTER the learner submits an attempt
+  correctIndex?: number | null;
+  correctIndices?: number[] | null;
+  acceptedAnswers?: string[] | null;
+  matchingPairs?: Array<{ left: string; right: string }> | null;
+  explanation?: string | null;
+}
+
 export interface StudentQuizItem {
   id: string;
   cohortId: string;
+  chapterId?: string | null;
+  lessonId?: string | null;
   cohortName: string;
   title: string;
   description: string;
   passingScore: number;
+  maxAttempts?: number;
+  timeLimitMinutes?: number | null;
+  allowAnswerReview?: boolean;
   questionCount: number;
-  questions: {
-    id: string;
-    prompt: string;
-    options: string[];
-    correctIndex?: number;
-  }[];
+  questions: StudentQuizQuestion[];
   latestAttempt: {
     id: string;
     score: number;
     maxScore: number;
+    percentage?: number;
     passed: boolean;
-    answers: Record<string, number>;
+    gradingStatus?: string;
+    feedback?: string | null;
+    answers: Record<string, unknown>;
     submittedAt: string;
   } | null;
   attemptsCount: number;

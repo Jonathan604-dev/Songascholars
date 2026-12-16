@@ -2,6 +2,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.js";
 import {
+  approveAndIssueLearnerCertificate,
   approveCertificate,
   attemptQuiz,
   completeMaterial,
@@ -19,7 +20,9 @@ import {
   deleteMaterial,
   deleteQuiz,
   duplicateMaterial,
+  enrollInCatalogCourse,
   evaluateCourseCompletionRules,
+  getAdminAssessmentsHub,
   getCohortProgress,
   getMyCohorts,
   getSessionAttendance,
@@ -27,6 +30,7 @@ import {
   gradeQuizAttempt,
   gradeSubmission,
   issueCertificate,
+  listAdminCertificatesQueue,
   listAnnouncements,
   listAssessments,
   listAssignments,
@@ -36,6 +40,7 @@ import {
   listDirectMessages,
   listLessonResources,
   listMaterials,
+  listMessageContacts,
   listQuizResults,
   listQuizzes,
   listSessionFeedback,
@@ -444,6 +449,36 @@ export async function listCertificatesController(req: Request, res: Response, ne
   }
 }
 
+export async function listAdminCertificatesQueueController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await listAdminCertificatesQueue(requireUser(req));
+    sendCachedJson(req, res, data, "private, no-cache");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function approveLearnerCertificateController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const result = await approveAndIssueLearnerCertificate(
+      requireUser(req),
+      String(req.body.participantId),
+      String(req.body.cohortId)
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function approveCertificateController(req: Request, res: Response, next: NextFunction) {
   try {
     const updated = await approveCertificate(requireUser(req), String(req.params.id));
@@ -505,7 +540,16 @@ export async function createAnnouncementController(req: Request, res: Response, 
 export async function listDirectMessagesController(req: Request, res: Response, next: NextFunction) {
   try {
     const items = await listDirectMessages(requireUser(req));
-    res.json({ items });
+    sendCachedJson(req, res, { items }, "private, no-cache");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listMessageContactsController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const items = await listMessageContacts(requireUser(req));
+    sendCachedJson(req, res, { items }, "private, no-cache");
   } catch (err) {
     next(err);
   }
@@ -612,6 +656,35 @@ export async function gradeQuizAttemptController(req: Request, res: Response, ne
       req.body
     );
     res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getAdminAssessmentsHubController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await getAdminAssessmentsHub(requireUser(req));
+    sendCachedJson(req, res, data, "private, no-cache");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function enrollInCatalogCourseController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const result = await enrollInCatalogCourse(
+      requireUser(req),
+      String(req.params.id)
+    );
+    res.status(201).json(result);
   } catch (err) {
     next(err);
   }
