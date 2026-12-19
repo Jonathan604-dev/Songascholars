@@ -53,7 +53,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
-import { COURSE_FILE_ACCEPT, uploadCourseFile } from "@/lib/api/course-upload";
+import {
+  COURSE_FILE_ACCEPT,
+  UploadCancelledError,
+  describeUploadProgress,
+  uploadCourseFile,
+} from "@/lib/api/course-upload";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { slugify } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
@@ -141,6 +146,10 @@ interface DraftChapterLesson {
   uploadingCaptions?: boolean;
   attachments: DraftLessonAttachment[];
   uploadingAttachment?: boolean;
+  /** Live progress of the main lesson file upload */
+  uploadPercent?: number;
+  uploadProgressText?: string;
+  attachmentProgressText?: string;
 }
 
 interface DraftQuizQuestion {
@@ -204,6 +213,38 @@ type WizardStep =
   | "assignments"
   | "certificates"
   | "publish";
+
+/** Runs async jobs with at most `limit` in flight (keeps the API/DB pool healthy). */
+function createLimiter(limit: number) {
+  let active = 0;
+  const queue: Array<() => void> = [];
+  const next = () => {
+    if (active >= limit) return;
+    const job = queue.shift();
+    if (!job) return;
+    active += 1;
+    job();
+  };
+  return <T,>(fn: () => Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      queue.push(() => {
+        fn()
+          .then(resolve, reject)
+          .finally(() => {
+            active -= 1;
+            next();
+          });
+      });
+      next();
+    });
+}
+
+/** Stable fingerprint of a draft item (ignores transient upload state). */
+function draftSignature(item: unknown, order: number): string {
+  return `${order}|${JSON.stringify(item, (key, value) =>
+    /^(uploading|upload|attachmentProgress)/i.test(key) ? undefined : value
+  )}`;
+}
 
 /** One item per line (keeps commas inside a sentence). */
 function splitLinesOnly(val: string): string[] {
@@ -345,6 +386,14 @@ export function CourseEditorModal({
   // (keyed by draft tempId, plus "__course" / "__cohort" / "__kickoff"), so a
   // retry after a partial failure updates them instead of creating duplicates.
   const syncedIdsRef = React.useRef(new Map<string, string>());
+  // Cancel handles for in-flight lesson file uploads (by lesson tempId)
+  const uploadAbortRef = React.useRef(new Map<string, AbortController>());
+  // Fingerprint of each item as last loaded from / saved to the server, so a
+  // save only sends the chapters, lessons, quizzes and assignments that changed.
+  const savedSignatureRef = React.useRef(new Map<string, string>());
+  React.useEffect(() => {
+    if (open) savedSignatureRef.current = new Map();
+  }, [open, editingCourse?.id]);
   React.useEffect(() => {
     if (open) syncedIdsRef.current = new Map();
   }, [open, editingCourse]);
@@ -772,6 +821,12 @@ export function CourseEditorModal({
           setDraftLessons(mappedLessons);
           setDraftQuizzes(mappedQuizzes);
           setDraftAssignments(mappedAssignments);
+          const sigs = new Map<string, string>();
+          mappedChapters.forEach((c, i) => sigs.set(c.tempId, draftSignature(c, i)));
+          mappedLessons.forEach((l, i) => sigs.set(l.tempId, draftSignature(l, i)));
+          mappedQuizzes.forEach((q) => sigs.set(q.tempId, draftSignature(q, 0)));
+          mappedAssignments.forEach((a) => sigs.set(a.tempId, draftSignature(a, 0)));
+          savedSignatureRef.current = sigs;
         })
         .catch(() => undefined)
         .finally(() => {
@@ -868,12 +923,25 @@ export function CourseEditorModal({
     setDraftLessons((prev) => prev.map((x) => (x.tempId === tempId ? { ...x, ...patch } : x)));
 
   const handleUploadDraftFile = async (tempId: string, file: File) => {
-    patchLesson(tempId, { uploading: true });
+    const controller = new AbortController();
+    uploadAbortRef.current.get(tempId)?.abort();
+    uploadAbortRef.current.set(tempId, controller);
+    patchLesson(tempId, { uploading: true, uploadPercent: 0, uploadProgressText: "Starting upload…" });
+    let lastPercent = -1;
     try {
       const lesson = draftLessons.find((x) => x.tempId === tempId);
       const uploaded = await uploadCourseFile(file, {
         category: file.type.startsWith("video/") ? "course_video" : "course_material",
         alt: lesson?.title,
+        signal: controller.signal,
+        onProgress: (percent, detail) => {
+          if (percent === lastPercent) return;
+          lastPercent = percent;
+          patchLesson(tempId, {
+            uploadPercent: percent,
+            uploadProgressText: describeUploadProgress(detail),
+          });
+        },
       });
       setDraftLessons((prev) =>
         prev.map((x) =>
@@ -881,6 +949,8 @@ export function CourseEditorModal({
             ? {
                 ...x,
                 uploading: false,
+                uploadPercent: undefined,
+                uploadProgressText: undefined,
                 mediaId: uploaded.mediaId,
                 uploadedFileName: file.name,
                 url: uploaded.url || x.url,
@@ -891,9 +961,19 @@ export function CourseEditorModal({
       );
       toast.success(`Uploaded "${file.name}".`);
     } catch (err) {
-      patchLesson(tempId, { uploading: false });
-      toast.error(err instanceof Error && err.message ? err.message : "Upload failed. You can also paste a video or file link.");
+      patchLesson(tempId, { uploading: false, uploadPercent: undefined, uploadProgressText: undefined });
+      if (err instanceof UploadCancelledError) {
+        toast.info(`Upload of "${file.name}" cancelled.`);
+      } else {
+        toast.error(err instanceof Error && err.message ? err.message : "Upload failed. You can also paste a video or file link.");
+      }
+    } finally {
+      if (uploadAbortRef.current.get(tempId) === controller) uploadAbortRef.current.delete(tempId);
     }
+  };
+
+  const cancelDraftFileUpload = (tempId: string) => {
+    uploadAbortRef.current.get(tempId)?.abort();
   };
 
   const handleUploadDraftImage = async (tempId: string, file: File) => {
@@ -1465,7 +1545,15 @@ export function CourseEditorModal({
   const handleUploadLessonAttachment = async (tempId: string, file: File) => {
     patchLesson(tempId, { uploadingAttachment: true });
     try {
-      const uploaded = await uploadCourseFile(file, { category: "lesson_resource" });
+      let lastPercent = -1;
+      const uploaded = await uploadCourseFile(file, {
+        category: "lesson_resource",
+        onProgress: (percent, detail) => {
+          if (percent === lastPercent) return;
+          lastPercent = percent;
+          patchLesson(tempId, { attachmentProgressText: describeUploadProgress(detail) });
+        },
+      });
       const ext = file.name.split(".").pop()?.toLowerCase() || "file";
       setDraftLessons((prev) =>
         prev.map((x) =>
@@ -1473,6 +1561,7 @@ export function CourseEditorModal({
             ? {
                 ...x,
                 uploadingAttachment: false,
+                attachmentProgressText: undefined,
                 attachments: [
                   ...x.attachments,
                   {
@@ -1490,7 +1579,7 @@ export function CourseEditorModal({
       );
       toast.success(`Attached "${file.name}" to lesson.`);
     } catch (err) {
-      patchLesson(tempId, { uploadingAttachment: false });
+      patchLesson(tempId, { uploadingAttachment: false, attachmentProgressText: undefined });
       toast.error(err instanceof Error && err.message ? err.message : "Could not upload the file.");
     }
   };
@@ -1507,6 +1596,21 @@ export function CourseEditorModal({
   };
 
   const submitCourse = async (overridePublishStatus?: "draft" | "published") => {
+    const uploadsInFlight =
+      draftLessons.filter(
+        (l) => l.uploading || l.uploadingImage || l.uploadingCaptions || l.uploadingAttachment
+      ).length +
+      draftQuizzes.reduce(
+        (n, q) => n + q.questions.filter((qq) => qq.uploadingImage).length,
+        0
+      ) +
+      draftAssignments.filter((a) => a.uploadingStarter).length;
+    if (uploadsInFlight > 0) {
+      toast.error(
+        `Please wait: ${uploadsInFlight} file upload${uploadsInFlight === 1 ? " is" : "s are"} still in progress. Save once ${uploadsInFlight === 1 ? "it finishes" : "they finish"} so the files are included.`
+      );
+      return;
+    }
     if (!program) {
       toast.error("Program scope is still loading. Please try again.");
       return;
@@ -1605,7 +1709,10 @@ export function CourseEditorModal({
             Math.min(100, Math.round(Number(minOverallScore) || 70))
           ),
         },
-        ...(coverImage.trim() ? { coverImageUrl: coverImage.trim() } : {}),
+        ...(coverImage.trim() &&
+        !(editingCourse && coverImage.trim() === (editingCourse.coverImage ?? "").trim())
+          ? { coverImageUrl: coverImage.trim() }
+          : {}),
       };
 
       const synced = syncedIdsRef.current;
@@ -1674,31 +1781,36 @@ export function CourseEditorModal({
         }
 
         // Delete removed existing items first (children before parents)
-        for (const qId of deletedQuizIds) {
-          await liveCoordinatorApi.deleteQuiz(qId).catch(() => undefined);
-        }
-        for (const aId of deletedAssignmentIds) {
-          await liveCoordinatorApi.deleteAssignment(aId).catch(() => undefined);
-        }
-        for (const rId of deletedResourceIds) {
-          await liveCoordinatorApi.deleteLessonResource(rId).catch(() => undefined);
-        }
-        for (const lId of deletedLessonIds) {
-          await liveCoordinatorApi.deleteMaterial(lId).catch(() => undefined);
-        }
-        for (const cId of deletedChapterIds) {
-          await liveCoordinatorApi.deleteChapter(cId).catch(() => undefined);
-        }
+        // (each level runs in parallel; levels stay ordered)
+        const limit = createLimiter(5);
+        const savedSigs = savedSignatureRef.current;
+        const isUnchanged = (tempId: string, item: unknown, order: number) =>
+          savedSigs.get(tempId) === draftSignature(item, order);
+        const markSaved = (tempId: string, item: unknown, order: number) =>
+          savedSigs.set(tempId, draftSignature(item, order));
+        await Promise.all([
+          ...deletedQuizIds.map((id) => limit(() => liveCoordinatorApi.deleteQuiz(id).catch(() => undefined))),
+          ...deletedAssignmentIds.map((id) => limit(() => liveCoordinatorApi.deleteAssignment(id).catch(() => undefined))),
+          ...deletedResourceIds.map((id) => limit(() => liveCoordinatorApi.deleteLessonResource(id).catch(() => undefined))),
+        ]);
+        await Promise.all(
+          deletedLessonIds.map((id) => limit(() => liveCoordinatorApi.deleteMaterial(id).catch(() => undefined)))
+        );
+        await Promise.all(
+          deletedChapterIds.map((id) => limit(() => liveCoordinatorApi.deleteChapter(id).catch(() => undefined)))
+        );
 
         if (targetCohortId) {
           const realChapterIdByTemp = new Map<string, string>();
           const realChapterIdByName = new Map<string, string>();
 
-          for (let cIdx = 0; cIdx < validChapters.length; cIdx += 1) {
-            const ch = validChapters[cIdx];
+          await Promise.all(validChapters.map((ch, cIdx) => limit(async () => {
             const chExistingId = ch.existingId ?? synced.get(ch.tempId);
             try {
-              if (chExistingId) {
+              if (chExistingId && isUnchanged(ch.tempId, ch, cIdx)) {
+                realChapterIdByTemp.set(ch.tempId, chExistingId);
+                realChapterIdByName.set(ch.title.trim(), chExistingId);
+              } else if (chExistingId) {
                 await liveCoordinatorApi.updateChapter(chExistingId, {
                   title: ch.title.trim(),
                   description: ch.description.trim() || null,
@@ -1723,39 +1835,43 @@ export function CourseEditorModal({
                   realChapterIdByName.set(ch.title.trim(), createdChap.id);
                 }
               }
+              markSaved(ch.tempId, ch, cIdx);
             } catch (err) {
               failures.push(`Chapter "${ch.title.trim()}": ${errText(err)}`);
             }
-          }
+          })));
 
-          let autoOrder = validChapters.length + 1;
-          for (let i = 0; i < validLessons.length; i += 1) {
-            const l = validLessons[i];
-            const linkedChap = validChapters.find(
-              (c) => c.tempId === l.chapterTempId
-            );
-            const modName =
-              linkedChap?.title.trim() || l.moduleName.trim() || "Chapter 1";
-            let chapId =
-              realChapterIdByTemp.get(l.chapterTempId) ||
-              realChapterIdByName.get(modName);
-
-            if (!chapId) {
+          // Lessons whose module has no chapter yet: create those chapters once,
+          // before lessons are saved in parallel.
+          {
+            let autoOrder = validChapters.length + 1;
+            for (const l of validLessons) {
+              const linked = validChapters.find((c) => c.tempId === l.chapterTempId);
+              const modName = linked?.title.trim() || l.moduleName.trim() || "Chapter 1";
+              if (realChapterIdByTemp.get(l.chapterTempId) || realChapterIdByName.get(modName)) continue;
               try {
                 const createdChap = (await liveCoordinatorApi.createChapter({
                   cohortId: targetCohortId,
                   title: modName,
                   chapterOrder: autoOrder,
                 })) as { id?: string };
-                if (createdChap?.id) {
-                  chapId = createdChap.id;
-                  realChapterIdByName.set(modName, chapId);
-                }
+                if (createdChap?.id) realChapterIdByName.set(modName, createdChap.id);
               } catch {
-                // Fallback to moduleName
+                // The lesson falls back to its module name
               }
               autoOrder += 1;
             }
+          }
+
+          const lessonTasks = validLessons.map((l, i) => limit(async () => {
+            const linkedChap = validChapters.find(
+              (c) => c.tempId === l.chapterTempId
+            );
+            const modName =
+              linkedChap?.title.trim() || l.moduleName.trim() || "Chapter 1";
+            const chapId =
+              realChapterIdByTemp.get(l.chapterTempId) ||
+              realChapterIdByName.get(modName);
 
             let validUrl: string | undefined;
             if (l.url.trim()) {
@@ -1796,7 +1912,9 @@ export function CourseEditorModal({
 
             let lessonId = l.existingId ?? synced.get(l.tempId);
             try {
-            if (lessonId) {
+            if (lessonId && isUnchanged(l.tempId, l, i)) {
+              // unchanged since it was loaded or last saved
+            } else if (lessonId) {
               await liveCoordinatorApi.updateMaterial(lessonId, {
                 chapterId: chapId ?? null,
                 title: l.title.trim(),
@@ -1844,14 +1962,16 @@ export function CourseEditorModal({
             }
             } catch (err) {
               failures.push(`Lesson "${l.title.trim()}": ${errText(err)}`);
-              continue;
+              return;
             }
 
-            if (lessonId && l.attachments.length > 0) {
-              for (const att of l.attachments) {
-                if (att.existingId || synced.has(att.tempId)) continue;
+            const savedLessonId = lessonId;
+            let attachmentsOk = true;
+            if (savedLessonId && l.attachments.length > 0) {
+              await Promise.all(l.attachments.map(async (att) => {
+                if (att.existingId || synced.has(att.tempId)) return;
                 try {
-                  const createdRes = (await liveCoordinatorApi.createLessonResource(lessonId, {
+                  const createdRes = (await liveCoordinatorApi.createLessonResource(savedLessonId, {
                     fileName: att.fileName,
                     fileType: (att.fileType || "file").slice(0, 80),
                     sizeBytes: att.sizeBytes,
@@ -1862,14 +1982,16 @@ export function CourseEditorModal({
                   })) as { id?: string } | undefined;
                   synced.set(att.tempId, createdRes?.id ?? "created");
                 } catch (err) {
+                  attachmentsOk = false;
                   failures.push(`File "${att.fileName}": ${errText(err)}`);
                 }
-              }
+              }));
             }
-          }
+            if (attachmentsOk) markSaved(l.tempId, l, i);
+          }));
 
           // Sync Step 4 Quizzes
-          for (const qz of validQuizzes) {
+          const quizTasks = validQuizzes.map((qz) => limit(async () => {
             const validQuestions = qz.questions
               .filter((qq) => qq.prompt.trim().length >= 2)
               .map((qq) => {
@@ -1916,7 +2038,7 @@ export function CourseEditorModal({
                   ...(qq.imageUrl.trim() ? { imageUrl: qq.imageUrl.trim() } : {}),
                 };
               });
-            if (validQuestions.length === 0) continue;
+            if (validQuestions.length === 0) return;
             const realChapId = realChapterIdByTemp.get(qz.chapterTempId);
             const quizPayload = {
               cohortId: targetCohortId,
@@ -1935,7 +2057,9 @@ export function CourseEditorModal({
             };
             const quizId = qz.existingId ?? synced.get(qz.tempId);
             try {
-              if (quizId) {
+              if (quizId && isUnchanged(qz.tempId, qz, 0)) {
+                // unchanged
+              } else if (quizId) {
                 // cohortId is fixed at creation; the update schema rejects it
                 const { cohortId: _omitCohort, ...quizUpdate } = quizPayload;
                 void _omitCohort;
@@ -1946,13 +2070,14 @@ export function CourseEditorModal({
                   | undefined;
                 if (createdQuiz?.id) synced.set(qz.tempId, createdQuiz.id);
               }
+              markSaved(qz.tempId, qz, 0);
             } catch (err) {
               failures.push(`Quiz "${qz.title.trim()}": ${errText(err)}`);
             }
-          }
+          }));
 
           // Sync Step 5 Assignments
-          for (const asg of validAssignments) {
+          const assignmentTasks = validAssignments.map((asg) => limit(async () => {
             const realChapId = realChapterIdByTemp.get(asg.chapterTempId);
             const cleanRubric = asg.rubric
               .filter((r) => r.criterion.trim() && r.maxMarks > 0)
@@ -1994,7 +2119,9 @@ export function CourseEditorModal({
             };
             const asgId = asg.existingId ?? synced.get(asg.tempId);
             try {
-              if (asgId) {
+              if (asgId && isUnchanged(asg.tempId, asg, 0)) {
+                // unchanged
+              } else if (asgId) {
                 const { cohortId: _omitCohort, ...asgUpdate } = asgPayload;
                 void _omitCohort;
                 await liveCoordinatorApi.updateAssignment(asgId, asgUpdate);
@@ -2004,10 +2131,13 @@ export function CourseEditorModal({
                   | undefined;
                 if (createdAsg?.id) synced.set(asg.tempId, createdAsg.id);
               }
+              markSaved(asg.tempId, asg, 0);
             } catch (err) {
               failures.push(`Assignment "${asg.title.trim()}": ${errText(err)}`);
             }
-          }
+          }));
+
+          await Promise.all([...lessonTasks, ...quizTasks, ...assignmentTasks]);
 
           // Optional Kickoff / Live Orientation Session Quick-Add
           if (hasKickoffSession && !synced.has("__kickoff")) {
@@ -2840,7 +2970,7 @@ export function CourseEditorModal({
                             <Upload className="h-3.5 w-3.5 text-[#EF863E]" />
                             <span>
                               {lesson.uploading
-                                ? "Uploading..."
+                                ? `Uploading ${lesson.uploadPercent ?? 0}%`
                                 : lesson.uploadedFileName
                                 ? "Replace Local File"
                                 : "Choose Local File"}
@@ -2857,6 +2987,36 @@ export function CourseEditorModal({
                               }}
                             />
                           </label>
+                          {lesson.uploading && (
+                            <div className="space-y-1" aria-live="polite">
+                              <div
+                                className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+                                role="progressbar"
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={lesson.uploadPercent ?? 0}
+                                aria-label="Upload progress"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-[#EF863E] transition-[width] duration-300"
+                                  style={{ width: `${lesson.uploadPercent ?? 0}%` }}
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#64748B] dark:text-slate-400">
+                                <span className="truncate">{lesson.uploadProgressText}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => cancelDraftFileUpload(lesson.tempId)}
+                                  className="shrink-0 font-semibold text-red-600 hover:underline"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                              <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                                You can keep editing other parts of the course while this uploads.
+                              </p>
+                            </div>
+                          )}
                           {lesson.uploadedFileName && (
                             <p className="flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 truncate">
                               <CheckCircle2 className="h-3 w-3 shrink-0" />
@@ -2936,7 +3096,7 @@ export function CourseEditorModal({
                             <Paperclip className="h-3.5 w-3.5 text-[#EF863E]" />
                             <span>
                               {lesson.uploadingAttachment
-                                ? "Attaching..."
+                                ? `Uploading ${lesson.attachmentProgressText ?? "…"}`
                                 : "Attach PDF / Slides / ZIP"}
                             </span>
                             <input

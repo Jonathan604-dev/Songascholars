@@ -55,10 +55,52 @@ export interface UploadedCourseFile {
   mimeType: string;
 }
 
+export interface UploadProgress {
+  percent: number;
+  loadedBytes: number;
+  totalBytes: number;
+  /** Seconds until the transfer finishes, once the speed is known */
+  secondsLeft: number | null;
+}
+
+function formatMb(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return mb >= 10 ? mb.toFixed(0) : mb.toFixed(1);
+}
+
+/** e.g. "42% · 21 of 50 MB · about 12 s left" */
+export function describeUploadProgress(p: UploadProgress): string {
+  const parts = [`${p.percent}%`];
+  if (p.totalBytes > 0) parts.push(`${formatMb(p.loadedBytes)} of ${formatMb(p.totalBytes)} MB`);
+  if (p.secondsLeft !== null && p.percent < 95) {
+    const s = Math.max(1, Math.round(p.secondsLeft));
+    parts.push(s >= 90 ? `about ${Math.round(s / 60)} min left` : `about ${s} s left`);
+  } else if (p.percent >= 95) {
+    parts.push("finishing…");
+  }
+  return parts.join(" · ");
+}
+
+export class UploadCancelledError extends Error {
+  constructor() {
+    super("Upload cancelled.");
+    this.name = "UploadCancelledError";
+  }
+}
+
 export async function uploadCourseFile(
   file: File,
-  options: { category: string; alt?: string; onProgress?: (percent: number) => void }
+  options: {
+    category: string;
+    alt?: string;
+    onProgress?: (percent: number, detail: UploadProgress) => void;
+    /** Abort the transfer (e.g. a Cancel button) */
+    signal?: AbortSignal;
+  }
 ): Promise<UploadedCourseFile> {
+  if (options.signal?.aborted) throw new UploadCancelledError();
+  const report = (percent: number, loadedBytes = 0, secondsLeft: number | null = null) =>
+    options.onProgress?.(percent, { percent, loadedBytes, totalBytes: file.size, secondsLeft });
   const mimeType = courseFileMimeType(file);
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (!Object.values(EXTENSION_MIME).includes(mimeType)) {
@@ -80,7 +122,7 @@ export async function uploadCourseFile(
     (kind === "image" ? `${categoryLabel}: ${readableName || "course image"}` : "")
   ).slice(0, 500);
 
-  options.onProgress?.(5);
+  report(2);
   const presigned = await apiFetch<{ recordId: string; uploadUrl: string; publicUrl?: string }>(
     "/media/presign-upload",
     {
@@ -96,15 +138,26 @@ export async function uploadCourseFile(
     }
   );
 
+  if (options.signal?.aborted) throw new UploadCancelledError();
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", presigned.uploadUrl, true);
     xhr.setRequestHeader("Content-Type", mimeType);
+    const startedAt = Date.now();
     xhr.upload.onprogress = (evt) => {
-      if (evt.lengthComputable) {
-        options.onProgress?.(Math.min(95, 5 + Math.round((evt.loaded / evt.total) * 90)));
-      }
+      if (!evt.lengthComputable) return;
+      const elapsed = (Date.now() - startedAt) / 1000;
+      const rate = elapsed > 1.5 && evt.loaded > 0 ? evt.loaded / elapsed : 0;
+      report(
+        Math.min(97, 2 + Math.round((evt.loaded / evt.total) * 95)),
+        evt.loaded,
+        rate > 0 ? (evt.total - evt.loaded) / rate : null
+      );
     };
+    const onAbort = () => xhr.abort();
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    xhr.onabort = () => reject(new UploadCancelledError());
+    xhr.onloadend = () => options.signal?.removeEventListener("abort", onAbort);
     xhr.onload = () =>
       xhr.status >= 200 && xhr.status < 300
         ? resolve()
@@ -118,7 +171,7 @@ export async function uploadCourseFile(
     method: "POST",
     body: { purpose: "public_media", recordId: presigned.recordId },
   });
-  options.onProgress?.(100);
+  report(100, file.size, 0);
 
   return {
     mediaId: presigned.recordId,
