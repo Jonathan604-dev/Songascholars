@@ -18,15 +18,14 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { brandConfig } from "@/lib/config/brand.config";
 import { eventsService } from "@/lib/services";
-import { useDemoStore } from "@/lib/store/demo-store";
+import { usePublicItemBySlug } from "@/lib/api/use-public-item";
 import { formatDate } from "@/lib/utils/formatters";
 import { downloadEventIcs } from "@/lib/utils/ics";
 import { eventRegistrationSchema } from "@/lib/validations";
 
 export default function EventDetailPage() {
   const params = useParams<{ slug: string }>();
-  const events = useDemoStore((s) => s.db.events);
-  const event = events.find((e) => e.slug === params.slug);
+  const { item: event, loading } = usePublicItemBySlug("events", params.slug);
 
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -35,6 +34,14 @@ export default function EventDetailPage() {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [submitting, setSubmitting] = React.useState(false);
   const [registered, setRegistered] = React.useState(false);
+
+  if (!event && loading) {
+    return (
+      <main id="main-content" className="mx-auto max-w-[1280px] px-4 py-16 text-center text-sm text-[#64748B] sm:px-6">
+        Loading event…
+      </main>
+    );
+  }
 
   if (!event) {
     return (

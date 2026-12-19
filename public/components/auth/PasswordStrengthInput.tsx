@@ -11,7 +11,7 @@ export function evaluatePasswordStrength(password: string): {
   colorClass: string;
 } {
   let score = 0;
-  if (password.length >= 8) score++;
+  if (password.length >= 10) score++;
   if (/[A-Z]/.test(password)) score++;
   if (/[a-z]/.test(password)) score++;
   if (/[0-9]/.test(password)) score++;

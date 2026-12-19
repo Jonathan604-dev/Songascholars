@@ -18,6 +18,10 @@ import {
   rotateRefreshSession,
   verifyEmailToken,
 } from "../services/auth.service.js";
+import {
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+} from "../services/mail.service.js";
 import { UnauthorizedError } from "../utils/errors.js";
 import { parseDurationToMs } from "../utils/jwt.js";
 import { generateOpaqueToken } from "../utils/password.js";
@@ -114,6 +118,11 @@ export async function registerController(
 ): Promise<void> {
   try {
     const result = await registerApplicant(req.body);
+    void sendVerificationEmail({
+      to: result.user.email,
+      firstName: result.user.firstName,
+      token: result.verificationToken,
+    });
     res.status(201).json({
       message: "Account created. Please verify your email address to activate your account.",
       user: result.user,
@@ -237,6 +246,12 @@ export async function forgotPasswordController(
 ): Promise<void> {
   try {
     const result = await requestPasswordReset(req.body.email);
+    if (result.resetToken) {
+      void sendPasswordResetEmail({
+        to: String(req.body.email).trim().toLowerCase(),
+        token: result.resetToken,
+      });
+    }
     // Always return generic 200 to prevent email enumeration
     res.json({
       message:

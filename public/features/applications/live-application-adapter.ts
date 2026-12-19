@@ -2,34 +2,28 @@
 // and the frontend domain types, and builds PATCH bodies that satisfy the
 // backend's strict Zod schemas (unknown keys and invalid partial values are dropped
 // so draft autosave never fails on half-filled fields).
+import {
+  extractItems,
+  normalizeOpportunity,
+  normalizePublicProgram,
+  pick,
+  str,
+  type Row,
+} from "@/lib/api/public-normalizers";
 import type {
   Application,
   ApplicationEducationInfo,
   ApplicationExperienceInfo,
   ApplicationPersonalInfo,
   ApplicationStatus,
-  Opportunity,
-  Program,
   ReviewNote,
   RoleKey,
   StatusChange,
   UploadedDocument,
 } from "@/types";
 
-type Row = Record<string, unknown>;
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-function pick(row: Row, camel: string, snake: string): unknown {
-  return row[camel] !== undefined ? row[camel] : row[snake];
-}
-
-function str(value: unknown, fallback = ""): string {
-  if (value === null || value === undefined) return fallback;
-  if (value instanceof Date) return value.toISOString();
-  return String(value);
-}
 
 function strArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map((v) => String(v)) : [];
@@ -39,64 +33,6 @@ function obj(value: unknown): Row {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Row)
     : {};
-}
-
-/** Extracts a list from `{ items }`, `{ data: { items } }`, `{ data: [] }` or a bare array. */
-export function extractItems(res: unknown): Row[] {
-  if (Array.isArray(res)) return res as Row[];
-  const o = obj(res);
-  if (Array.isArray(o.items)) return o.items as Row[];
-  if (Array.isArray(o.data)) return o.data as Row[];
-  const nested = obj(o.data);
-  if (Array.isArray(nested.items)) return nested.items as Row[];
-  return [];
-}
-
-/** Accepts both camelCase (frontend) and snake_case (raw DB row) opportunity shapes. */
-export function normalizeOpportunity(row: Row): Opportunity {
-  return {
-    id: str(row.id),
-    slug: str(row.slug),
-    title: str(row.title),
-    programId: str(pick(row, "programId", "program_id")),
-    activityId: str(pick(row, "activityId", "activity_id")),
-    category: str(row.category, "Course") as Opportunity["category"],
-    summary: str(row.summary),
-    description: str(row.description),
-    eligibility: strArray(row.eligibility),
-    benefits: strArray(row.benefits),
-    requirements: strArray(row.requirements),
-    ageMin: Number(pick(row, "ageMin", "age_min") ?? 15),
-    ageMax: Number(pick(row, "ageMax", "age_max") ?? 35),
-    genderFocus: (pick(row, "genderFocus", "gender_focus") ?? undefined) as
-      | Opportunity["genderFocus"]
-      | undefined,
-    location: str(row.location),
-    mode: str(row.mode, "in_person") as Opportunity["mode"],
-    opensAt: str(pick(row, "opensAt", "opens_at")),
-    deadline: str(row.deadline),
-    startDate: str(pick(row, "startDate", "start_date")) || undefined,
-    status: str(row.status, "open") as Opportunity["status"],
-    isDemo: true,
-    coverImage:
-      str(pick(row, "coverImage", "cover_image_url")) || undefined,
-  };
-}
-
-export function normalizePublicProgram(row: Row): Program {
-  const activities = Array.isArray(row.activities) ? (row.activities as Row[]) : [];
-  return {
-    id: str(row.id),
-    slug: str(row.slug),
-    name: str(row.name),
-    shortName: str(pick(row, "shortName", "short_name")),
-    audience: str(row.audience),
-    description: str(row.description),
-    mission: str(row.mission),
-    status: str(row.status, "active") as Program["status"],
-    coordinatorIds: [],
-    activityIds: activities.map((a) => str(a.id)),
-  };
 }
 
 function mapDocument(row: Row, ownerId: string): UploadedDocument {
@@ -269,3 +205,5 @@ export function buildLiveApplicationPatch(input: LiveApplicationPatchInput) {
     declarationAccepted: input.declarationAccepted,
   };
 }
+
+export { extractItems, normalizeOpportunity, normalizePublicProgram };

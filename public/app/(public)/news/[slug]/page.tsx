@@ -10,6 +10,7 @@ import { SecondaryButton } from "@/components/shared/ActionButtons";
 import { EmptyState } from "@/components/shared/States";
 import { ArticleCard } from "@/components/public/PublicCards";
 import { Badge } from "@/components/ui/badge";
+import { usePublicItemBySlug } from "@/lib/api/use-public-item";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 
@@ -17,7 +18,15 @@ export default function ArticleDetailPage() {
   const params = useParams<{ slug: string }>();
   const articles = useDemoStore((s) => s.db.articles);
 
-  const article = articles.find((a) => a.slug === params.slug);
+  const { item: article, loading } = usePublicItemBySlug("articles", params.slug);
+
+  if (!article && loading) {
+    return (
+      <main id="main-content" className="mx-auto max-w-[1280px] px-4 py-16 text-center text-sm text-[#64748B] sm:px-6">
+        Loading article…
+      </main>
+    );
+  }
 
   if (!article) {
     return (
@@ -94,7 +103,7 @@ export default function ArticleDetailPage() {
           />
 
           <div className="space-y-4 text-base leading-relaxed text-[#1E293B]">
-            {article.body.split("\n\n").map((paragraph, idx) => (
+            {(article.body || article.excerpt).split("\n\n").map((paragraph, idx) => (
               <p key={idx}>{paragraph}</p>
             ))}
           </div>

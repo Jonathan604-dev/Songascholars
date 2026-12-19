@@ -6,6 +6,8 @@ import { cmsService } from "./cms.service";
 import { financeService } from "./finance.service";
 import { adminService } from "./admin.service";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { livePublicApi } from "@/lib/api/live-services";
+import { siteConfig } from "@/lib/config/site.config";
 import { paginateList, simulateLatency } from "./service-utils";
 import type {
   Article,
@@ -74,6 +76,13 @@ export const opportunitiesService = {
     );
   },
   async registerNotifyMe(opportunityId: string, email: string): Promise<void> {
+    if (!siteConfig.demoMode) {
+      const slug =
+        useDemoStore.getState().db.opportunities.find((o) => o.id === opportunityId)
+          ?.slug ?? opportunityId;
+      await livePublicApi.notifyMe(slug, email.trim().toLowerCase());
+      return;
+    }
     await simulateLatency();
     const normalized = email.trim().toLowerCase();
     useDemoStore.getState().updateDb((db) => {
@@ -109,6 +118,24 @@ export const eventsService = {
     eventId: string,
     input: { name: string; email: string; phone?: string }
   ): Promise<EventRegistration> {
+    if (!siteConfig.demoMode) {
+      const slug =
+        useDemoStore.getState().db.events.find((e) => e.id === eventId)?.slug ?? eventId;
+      const phone = input.phone?.trim();
+      await livePublicApi.registerEvent(slug, {
+        name: input.name.trim(),
+        email: input.email.trim().toLowerCase(),
+        ...(phone ? { phone } : {}),
+      });
+      return {
+        id: `evr_${Date.now()}`,
+        eventId,
+        name: input.name.trim(),
+        email: input.email.trim().toLowerCase(),
+        phone,
+        createdAt: new Date().toISOString(),
+      };
+    }
     await simulateLatency();
     const registration: EventRegistration = {
       id: `evr_${Date.now()}`,
@@ -143,6 +170,16 @@ export const contentService = {
     return paginateList(items, params);
   },
   async subscribeNewsletter(email: string): Promise<NewsletterSubscriber> {
+    if (!siteConfig.demoMode) {
+      const normalized = email.trim().toLowerCase();
+      await livePublicApi.subscribeNewsletter(normalized);
+      return {
+        id: `subsc_${Date.now()}`,
+        email: normalized,
+        subscribedAt: new Date().toISOString(),
+        status: "subscribed",
+      };
+    }
     await simulateLatency();
     const normalized = email.trim().toLowerCase();
     const existing = useDemoStore
@@ -172,6 +209,23 @@ export const contentService = {
   async submitContactMessage(
     input: Omit<ContactMessage, "id" | "status" | "createdAt">
   ): Promise<ContactMessage> {
+    if (!siteConfig.demoMode) {
+      const phone = input.phone?.trim();
+      await livePublicApi.submitContact({
+        name: input.name.trim(),
+        email: input.email.trim().toLowerCase(),
+        ...(phone ? { phone } : {}),
+        subject: input.subject.trim(),
+        message: input.message.trim(),
+        topic: input.topic,
+      });
+      return {
+        ...input,
+        id: `ctm_${Date.now()}`,
+        status: "new",
+        createdAt: new Date().toISOString(),
+      };
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let createdRecord: ContactMessage | null = null;

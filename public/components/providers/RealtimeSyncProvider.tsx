@@ -6,6 +6,16 @@ import { toast } from "sonner";
 import { siteConfig } from "@/lib/config/site.config";
 import { liveCoordinatorApi, livePublicApi } from "@/lib/api/live-services";
 import {
+  mergePublicPrograms,
+  normalizeArticle,
+  normalizeEvent,
+  normalizeOpportunity,
+  normalizeProduct,
+  normalizePublicActivity,
+  normalizePublicProgram,
+  type Row,
+} from "@/lib/api/public-normalizers";
+import {
   connectRealtimeSocket,
   subscribeCacheInvalidation,
   subscribeLiveNotifications,
@@ -30,6 +40,7 @@ const PREFETCH_ROUTES = [
 type UnknownRecord = Record<string, unknown>;
 
 function extractList<T>(res: unknown): T[] | null {
+  if (Array.isArray(res)) return res as T[];
   if (!res || typeof res !== "object") return null;
   const obj = res as UnknownRecord;
   if (Array.isArray(obj.data)) return obj.data as T[];
@@ -89,11 +100,36 @@ export function RealtimeSyncProvider() {
             livePublicApi
               .getOpportunities()
               .then((res) => {
-                const items = extractList(res);
+                const items = extractList<Row>(res);
                 if (!cancelled && items && items.length > 0) {
                   useDemoStore.getState().updateDb((prev) => ({
                     ...prev,
-                    opportunities: items as typeof prev.opportunities,
+                    opportunities: items.map(normalizeOpportunity),
+                  }));
+                }
+              })
+              .catch(() => {})
+          );
+        }
+
+        if (shouldSyncAll) {
+          tasks.push(
+            livePublicApi
+              .getPrograms()
+              .then((res) => {
+                const rows = extractList<Row>(res);
+                if (!cancelled && rows && rows.length > 0) {
+                  useDemoStore.getState().updateDb((prev) => ({
+                    ...prev,
+                    programs: mergePublicPrograms(
+                      prev.programs,
+                      rows.map(normalizePublicProgram)
+                    ),
+                    activities: rows.flatMap((p) =>
+                      (Array.isArray(p.activities) ? (p.activities as Row[]) : []).map(
+                        normalizePublicActivity
+                      )
+                    ),
                   }));
                 }
               })
@@ -106,11 +142,11 @@ export function RealtimeSyncProvider() {
             livePublicApi
               .getEvents()
               .then((res) => {
-                const items = extractList(res);
+                const items = extractList<Row>(res);
                 if (!cancelled && items && items.length > 0) {
                   useDemoStore.getState().updateDb((prev) => ({
                     ...prev,
-                    events: items as typeof prev.events,
+                    events: items.map(normalizeEvent),
                   }));
                 }
               })
@@ -123,12 +159,19 @@ export function RealtimeSyncProvider() {
             livePublicApi
               .getNews()
               .then((res) => {
-                const items = extractList(res);
+                const items = extractList<Row>(res);
                 if (!cancelled && items && items.length > 0) {
-                  useDemoStore.getState().updateDb((prev) => ({
-                    ...prev,
-                    articles: items as typeof prev.articles,
-                  }));
+                  useDemoStore.getState().updateDb((prev) => {
+                    // The list omits article bodies: keep any body already fetched by slug
+                    const bodies = new Map(prev.articles.map((a) => [a.id, a.body]));
+                    return {
+                      ...prev,
+                      articles: items.map((row) => {
+                        const a = normalizeArticle(row);
+                        return a.body ? a : { ...a, body: bodies.get(a.id) ?? "" };
+                      }),
+                    };
+                  });
                 }
               })
               .catch(() => {})
@@ -158,11 +201,11 @@ export function RealtimeSyncProvider() {
             livePublicApi
               .getShopProducts()
               .then((res) => {
-                const items = extractList(res);
+                const items = extractList<Row>(res);
                 if (!cancelled && items && items.length > 0) {
                   useDemoStore.getState().updateDb((prev) => ({
                     ...prev,
-                    products: items as typeof prev.products,
+                    products: items.map(normalizeProduct),
                   }));
                 }
               })

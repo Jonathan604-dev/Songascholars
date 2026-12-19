@@ -73,6 +73,21 @@ export const livePublicApi = {
     apiFetch(`/public/events${query}`, { entity: "events", userScope: "public" }),
   getNews: (query = "") =>
     apiFetch(`/public/news${query}`, { entity: "cms", userScope: "public" }),
+  getNewsBySlug: (slug: string) =>
+    apiFetch<Record<string, unknown>>(`/public/news/${encodeURIComponent(slug)}`, {
+      entity: "cms",
+      userScope: "public",
+    }),
+  getEventBySlug: (slug: string) =>
+    apiFetch<Record<string, unknown>>(`/public/events/${encodeURIComponent(slug)}`, {
+      entity: "events",
+      userScope: "public",
+    }),
+  getOpportunityBySlug: (slug: string) =>
+    apiFetch<Record<string, unknown>>(
+      `/public/opportunities/${encodeURIComponent(slug)}`,
+      { entity: "opportunities", userScope: "public" }
+    ),
   getShopProducts: () =>
     apiFetch("/public/shop/products", { entity: "shop", userScope: "public" }),
   getFaq: () =>

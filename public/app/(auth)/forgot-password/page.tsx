@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { Input } from "@/components/ui/input";
+import { siteConfig } from "@/lib/config/site.config";
 import { authService } from "@/lib/services";
 
 export default function ForgotPasswordPage() {
@@ -14,6 +15,8 @@ export default function ForgotPasswordPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [requested, setRequested] = React.useState(false);
+  const [devResetToken, setDevResetToken] = React.useState<string | null>(null);
+  const isLive = !siteConfig.demoMode;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,9 +27,12 @@ export default function ForgotPasswordPage() {
     }
     setSubmitting(true);
     try {
-      await authService.requestPasswordReset(email);
+      const res = await authService.requestPasswordReset(email);
+      setDevResetToken(res.devResetToken ?? null);
       setRequested(true);
-      toast.info("Password reset simulated (no email sent).");
+      if (!isLive) toast.info("Password reset simulated (no email sent).");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not request a reset right now.");
     } finally {
       setSubmitting(false);
     }
@@ -42,11 +48,38 @@ export default function ForgotPasswordPage() {
           Reset your password
         </h1>
         <p className="text-sm text-[#64748B]">
-          Enter your account email to simulate receiving a password reset link.
+          {isLive
+            ? "Enter your account email and we'll send you a link to choose a new password."
+            : "Enter your account email to simulate receiving a password reset link."}
         </p>
       </div>
 
-      {requested ? (
+      {requested && isLive ? (
+        <div className="space-y-4 rounded-[12px] border border-[#EF863E] bg-[#FDEEE3] p-5 text-sm text-[#14265B]">
+          <div className="flex items-start gap-2.5">
+            <Mail className="mt-0.5 h-5 w-5 shrink-0 text-[#D9702A]" />
+            <div className="space-y-1">
+              <p className="font-bold">Check your inbox.</p>
+              <p className="text-xs">
+                If an active account exists for {email}, we&apos;ve sent a link to
+                reset your password. The link expires soon, so use it promptly.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {devResetToken && (
+              <PrimaryButton size="sm" asChild>
+                <Link href={`/reset-password?token=${encodeURIComponent(devResetToken)}`}>
+                  Open reset link (development only)
+                </Link>
+              </PrimaryButton>
+            )}
+            <SecondaryButton size="sm" asChild>
+              <Link href="/login">Return to Login</Link>
+            </SecondaryButton>
+          </div>
+        </div>
+      ) : requested ? (
         <div className="space-y-4 rounded-[12px] border border-[#EF863E] bg-[#FDEEE3] p-5 text-sm text-[#14265B]">
           <div className="flex items-start gap-2.5">
             <Mail className="mt-0.5 h-5 w-5 shrink-0 text-[#D9702A]" />

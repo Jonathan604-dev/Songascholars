@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotifyMeDialog } from "@/components/public/PublicCards";
 import { brandConfig } from "@/lib/config/brand.config";
+import { usePublicItemBySlug } from "@/lib/api/use-public-item";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 
@@ -51,11 +52,16 @@ export default function OpportunityDetailPage() {
     }
   }, [params?.slug]);
 
-  const opportunity = opportunities.find(
+  const fromStore = opportunities.find(
     (o) => o.slug === decodedSlug || o.id === decodedSlug
   );
+  const { item: fetched, loading: fetching } = usePublicItemBySlug(
+    "opportunities",
+    fromStore ? undefined : decodedSlug
+  );
+  const opportunity = fromStore ?? fetched;
 
-  if (!opportunity && !hydrated) {
+  if (!opportunity && (!hydrated || fetching)) {
     return (
       <main
         id="main-content"

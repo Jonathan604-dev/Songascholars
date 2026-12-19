@@ -119,10 +119,13 @@ function RegisterPageContent() {
       const nextParam = nextPath
         ? `&next=${encodeURIComponent(nextPath)}`
         : "";
+      const devTokenParam = created.devVerificationToken
+        ? `&devToken=${encodeURIComponent(created.devVerificationToken)}`
+        : "";
       router.push(
         `/verify-email?userId=${encodeURIComponent(
           created.id
-        )}&email=${encodeURIComponent(created.email)}${nextParam}`
+        )}&email=${encodeURIComponent(created.email)}${nextParam}${devTokenParam}`
       );
     } catch (err) {
       setServerError(

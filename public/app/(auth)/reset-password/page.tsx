@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
 import { FormField } from "@/components/forms/FormField";
 import { PasswordInput } from "@/components/auth/PasswordStrengthInput";
+import { siteConfig } from "@/lib/config/site.config";
 import { authService } from "@/lib/services";
 import { passwordSchema } from "@/lib/validations";
 
@@ -14,6 +15,8 @@ function ResetPasswordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const email = searchParams.get("email") ?? "";
+  const token = searchParams.get("token") ?? "";
+  const isLive = !siteConfig.demoMode;
 
   const [password, setPassword] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
@@ -34,13 +37,26 @@ function ResetPasswordContent() {
       return;
     }
 
+    if (isLive && !token) {
+      setError("This reset link is incomplete. Please request a new one.");
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await authService.resetPassword(email, password);
+      await authService.resetPassword(isLive ? token : email, password);
       toast.success(
-        "Password updated locally memory (simulated). You can now sign in."
+        isLive
+          ? "Password updated. You can now sign in."
+          : "Password updated locally memory (simulated). You can now sign in."
       );
       router.push("/login");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not reset password. The link may have expired."
+      );
     } finally {
       setSubmitting(false);
     }

@@ -1,5 +1,5 @@
 import type { AuthSession, GuardianConsent, RoleKey, User } from "@/types";
-import { liveAuthApi } from "@/lib/api/live-services";
+import { liveAuthApi, livePublicApi } from "@/lib/api/live-services";
 import { clearPrivateIndexedDbCache } from "@/lib/cache/idb-cache";
 import { siteConfig } from "@/lib/config/site.config";
 import { createEmptyLiveDatabase } from "@/lib/types/live-database";
@@ -32,13 +32,18 @@ export interface RegisterInput {
   newsletterOptIn?: boolean;
 }
 
+/** In non-production backends the API returns tokens so flows work without SMTP. */
+export type RegisterResult = User & { devVerificationToken?: string };
+
 export interface AuthService {
   login(email: string, password: string, rememberMe?: boolean): Promise<AuthSession>;
   logout(): Promise<void>;
-  register(input: RegisterInput): Promise<User>;
-  verifyEmail(userId: string): Promise<AuthSession>;
-  requestPasswordReset(email: string): Promise<void>;
-  resetPassword(email: string, newPassword: string): Promise<void>;
+  register(input: RegisterInput): Promise<RegisterResult>;
+  /** Demo: pass the user id. Live: pass the emailed token; returns null (user signs in afterwards). */
+  verifyEmail(userIdOrToken: string): Promise<AuthSession | null>;
+  requestPasswordReset(email: string): Promise<{ devResetToken?: string }>;
+  /** Demo: identifier is the email. Live: identifier is the emailed reset token. */
+  resetPassword(identifier: string, newPassword: string): Promise<void>;
   getSession(): AuthSession | null;
 }
 
@@ -206,6 +211,47 @@ export const mockAuthService: AuthService = {
   },
 
   async register(input) {
+    if (!siteConfig.demoMode) {
+      const res = (await liveAuthApi.register({
+        firstName: input.firstName.trim(),
+        lastName: input.lastName.trim(),
+        email: input.email.trim().toLowerCase(),
+        password: input.password,
+        ...(input.phone && input.phone.trim().length >= 7 ? { phone: input.phone.trim() } : {}),
+        country: input.country,
+        dateOfBirth: input.dateOfBirth,
+        ...(input.guardian
+          ? {
+              guardian: {
+                guardianName: input.guardian.guardianName,
+                relationship: input.guardian.relationship,
+                guardianPhone: input.guardian.guardianPhone,
+                guardianEmail: input.guardian.guardianEmail ?? "",
+                consentGiven: input.guardian.consentGiven,
+              },
+            }
+          : {}),
+      })) as { user: Record<string, unknown>; verificationToken?: string };
+      if (input.newsletterOptIn) {
+        // Best-effort: a newsletter failure must not block account creation
+        await livePublicApi.subscribeNewsletter(input.email.trim().toLowerCase()).catch(() => {});
+      }
+      const u = res.user;
+      return {
+        id: String(u.id),
+        firstName: String(u.firstName ?? input.firstName),
+        lastName: String(u.lastName ?? input.lastName),
+        email: String(u.email ?? input.email),
+        phone: (u.phone as string | null) ?? undefined,
+        country: String(u.country ?? input.country),
+        dateOfBirth: (u.dateOfBirth as string | null) ?? input.dateOfBirth,
+        role: "applicant",
+        status: "pending_verification",
+        isDemo: true,
+        createdAt: String(u.createdAt ?? new Date().toISOString()),
+        devVerificationToken: res.verificationToken,
+      };
+    }
     await simulateLatency();
     const store = useDemoStore.getState();
     const normalized = input.email.trim().toLowerCase();
@@ -255,6 +301,10 @@ export const mockAuthService: AuthService = {
   },
 
   async verifyEmail(userId) {
+    if (!siteConfig.demoMode) {
+      await liveAuthApi.verifyEmail(userId);
+      return null;
+    }
     await simulateLatency();
     const store = useDemoStore.getState();
     let verifiedUser: User | null = null;
@@ -278,11 +328,22 @@ export const mockAuthService: AuthService = {
   },
 
   async requestPasswordReset(email) {
+    if (!siteConfig.demoMode) {
+      const res = (await liveAuthApi.forgotPassword(email.trim().toLowerCase())) as {
+        resetToken?: string;
+      };
+      return { devResetToken: res?.resetToken };
+    }
     await simulateLatency();
     void email;
+    return {};
   },
 
   async resetPassword(email, newPassword) {
+    if (!siteConfig.demoMode) {
+      await liveAuthApi.resetPassword(email, newPassword);
+      return;
+    }
     await simulateLatency();
     const user = useDemoStore
       .getState()
