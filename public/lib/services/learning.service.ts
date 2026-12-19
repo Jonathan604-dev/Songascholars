@@ -1,4 +1,7 @@
 import { useDemoStore } from "@/lib/store/demo-store";
+import { liveMentorApi } from "@/lib/api/live-services";
+import { refreshAfterMentorWrite } from "@/lib/api/mentor-sync";
+import { siteConfig } from "@/lib/config/site.config";
 import { simulateLatency } from "./service-utils";
 import type {
   Assessment,
@@ -11,6 +14,18 @@ import type {
   TrainingSession,
   UploadedDocument,
 } from "@/types";
+
+const IS_LIVE = !siteConfig.demoMode;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v?: string) => Boolean(v && UUID_RE.test(v));
+const isUrl = (v?: string) => {
+  if (!v?.trim()) return false;
+  try {
+    return Boolean(new URL(v.trim()));
+  } catch {
+    return false;
+  }
+};
 
 export const learningService = {
   async toggleMaterialCompleted(
@@ -165,6 +180,20 @@ export const learningService = {
   async createSession(
     input: Omit<TrainingSession, "id">
   ): Promise<TrainingSession> {
+    if (IS_LIVE) {
+      const res = await liveMentorApi.createSession({
+        cohortId: input.cohortId,
+        title: input.title,
+        date: input.date.slice(0, 10),
+        startTime: input.startTime,
+        endTime: input.endTime,
+        ...(input.location?.trim() ? { location: input.location.trim() } : {}),
+        ...(isUrl(input.meetingLink) ? { meetingLink: input.meetingLink!.trim() } : {}),
+        ...(isUuid(input.trainerId) ? { trainerId: input.trainerId } : {}),
+      });
+      await refreshAfterMentorWrite();
+      return { ...input, id: String(res?.id ?? `ses_${Date.now()}`) };
+    }
     await simulateLatency();
     const created: TrainingSession = {
       ...input,
@@ -208,6 +237,21 @@ export const learningService = {
     patch: Partial<TrainingSession>,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveMentorApi.updateSession(sessionId, {
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.date ? { date: patch.date.slice(0, 10) } : {}),
+        ...(patch.startTime ? { startTime: patch.startTime } : {}),
+        ...(patch.endTime ? { endTime: patch.endTime } : {}),
+        ...(patch.location !== undefined ? { location: patch.location ?? "" } : {}),
+        ...(isUrl(patch.meetingLink) ? { meetingLink: patch.meetingLink!.trim() } : {}),
+        ...(patch.status ? { status: patch.status } : {}),
+        ...(patch.rescheduleReason ? { rescheduleReason: patch.rescheduleReason } : {}),
+      });
+      await refreshAfterMentorWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => {
@@ -261,6 +305,19 @@ export const learningService = {
     }[],
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveMentorApi.saveAttendance(
+        sessionId,
+        entries.map((e) => ({
+          participantId: e.participantId,
+          status: e.status,
+          ...(e.note?.trim() ? { note: e.note.trim() } : {}),
+        }))
+      );
+      await refreshAfterMentorWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => {
@@ -300,6 +357,23 @@ export const learningService = {
   async saveMaterial(
     input: Omit<LearningMaterial, "id" | "addedAt"> & { id?: string }
   ): Promise<LearningMaterial> {
+    if (IS_LIVE) {
+      const body = {
+        title: input.title,
+        type: input.type,
+        category: input.category,
+        ...(isUrl(input.url) ? { url: input.url!.trim() } : {}),
+      };
+      let id = input.id;
+      if (input.id) {
+        await liveMentorApi.updateMaterial(input.id, body);
+      } else {
+        const res = await liveMentorApi.createMaterial({ cohortId: input.cohortId, ...body });
+        id = String(res?.id ?? `mat_${Date.now()}`);
+      }
+      await refreshAfterMentorWrite();
+      return { ...input, id: id!, addedAt: new Date().toISOString() };
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let saved: LearningMaterial | null = null;
@@ -340,6 +414,12 @@ export const learningService = {
   },
 
   async deleteMaterial(materialId: string, actorId: string): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveMentorApi.deleteMaterial(materialId);
+      await refreshAfterMentorWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -362,6 +442,18 @@ export const learningService = {
   async createAssignment(
     input: Omit<Assignment, "id">
   ): Promise<Assignment> {
+    if (IS_LIVE) {
+      const due = new Date(input.dueDate);
+      const res = await liveMentorApi.createAssignment({
+        cohortId: input.cohortId,
+        title: input.title,
+        description: input.description,
+        dueDate: Number.isNaN(due.getTime()) ? input.dueDate : due.toISOString(),
+        ...(input.maxScore ? { maxScore: input.maxScore } : {}),
+      });
+      await refreshAfterMentorWrite();
+      return { ...input, id: String(res?.id ?? `asg_${Date.now()}`) };
+    }
     await simulateLatency();
     const created: Assignment = { ...input, id: `asg_${Date.now()}` };
     const nowIso = new Date().toISOString();
@@ -403,6 +495,16 @@ export const learningService = {
     feedback: string,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveMentorApi.gradeSubmission(
+        submissionId,
+        Math.round(score),
+        feedback.trim() || undefined
+      );
+      await refreshAfterMentorWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => {
@@ -447,6 +549,18 @@ export const learningService = {
   async createAssessment(
     input: Omit<Assessment, "id" | "date">
   ): Promise<Assessment> {
+    if (IS_LIVE) {
+      const date = new Date().toISOString().slice(0, 10);
+      const res = await liveMentorApi.createAssessment({
+        participantId: input.participantId,
+        cohortId: input.cohortId,
+        date,
+        scores: input.scores,
+        ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+      });
+      await refreshAfterMentorWrite();
+      return { ...input, id: String(res?.id ?? `asm_${Date.now()}`), date };
+    }
     await simulateLatency();
     const created: Assessment = {
       ...input,
@@ -475,6 +589,16 @@ export const learningService = {
   async sendMessage(
     input: Omit<DirectMessage, "id" | "createdAt" | "read">
   ): Promise<DirectMessage> {
+    if (IS_LIVE) {
+      const res = await liveMentorApi.sendMessage(input.recipientId, input.subject, input.body);
+      await refreshAfterMentorWrite();
+      return {
+        ...input,
+        id: String(res?.id ?? `msg_${Date.now()}`),
+        createdAt: res?.created_at ? String(res.created_at) : new Date().toISOString(),
+        read: false,
+      };
+    }
     await simulateLatency();
     const msg: DirectMessage = {
       ...input,

@@ -61,6 +61,7 @@ import {
   updateSession,
   upsertBatchAttendance,
 } from "../services/learning.service.js";
+import { getMentorWorkspace } from "../services/mentor-workspace.service.js";
 import { sendCachedJson } from "../utils/etag.js";
 import { BadRequestError, UnauthorizedError } from "../utils/errors.js";
 
@@ -568,6 +569,15 @@ export async function markDirectMessageReadController(req: Request, res: Respons
   try {
     const updated = await markDirectMessageRead(requireUser(req), String(req.params.id));
     res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getMentorWorkspaceController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const payload = await getMentorWorkspace(requireUser(req));
+    sendCachedJson(req, res, payload, "private, no-cache");
   } catch (err) {
     next(err);
   }

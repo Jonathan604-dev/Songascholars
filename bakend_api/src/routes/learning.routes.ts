@@ -59,6 +59,7 @@ import {
   updateQuizController,
   updateSessionController,
   upsertBatchAttendanceController,
+  getMentorWorkspaceController,
 } from "../controllers/learning.controller.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { authorize } from "../middlewares/rbac.middleware.js";
@@ -100,6 +101,11 @@ learningRoutes.use(authenticate);
 
 // 1. Cohorts, Progress & Unified Student E-Learning Workspace
 learningRoutes.get("/student/workspace", getStudentWorkspaceController);
+learningRoutes.get(
+  "/mentor/workspace",
+  authorize("training", "view"),
+  getMentorWorkspaceController
+);
 learningRoutes.post(
   "/courses/:id/enroll",
   validateRequest({ params: uuidParamSchema }),

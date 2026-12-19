@@ -171,6 +171,51 @@ export const liveApplicationsApi = {
     }),
 };
 
+/** Mentor portal: workspace snapshot + the learning endpoints mentors write to. */
+export const liveMentorApi = {
+  getWorkspace: <T = Record<string, unknown>>(userId: string) =>
+    apiFetch<T>("/learning/mentor/workspace", {
+      entity: "learning",
+      userScope: userId,
+      skipCache: true,
+    }),
+  createSession: (body: Record<string, unknown>) =>
+    apiFetch<{ id?: string }>("/learning/sessions", { method: "POST", entity: "learning", body }),
+  updateSession: (id: string, body: Record<string, unknown>) =>
+    apiFetch(`/learning/sessions/${id}`, { method: "PATCH", entity: "learning", body }),
+  saveAttendance: (
+    sessionId: string,
+    records: Array<{ participantId: string; status: string; note?: string }>
+  ) =>
+    apiFetch(`/learning/sessions/${sessionId}/attendance/batch`, {
+      method: "PUT",
+      entity: "learning",
+      body: { records },
+    }),
+  createMaterial: (body: Record<string, unknown>) =>
+    apiFetch<{ id?: string }>("/learning/materials", { method: "POST", entity: "learning", body }),
+  updateMaterial: (id: string, body: Record<string, unknown>) =>
+    apiFetch(`/learning/materials/${id}`, { method: "PATCH", entity: "learning", body }),
+  deleteMaterial: (id: string) =>
+    apiFetch(`/learning/materials/${id}`, { method: "DELETE", entity: "learning" }),
+  createAssignment: (body: Record<string, unknown>) =>
+    apiFetch<{ id?: string }>("/learning/assignments", { method: "POST", entity: "learning", body }),
+  gradeSubmission: (id: string, score: number, feedback?: string) =>
+    apiFetch(`/learning/submissions/${id}/grade`, {
+      method: "POST",
+      entity: "learning",
+      body: { score, ...(feedback ? { feedback } : {}) },
+    }),
+  createAssessment: (body: Record<string, unknown>) =>
+    apiFetch<{ id?: string }>("/learning/assessments", { method: "POST", entity: "learning", body }),
+  sendMessage: (recipientId: string, subject: string, body: string) =>
+    apiFetch<{ id?: string; created_at?: string }>("/learning/messages", {
+      method: "POST",
+      entity: "learning",
+      body: { recipientId, subject, body },
+    }),
+};
+
 export interface LiveDocumentRow {
   id: string;
   owner_id: string;

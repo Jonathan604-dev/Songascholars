@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import * as React from "react";
 import {
   AlertDialog,
@@ -59,6 +60,9 @@ export function ConfirmationDialog({
     try {
       await onConfirm();
       handleOpenChange(false);
+    } catch (err) {
+      // Keep the dialog open so the user can retry or cancel
+      toast.error(err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
     }

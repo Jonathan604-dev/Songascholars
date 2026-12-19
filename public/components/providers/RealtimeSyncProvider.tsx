@@ -20,6 +20,7 @@ import {
   subscribeCacheInvalidation,
   subscribeLiveNotifications,
 } from "@/lib/realtime/socket-client";
+import { syncMentorWorkspace } from "@/lib/api/mentor-sync";
 import { DEMO_STORAGE_KEY, useDemoStore } from "@/lib/store/demo-store";
 import { applyThemeMode, getStoredThemeMode } from "@/lib/utils/theme";
 
@@ -262,6 +263,24 @@ export function RealtimeSyncProvider() {
       window.removeEventListener("storage", handleStorage);
     };
   }, []);
+
+  // 2b. Mentor workspace sync (cohorts, sessions, attendance, materials, grading, messages)
+  React.useEffect(() => {
+    if (siteConfig.demoMode || !session?.userId || session.role !== "mentor") return;
+    const userId = session.userId;
+    void syncMentorWorkspace(userId).catch(() => {});
+    const unsubscribe = subscribeCacheInvalidation((event) => {
+      if (["learning", "programs", "applications"].includes(String(event.entity))) {
+        void syncMentorWorkspace(userId).catch(() => {});
+      }
+    });
+    const onFocus = () => void syncMentorWorkspace(userId).catch(() => {});
+    window.addEventListener("focus", onFocus);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [session?.userId, session?.role]);
 
   // 3. Authenticated Coordinator / Admin workspace sync from live Neon PostgreSQL
   React.useEffect(() => {

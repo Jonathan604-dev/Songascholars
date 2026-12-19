@@ -120,6 +120,8 @@ export default function MentorSessionsPage() {
         toast.success("Session created and participants notified.");
       }
       setFormOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -146,6 +148,8 @@ export default function MentorSessionsPage() {
       );
       toast.success("Session rescheduled and cohort participants notified.");
       setRescheduleTarget(null);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

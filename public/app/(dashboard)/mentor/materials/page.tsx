@@ -97,6 +97,8 @@ export default function MentorMaterialsPage() {
         editing ? "Material updated." : "Learning material added to cohort."
       );
       setFormOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

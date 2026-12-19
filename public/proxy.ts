@@ -24,13 +24,21 @@ const ROLE_HOME_MAP: Record<string, string> = {
   super_admin: "/super-admin",
 };
 
+const IS_LIVE = process.env.NEXT_PUBLIC_DEMO_MODE === "false";
+
+// Live: participants use the student e-learning portal; the participant portal is demo-only.
+function homeFor(role: string): string {
+  if (IS_LIVE && role === "participant") return "/applicant";
+  return ROLE_HOME_MAP[role];
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const roleCookie = request.cookies.get("songa_demo_role")?.value;
 
   // Logged-in user visiting /login -> redirect to their own dashboard
   if (pathname === "/login" && roleCookie && ROLE_HOME_MAP[roleCookie]) {
-    return NextResponse.redirect(new URL(ROLE_HOME_MAP[roleCookie], request.url));
+    return NextResponse.redirect(new URL(homeFor(roleCookie), request.url));
   }
 
   const matchedDashboard = ROLE_ROUTE_MAP.find(
@@ -43,7 +51,12 @@ export function proxy(request: NextRequest) {
       loginUrl.searchParams.set("next", `${pathname}${search}`);
       return NextResponse.redirect(loginUrl);
     }
-    if (roleCookie !== matchedDashboard.role) {
+    const studentAllowed =
+      matchedDashboard.role === "applicant" && roleCookie === "participant";
+    if (IS_LIVE && roleCookie === "participant" && matchedDashboard.role === "participant") {
+      return NextResponse.redirect(new URL("/applicant", request.url));
+    }
+    if (roleCookie !== matchedDashboard.role && !studentAllowed) {
       return NextResponse.redirect(new URL("/access-denied", request.url));
     }
   }

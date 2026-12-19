@@ -75,6 +75,8 @@ export default function MentorAssignmentsPage() {
       setTitle("");
       setDescription("");
       setCreateOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -93,6 +95,8 @@ export default function MentorAssignmentsPage() {
       );
       toast.success("Score and feedback saved.");
       setGradingSub(null);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

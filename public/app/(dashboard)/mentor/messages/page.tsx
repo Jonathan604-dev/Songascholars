@@ -72,6 +72,8 @@ export default function MentorMessagesPage() {
       setSubject("");
       setBody("");
       toast.success("In-app message sent (simulated locally store).");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSending(false);
     }

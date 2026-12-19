@@ -180,6 +180,8 @@ export default function MentorParticipantsPage() {
       setSubject("");
       setBody("");
       setMessageTarget(null);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSending(false);
     }

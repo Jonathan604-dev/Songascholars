@@ -68,6 +68,8 @@ export default function MentorAssessmentsPage() {
       });
       setNotes("");
       toast.success("Rubric assessment recorded and visible to participant.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

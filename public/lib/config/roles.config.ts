@@ -1,4 +1,5 @@
 import type { RoleKey } from "@/types";
+import { siteConfig } from "./site.config";
 
 export interface DashboardNavItem {
   label: string;
@@ -278,6 +279,11 @@ export function getDashboardBaseRoute(
 ): string {
   if (role === "coordinator") {
     return getCoordinatorPortalBaseRoute(user, programs);
+  }
+  // Live: enrolled participants learn in the student e-learning portal (/applicant),
+  // which reads their real enrollments; the separate participant portal is demo-only.
+  if (role === "participant" && !siteConfig.demoMode) {
+    return ROLES_CONFIG.applicant.baseRoute;
   }
   return ROLES_CONFIG[role].baseRoute;
 }
