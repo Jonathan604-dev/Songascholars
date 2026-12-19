@@ -1892,7 +1892,7 @@ export async function listMessageContacts(user: AuthenticatedRequestUser) {
                  u.role::text AS role,
                  COALESCE(p.name, 'Songa Scholars Foundation') AS context_label
           FROM users u
-          LEFT JOIN program_assignments pa ON pa.user_id = u.id
+          LEFT JOIN program_staff_assignments pa ON pa.user_id = u.id
           LEFT JOIN programs p ON p.id = pa.program_id
           WHERE u.role IN ('coordinator', 'manager')
             AND u.status = 'active'
@@ -5216,14 +5216,13 @@ export async function enrollInCatalogCourse(
       if (actRes.rows[0]?.id) {
         activityId = actRes.rows[0].id;
       } else {
-        const slug = `${opp.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48)}-${Date.now().toString(36)}`;
         const createdAct = await query<{ id: string }>(
           `
-            INSERT INTO program_activities (program_id, slug, name, description, status)
-            VALUES ($1, $2, $3, $4, 'active')
+            INSERT INTO program_activities (program_id, name, type, description, status)
+            VALUES ($1, $2, 'course', $3, 'active')
             RETURNING id
           `,
-          [opp.program_id, slug, opp.title, `Self-paced course activity for ${opp.title}`]
+          [opp.program_id, opp.title, `Self-paced course activity for ${opp.title}`]
         );
         activityId = createdAct.rows[0]!.id;
       }
