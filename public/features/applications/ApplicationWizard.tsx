@@ -22,8 +22,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { liveApplicationsApi, livePublicApi } from "@/lib/api/live-services";
+import { siteConfig } from "@/lib/config/site.config";
 import { applicationsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import {
+  buildLiveApplicationPatch,
+  extractItems,
+  mapLiveApplication,
+  normalizeOpportunity,
+  normalizePublicProgram,
+} from "./live-application-adapter";
 import { ALL_COUNTRIES } from "@/lib/utils/countries";
 import { calculateAge, countWords, formatDate } from "@/lib/utils/formatters";
 import type {
@@ -31,6 +40,9 @@ import type {
   ApplicationEducationInfo,
   ApplicationExperienceInfo,
   ApplicationPersonalInfo,
+  Cohort,
+  Opportunity,
+  Program,
   UploadedDocument,
 } from "@/types";
 
@@ -55,30 +67,138 @@ const SKILL_OPTIONS = [
   "HTML / CSS / JS",
 ];
 
-export function ApplicationWizard({
-  initialOpportunityId,
-  initialProgramId,
-  draftId,
-}: {
+const IS_LIVE = !siteConfig.demoMode;
+
+interface WizardSources {
+  opportunities: Opportunity[];
+  programs: Program[];
+  cohorts: Cohort[];
+  existingDraft?: Application;
+}
+
+interface WizardProps {
   initialOpportunityId?: string;
   initialProgramId?: string;
   draftId?: string;
-}) {
+}
+
+/**
+ * Loads the data the wizard needs (live backend, or the demo store in demo mode)
+ * before mounting the form, because the form seeds its state from it on first render.
+ */
+export function ApplicationWizard(props: WizardProps) {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const { opportunities, programs, cohorts, applications } = state.db;
+  const [live, setLive] = React.useState<WizardSources | null>(null);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!IS_LIVE || !user) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [oppRes, progRes, draftRow] = await Promise.all([
+          livePublicApi.getOpportunities("?pageSize=100"),
+          livePublicApi.getPrograms(),
+          props.draftId
+            ? liveApplicationsApi.getById(props.draftId, user.id)
+            : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+        setLive({
+          opportunities: extractItems(oppRes).map(normalizeOpportunity),
+          programs: extractItems(progRes).map(normalizePublicProgram),
+          cohorts: [],
+          existingDraft: draftRow ? mapLiveApplication(draftRow) : undefined,
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(
+            err instanceof Error ? err.message : "Could not load the application form."
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [props.draftId, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!IS_LIVE) {
+    return (
+      <ApplicationWizardForm
+        {...props}
+        sources={{
+          opportunities: state.db.opportunities,
+          programs: state.db.programs,
+          cohorts: state.db.cohorts,
+          existingDraft: state.db.applications.find((a) => a.id === props.draftId),
+        }}
+      />
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Card className="mx-auto max-w-3xl">
+        <CardContent className="space-y-3 p-6 text-sm text-[#1E293B]">
+          <p className="font-bold text-[#B91C1C]">{loadError}</p>
+          <SecondaryButton asChild>
+            <Link href="/applicant/applications">Back to My Applications</Link>
+          </SecondaryButton>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!live) {
+    return (
+      <p className="py-12 text-center text-sm text-[#64748B]">
+        Loading application form…
+      </p>
+    );
+  }
+
+  if (live.existingDraft && !["draft", "information_required"].includes(live.existingDraft.status)) {
+    return (
+      <Card className="mx-auto max-w-3xl">
+        <CardContent className="space-y-3 p-6 text-sm text-[#1E293B]">
+          <p>
+            Application <strong>{live.existingDraft.reference}</strong> has already been
+            submitted and can no longer be edited.
+          </p>
+          <SecondaryButton asChild>
+            <Link href={`/applicant/applications/${live.existingDraft.id}`}>
+              View application
+            </Link>
+          </SecondaryButton>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return <ApplicationWizardForm {...props} sources={live} />;
+}
+
+function ApplicationWizardForm({
+  initialOpportunityId,
+  initialProgramId,
+  sources,
+}: WizardProps & { sources: WizardSources }) {
+  const state = useDemoStore();
+  const user = getActiveDemoUser(state);
+  const { opportunities, programs, cohorts, existingDraft } = sources;
 
   const openOpportunities = React.useMemo(
     () =>
       opportunities.filter(
-        (o) => o.status === "open" || o.status === "closing_soon"
+        (o) =>
+          o.status === "open" ||
+          o.status === "closing_soon" ||
+          // Keep the draft's own opportunity selectable even if it has since closed
+          o.id === existingDraft?.opportunityId
       ),
-    [opportunities]
-  );
-
-  const existingDraft = React.useMemo(
-    () => applications.find((a) => a.id === draftId),
-    [applications, draftId]
+    [opportunities, existingDraft?.opportunityId]
   );
 
   const defaultOpp =
@@ -165,12 +285,70 @@ export function ApplicationWizard({
   );
   const [confirmSubmitOpen, setConfirmSubmitOpen] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
-  const [submittedApp, setSubmittedApp] = React.useState<Application | null>(
-    null
-  );
+  const [submittedApp, setSubmittedApp] = React.useState<{
+    id: string;
+    reference: string;
+  } | null>(null);
 
   const age = calculateAge(personal.dateOfBirth);
   const isMinor = age !== null && age >= 15 && age <= 17;
+
+  // Live mode: a single in-flight create so autosave + step change can't create two drafts.
+  const createDraftPromiseRef = React.useRef<Promise<string> | null>(null);
+  const lastSavedPayloadRef = React.useRef<string | null>(null);
+  const lastErrorRef = React.useRef<string | null>(null);
+
+  const ensureLiveDraftId = React.useCallback(
+    async (oppId: string): Promise<string> => {
+      if (activeDraftId) return activeDraftId;
+      if (!createDraftPromiseRef.current) {
+        createDraftPromiseRef.current = liveApplicationsApi
+          .createDraft(oppId)
+          .then((created) => {
+            setActiveDraftId(created.id);
+            return created.id;
+          })
+          .finally(() => {
+            createDraftPromiseRef.current = null;
+          });
+      }
+      return createDraftPromiseRef.current;
+    },
+    [activeDraftId]
+  );
+
+  const saveLiveDraft = React.useCallback(
+    async (currentStep: number, declarationAccepted: boolean, force: boolean) => {
+      if (!selectedOpp) throw new Error("Select an opportunity first.");
+      const patch = buildLiveApplicationPatch({
+        currentStep,
+        personal,
+        education,
+        motivation,
+        experience,
+        documents,
+        declarationAccepted,
+      });
+      const serialized = JSON.stringify([selectedOpp.id, patch]);
+      if (!force && activeDraftId && serialized === lastSavedPayloadRef.current) {
+        return { id: activeDraftId, changed: false };
+      }
+      const id = await ensureLiveDraftId(selectedOpp.id);
+      await liveApplicationsApi.updateDraft(id, patch);
+      lastSavedPayloadRef.current = serialized;
+      return { id, changed: true };
+    },
+    [
+      selectedOpp,
+      personal,
+      education,
+      motivation,
+      experience,
+      documents,
+      activeDraftId,
+      ensureLiveDraftId,
+    ]
+  );
 
   const persistDraftNow = React.useCallback(
     async (silent = false) => {
@@ -187,8 +365,15 @@ export function ApplicationWizard({
         documents,
         declarationAccepted: declaration,
       };
+      // Live: don't create a server draft in the background before the applicant has
+      // confirmed the opportunity (step 3) — the backend can't change it afterwards.
+      if (IS_LIVE && silent && !activeDraftId && step < 3) return;
       try {
-        if (activeDraftId) {
+        if (IS_LIVE) {
+          const { changed } = await saveLiveDraft(step + 1, declaration, !silent);
+          lastErrorRef.current = null;
+          if (!changed) return;
+        } else if (activeDraftId) {
           await applicationsService.updateDraft(activeDraftId, payload);
         } else {
           const created = await applicationsService.createDraft(payload);
@@ -202,12 +387,20 @@ export function ApplicationWizard({
           })
         );
         if (!silent) {
-          toast.success("Application draft saved here.");
+          toast.success(
+            IS_LIVE ? "Application draft saved." : "Application draft saved here."
+          );
         }
-      } catch {
-        if (!silent) {
-          toast.error("Could not save draft right now.");
+      } catch (err) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not save draft right now.";
+        // Silent autosave: surface each distinct server error once (e.g. age or duplicate rules)
+        if (!silent || (IS_LIVE && lastErrorRef.current !== message)) {
+          toast.error(message);
         }
+        lastErrorRef.current = message;
       }
     },
     [
@@ -222,6 +415,7 @@ export function ApplicationWizard({
       documents,
       declaration,
       activeDraftId,
+      saveLiveDraft,
     ]
   );
 
@@ -319,6 +513,23 @@ export function ApplicationWizard({
     if (!user || !selectedOpp) return;
 
     setSubmitting(true);
+    if (IS_LIVE) {
+      try {
+        const { id } = await saveLiveDraft(6, true, true);
+        const submitted = await liveApplicationsApi.submit(id);
+        setSubmittedApp({ id: submitted.id, reference: submitted.reference });
+        toast.success(`Application ${submitted.reference} submitted.`);
+      } catch (err) {
+        toast.error(
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not submit your application. Please try again."
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     try {
       let targetId = activeDraftId;
       const payload = {
@@ -341,9 +552,13 @@ export function ApplicationWizard({
         setActiveDraftId(created.id);
       }
       const submitted = await applicationsService.submit(targetId);
-      setSubmittedApp(submitted);
+      setSubmittedApp({ id: submitted.id, reference: submitted.reference });
       toast.success(
         `Application ${submitted.reference} saved here (simulated submission).`
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Could not submit application."
       );
     } finally {
       setSubmitting(false);
@@ -358,17 +573,24 @@ export function ApplicationWizard({
             <CheckCircle2 className="h-7 w-7" />
           </div>
           <p className="text-xs font-bold tracking-wider text-[#15803D] uppercase">
-            Application Saved here
+            {IS_LIVE ? "Application Submitted" : "Application Saved here"}
           </p>
           <CardTitle className="text-2xl">
             Reference: {submittedApp.reference}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6 text-sm text-[#1E293B]">
-          <div className="rounded-[10px] border border-[#EF863E] bg-[#FDEEE3] p-4 text-xs font-medium text-[#14265B]">
-            <strong>Honest </strong> Your application was saved in
-            your browser&apos;s store. No email was sent to a coordinator.
-          </div>
+          {IS_LIVE ? (
+            <div className="rounded-[10px] border border-[#15803D] bg-[#DCFCE7] p-4 text-xs font-medium text-[#14265B]">
+              Your application has been sent to the program coordinators for
+              review. You can follow its status under My Applications.
+            </div>
+          ) : (
+            <div className="rounded-[10px] border border-[#EF863E] bg-[#FDEEE3] p-4 text-xs font-medium text-[#14265B]">
+              <strong>Honest </strong> Your application was saved in
+              your browser&apos;s store. No email was sent to a coordinator.
+            </div>
+          )}
 
           <div className="space-y-3">
             <h3 className="font-serif text-lg font-bold text-[#14265B]">
@@ -762,7 +984,11 @@ export function ApplicationWizard({
                 required
                 className="sm:col-span-2"
               >
-                <Select value={opportunityId} onValueChange={setOpportunityId}>
+                <Select
+                  value={opportunityId}
+                  onValueChange={setOpportunityId}
+                  disabled={IS_LIVE && Boolean(activeDraftId)}
+                >
                   <SelectTrigger id="sel-opp">
                     <SelectValue />
                   </SelectTrigger>

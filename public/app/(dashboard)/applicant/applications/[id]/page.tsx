@@ -14,9 +14,21 @@ import { EmptyState } from "@/components/shared/States";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { mapLiveApplication } from "@/features/applications/live-application-adapter";
+import { liveApplicationsApi } from "@/lib/api/live-services";
+import { siteConfig } from "@/lib/config/site.config";
 import { applicationsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatBytes, formatDate, formatDateTime } from "@/lib/utils/formatters";
+import type { Application } from "@/types";
+
+const IS_LIVE = !siteConfig.demoMode;
+
+interface LiveDetail {
+  application: Application;
+  opportunityTitle?: string;
+  programName?: string;
+}
 
 export default function ApplicantApplicationDetailPage() {
   const params = useParams<{ id: string }>();
@@ -25,13 +37,62 @@ export default function ApplicantApplicationDetailPage() {
   const user = getActiveDemoUser(state);
   const { applications, opportunities, programs } = state.db;
 
-  const application = applications.find(
-    (a) => a.id === params.id && a.applicantId === user?.id
+  const [live, setLive] = React.useState<LiveDetail | null>(null);
+  const [liveStatus, setLiveStatus] = React.useState<"loading" | "ready" | "missing">(
+    "loading"
   );
+
+  React.useEffect(() => {
+    if (!IS_LIVE || !user || !params.id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [row, mine] = await Promise.all([
+          liveApplicationsApi.getById(params.id, user.id),
+          liveApplicationsApi
+            .listMine(user.id)
+            .catch(() => ({ items: [] })) as Promise<{
+            items?: Array<Record<string, unknown>>;
+          }>,
+        ]);
+        if (cancelled) return;
+        const summary = (mine.items ?? []).find((m) => m.id === params.id);
+        setLive({
+          application: mapLiveApplication(row),
+          opportunityTitle: summary?.opportunity_title
+            ? String(summary.opportunity_title)
+            : undefined,
+          programName: summary?.program_name ? String(summary.program_name) : undefined,
+        });
+        setLiveStatus("ready");
+      } catch {
+        if (!cancelled) setLiveStatus("missing");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [params.id, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const application = IS_LIVE
+    ? live?.application
+    : applications.find((a) => a.id === params.id && a.applicantId === user?.id);
 
   const [responseNote, setResponseNote] = React.useState("");
   const [submittingResponse, setSubmittingResponse] = React.useState(false);
   const [withdrawOpen, setWithdrawOpen] = React.useState(false);
+
+  if (IS_LIVE && liveStatus === "loading") {
+    return (
+      <DashboardRouteGuard allowedRole="applicant">
+        <DashboardShell role="applicant" pageTitle="Application Details">
+          <p className="py-12 text-center text-sm text-[#64748B]">
+            Loading application…
+          </p>
+        </DashboardShell>
+      </DashboardRouteGuard>
+    );
+  }
 
   if (!application) {
     return (
@@ -51,8 +112,12 @@ export default function ApplicantApplicationDetailPage() {
     );
   }
 
-  const opp = opportunities.find((o) => o.id === application.opportunityId);
-  const prog = programs.find((p) => p.id === application.programId);
+  const opportunityTitle = IS_LIVE
+    ? live?.opportunityTitle
+    : opportunities.find((o) => o.id === application.opportunityId)?.title;
+  const programName = IS_LIVE
+    ? live?.programName
+    : programs.find((p) => p.id === application.programId)?.name;
   const visibleNotes = application.reviewNotes.filter((n) => n.visibleToApplicant);
   const canWithdraw = [
     "submitted",
@@ -167,6 +232,21 @@ export default function ApplicantApplicationDetailPage() {
                     <p className="mt-1 text-[#1E293B]">{n.note}</p>
                   </div>
                 ))}
+                {IS_LIVE ? (
+                  <div className="space-y-3 text-xs text-[#1E293B]">
+                    <p>
+                      Update your answers or attach the requested documents, then
+                      resubmit the application for review.
+                    </p>
+                    <PrimaryButton size="sm" asChild>
+                      <Link
+                        href={`/applicant/applications/new?draftId=${application.id}`}
+                      >
+                        Update &amp; Resubmit Application
+                      </Link>
+                    </PrimaryButton>
+                  </div>
+                ) : (
                 <form onSubmit={handleRespondToInfoRequest} className="space-y-3">
                   <Textarea
                     rows={3}
@@ -182,6 +262,7 @@ export default function ApplicantApplicationDetailPage() {
                     Submit Response &amp; Resubmit
                   </PrimaryButton>
                 </form>
+                )}
               </CardContent>
             </Card>
           )}
@@ -190,9 +271,9 @@ export default function ApplicantApplicationDetailPage() {
             <div className="space-y-6 lg:col-span-2">
               <Card>
                 <CardHeader>
-                  <CardTitle>{opp?.title ?? "Opportunity"}</CardTitle>
+                  <CardTitle>{opportunityTitle ?? "Opportunity"}</CardTitle>
                   <p className="text-xs font-bold text-[#D9702A]">
-                    {prog?.name}
+                    {programName}
                   </p>
                 </CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2 text-sm">
@@ -254,7 +335,7 @@ export default function ApplicantApplicationDetailPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="text-lg">
-                    Attached Documents (Simulated)
+                    {IS_LIVE ? "Attached Documents" : "Attached Documents (Simulated)"}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
@@ -321,9 +402,21 @@ export default function ApplicantApplicationDetailPage() {
           description="Are you sure you want to withdraw this application in the platform?"
           confirmLabel="Withdraw"
           onConfirm={async () => {
-            await applicationsService.withdraw(application.id);
-            toast.success("Application withdrawn.");
-            router.push("/applicant/applications");
+            try {
+              if (IS_LIVE) {
+                await liveApplicationsApi.withdraw(application.id);
+              } else {
+                await applicationsService.withdraw(application.id);
+              }
+              toast.success("Application withdrawn.");
+              router.push("/applicant/applications");
+            } catch (err) {
+              toast.error(
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Could not withdraw application."
+              );
+            }
           }}
         />
       </DashboardShell>

@@ -100,8 +100,14 @@ export const livePublicApi = {
 export const liveApplicationsApi = {
   listMine: (userId: string) =>
     apiFetch("/applications/mine", { entity: "applications", userScope: userId }),
+  getById: <T = Record<string, unknown>>(id: string, userId: string) =>
+    apiFetch<T>(`/applications/${id}`, {
+      entity: "applications",
+      userScope: userId,
+      skipCache: true,
+    }),
   createDraft: (opportunityId: string) =>
-    apiFetch("/applications", {
+    apiFetch<{ id: string; reference: string; status: string }>("/applications", {
       method: "POST",
       entity: "applications",
       body: { opportunityId },
@@ -113,7 +119,7 @@ export const liveApplicationsApi = {
       body: patch,
     }),
   submit: (id: string) =>
-    apiFetch(`/applications/${id}/submit`, {
+    apiFetch<{ id: string; reference: string; status: string }>(`/applications/${id}/submit`, {
       method: "POST",
       entity: "applications",
       body: { declarationAccepted: true },
@@ -147,6 +153,34 @@ export const liveApplicationsApi = {
       method: "POST",
       entity: "applications",
       body: { cohortId },
+    }),
+};
+
+export interface LiveDocumentRow {
+  id: string;
+  owner_id: string;
+  application_id: string | null;
+  transaction_id: string | null;
+  submission_id: string | null;
+  file_name: string;
+  size_bytes: number | string;
+  mime_type: string;
+  category: string;
+  upload_status: string;
+  created_at: string;
+}
+
+export const liveDocumentsApi = {
+  listMine: (userId: string) =>
+    apiFetch<{ documents: LiveDocumentRow[] }>("/media/documents", {
+      entity: "documents",
+      userScope: userId,
+      skipCache: true,
+    }),
+  remove: (id: string) =>
+    apiFetch<{ deleted: true }>(`/media/documents/${id}`, {
+      method: "DELETE",
+      entity: "documents",
     }),
 };
 
