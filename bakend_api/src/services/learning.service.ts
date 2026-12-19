@@ -3235,6 +3235,12 @@ export interface QuizQuestion {
   difficulty?: "easy" | "medium" | "hard";
 }
 
+function strList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.map((v) => String(v ?? "").trim()).filter(Boolean)
+    : [];
+}
+
 export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
   const cacheKey = `learning:student:${user.id}`;
   const cached = cacheService.get<Record<string, unknown>>(cacheKey);
@@ -3255,6 +3261,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
               o.summary, o.description, o.eligibility, o.benefits, o.requirements,
               o.age_min, o.age_max, o.gender_focus::text AS gender_focus,
               o.location, o.mode::text AS mode, o.deadline, o.status::text AS status,
+              o.start_date,
               COALESCE(o.course_meta_json, '{}'::jsonb) AS course_meta_json,
               p.name AS program_name, p.short_name AS program_short_name, p.slug AS program_slug,
               CASE
@@ -4125,11 +4132,30 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         deadline: o.deadline ? String(o.deadline) : "",
         status: String(o.status),
         coverImage: o.cover_image_url ? String(o.cover_image_url) : null,
-        level: meta.level ? String(meta.level) : "Beginner",
-        duration: meta.duration ? String(meta.duration) : "",
-        learningHours: meta.learningHours ? Number(meta.learningHours) : null,
-        instructor: meta.instructor ? String(meta.instructor) : "",
+        // The course editor stores durationLabel / estimatedHours / instructorName
+        // (older rows may use duration / learningHours / instructor).
+        level: meta.level ? String(meta.level) : "beginner",
+        duration: String(meta.durationLabel ?? meta.duration ?? ""),
+        learningHours:
+          Number(meta.estimatedHours ?? meta.learningHours ?? 0) > 0
+            ? Number(meta.estimatedHours ?? meta.learningHours)
+            : null,
+        instructor: String(meta.instructorName ?? meta.instructor ?? ""),
         language: meta.language ? String(meta.language) : "English",
+        subtitle: meta.subtitle ? String(meta.subtitle) : "",
+        targetAudience: meta.targetAudience ? String(meta.targetAudience) : "",
+        learningObjectives: strList(meta.learningObjectives),
+        skills: strList(meta.skills),
+        prerequisites: strList(meta.prerequisites),
+        tags: strList(meta.tags),
+        isFree: meta.isFree !== false,
+        priceAmount: Number(meta.priceAmount ?? 0) || 0,
+        maxLearners: Number(meta.maxLearners ?? 0) > 0 ? Number(meta.maxLearners) : null,
+        accessDurationDays:
+          Number(meta.accessDurationDays ?? 0) > 0 ? Number(meta.accessDurationDays) : null,
+        certificateEnabled: meta.certificateEnabled !== false,
+        startDate: o.start_date ? new Date(String(o.start_date)).toISOString() : "",
+        endDate: typeof meta.endDate === "string" ? meta.endDate : "",
         totalChapters: modules.length,
         totalLessons: lRows.length,
         totalQuizzes: qRows.length,

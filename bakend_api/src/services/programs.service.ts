@@ -300,13 +300,29 @@ async function resolveCourseCoverMediaId(
   userId: string,
   title: string,
   coverMediaId: unknown,
-  coverImageUrl: unknown
+  coverImageUrl: unknown,
+  currentCoverMediaId?: string | null
 ): Promise<string | null> {
   if (typeof coverMediaId === "string" && coverMediaId.trim()) {
     return coverMediaId.trim();
   }
   if (typeof coverImageUrl === "string" && coverImageUrl.trim()) {
     const url = coverImageUrl.trim();
+    // A link to one of our own media items (uploaded file or large inline
+    // image): point at that item instead of copying it.
+    const own = /\/api\/v1\/public\/media\/([0-9a-f-]{36})\/(?:image|file)(?:[?#].*)?$/i.exec(url);
+    if (own?.[1]) {
+      const found = await query<{ id: string }>("SELECT id FROM media_items WHERE id = $1", [own[1]]);
+      if (found.rows[0]) return found.rows[0].id;
+    }
+    // Unchanged cover on edit: keep the current media item (no duplicate rows)
+    if (currentCoverMediaId) {
+      const same = await query<{ id: string }>(
+        "SELECT id FROM media_items WHERE id = $1 AND url = $2",
+        [currentCoverMediaId, url]
+      );
+      if (same.rows[0]) return same.rows[0].id;
+    }
     const mimeMatch = /^data:(image\/[a-zA-Z0-9.+-]+);base64,/.exec(url);
     const mimeType = mimeMatch?.[1] ?? "image/jpeg";
     const key = `courses/cover-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -460,8 +476,9 @@ export async function updateOpportunity(
     program_id: string;
     title: string;
     course_meta_json: Record<string, unknown> | null;
+    cover_media_id: string | null;
   }>(
-    "SELECT id, program_id, title, course_meta_json FROM opportunities WHERE id = $1",
+    "SELECT id, program_id, title, course_meta_json, cover_media_id FROM opportunities WHERE id = $1",
     [opportunityId]
   );
   const opp = existing.rows[0];
@@ -473,7 +490,8 @@ export async function updateOpportunity(
     user.id,
     String(patch.title ?? opp.title ?? "Course cover"),
     patch.coverMediaId,
-    patch.coverImageUrl
+    patch.coverImageUrl,
+    opp.cover_media_id
   );
   const metaPatch = buildCourseMetaPatch(patch);
   const mergedMeta =
@@ -513,6 +531,9 @@ export async function updateOpportunity(
           cover_media_id = COALESCE($13, cover_media_id),
           publish_status = COALESCE($14, publish_status),
           course_meta_json = COALESCE($15::jsonb, course_meta_json),
+          eligibility = COALESCE($17::jsonb, eligibility),
+          benefits = COALESCE($18::jsonb, benefits),
+          gender_focus = COALESCE($19, gender_focus),
           updated_at = NOW()
       WHERE id = $16
       RETURNING *
@@ -534,6 +555,9 @@ export async function updateOpportunity(
       patch.publishStatus ?? null,
       mergedMeta ? JSON.stringify(mergedMeta) : null,
       opp.id,
+      patch.eligibility !== undefined ? JSON.stringify(patch.eligibility) : null,
+      patch.benefits !== undefined ? JSON.stringify(patch.benefits) : null,
+      patch.genderFocus ?? null,
     ]
   );
 
@@ -684,7 +708,8 @@ export async function getCoordinatorCoursesSummary(
       query<Record<string, unknown>>(
         `SELECT o.id, o.slug, o.title, o.program_id, o.activity_id, o.category,
                 o.summary, o.description, o.eligibility, o.benefits, o.requirements,
-                o.age_min, o.age_max, o.location, o.mode::text AS mode,
+                o.age_min, o.age_max, o.gender_focus::text AS gender_focus,
+                o.location, o.mode::text AS mode,
                 o.deadline, o.start_date, o.status::text AS status,
                 o.publish_status, o.course_meta_json, o.created_at, o.updated_at,
                 CASE
@@ -781,6 +806,9 @@ export async function getCoordinatorCoursesSummary(
       publishStatus,
       coverImage: o.cover_image_url ? String(o.cover_image_url) : null,
       requirements: Array.isArray(o.requirements) ? o.requirements : [],
+      eligibility: Array.isArray(o.eligibility) ? o.eligibility : [],
+      benefits: Array.isArray(o.benefits) ? o.benefits : [],
+      genderFocus: String(o.gender_focus ?? "all"),
       courseMeta: meta,
       applicationsCount: appsByOpp.get(String(o.id)) ?? 0,
       enrolledLearners: actStats.enrolled,

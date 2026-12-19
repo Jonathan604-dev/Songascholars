@@ -81,6 +81,9 @@ export interface ManagedCourseRecord {
   publishStatus: string;
   coverImage: string | null;
   requirements: string[];
+  eligibility?: string[];
+  benefits?: string[];
+  genderFocus?: string;
   courseMeta: Record<string, unknown>;
   applicationsCount: number;
   enrolledLearners: number;
@@ -202,6 +205,14 @@ type WizardStep =
   | "certificates"
   | "publish";
 
+/** One item per line (keeps commas inside a sentence). */
+function splitLinesOnly(val: string): string[] {
+  return val
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function splitLines(val: string): string[] {
   return val
     .split(/\r?\n|,/)
@@ -268,6 +279,9 @@ export function CourseEditorModal({
   const [skillsText, setSkillsText] = React.useState("");
   const [prerequisitesText, setPrerequisitesText] = React.useState("");
   const [requirementsText, setRequirementsText] = React.useState("");
+  const [eligibilityText, setEligibilityText] = React.useState("");
+  const [benefitsText, setBenefitsText] = React.useState("");
+  const [genderFocus, setGenderFocus] = React.useState<"all" | "female">("all");
 
   // Step 6: Completion, Certificates & Delivery Settings
   const [location, setLocation] = React.useState("Kigali, Rwanda");
@@ -396,6 +410,9 @@ export function CourseEditorModal({
           ? editingCourse.requirements.join("\n")
           : ""
       );
+      setEligibilityText((editingCourse.eligibility ?? []).join("\n"));
+      setBenefitsText((editingCourse.benefits ?? []).join("\n"));
+      setGenderFocus(editingCourse.genderFocus === "female" ? "female" : "all");
       setLocation(editingCourse.location || "Kigali, Rwanda");
       setMode(
         (editingCourse.mode as "in_person" | "online" | "hybrid") || "online"
@@ -783,6 +800,9 @@ export function CourseEditorModal({
       setSkillsText("");
       setPrerequisitesText("");
       setRequirementsText("");
+      setEligibilityText("");
+      setBenefitsText("");
+      setGenderFocus(program?.slug === "girls-initiative" ? "female" : "all");
       setLocation("Kigali, Rwanda");
       setMode("online");
       setIsFree(true);
@@ -1554,10 +1574,13 @@ export function CourseEditorModal({
         instructorName: instructorName.trim() || undefined,
         targetAudience: targetAudience.trim() || undefined,
         tags: splitLines(tagsText),
-        learningObjectives: splitLines(objectivesText),
+        learningObjectives: splitLinesOnly(objectivesText),
         skills: splitLines(skillsText),
-        prerequisites: splitLines(prerequisitesText),
-        requirements: splitLines(requirementsText),
+        prerequisites: splitLinesOnly(prerequisitesText),
+        requirements: splitLinesOnly(requirementsText),
+        eligibility: splitLinesOnly(eligibilityText),
+        benefits: splitLinesOnly(benefitsText),
+        genderFocus,
         isFree,
         priceAmount: isFree ? 0 : Math.max(0, Number(priceAmount) || 0),
         maxLearners: maxLearners.trim()
@@ -1599,9 +1622,6 @@ export function CourseEditorModal({
           slug: `${baseSlug}-${Date.now().toString(36)}`,
           programId: program.id,
           activityId: resolvedActivityId,
-          eligibility: targetAudience.trim() ? [targetAudience.trim()] : [],
-          benefits: [],
-          genderFocus: program.slug === "girls-initiative" ? "female" : "all",
           opensAt: nowIso,
         })) as { id?: string };
         courseId = createdCourse?.id ?? "";
@@ -4109,6 +4129,111 @@ export function CourseEditorModal({
                     onChange={(e) => setDeadline(e.target.value)}
                   />
                 </FormField>
+              </div>
+
+              <div className="space-y-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 p-4">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
+                    Who Can Join &amp; What Learners Get
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
+                    Applicants see this on the course page before they start studying.
+                  </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <FormField id="s-gender" label="Open To">
+                    <Select
+                      value={genderFocus}
+                      onValueChange={(v) => setGenderFocus(v === "female" ? "female" : "all")}
+                    >
+                      <SelectTrigger id="s-gender">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Everyone</SelectItem>
+                        <SelectItem value="female">Girls &amp; young women</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                  <FormField id="s-agemin" label="Minimum Age">
+                    <Input
+                      id="s-agemin"
+                      type="number"
+                      min={15}
+                      max={35}
+                      value={ageMin}
+                      onChange={(e) => setAgeMin(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField id="s-agemax" label="Maximum Age">
+                    <Input
+                      id="s-agemax"
+                      type="number"
+                      min={15}
+                      max={35}
+                      value={ageMax}
+                      onChange={(e) => setAgeMax(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField id="s-access" label="Access (days)">
+                    <Input
+                      id="s-access"
+                      type="number"
+                      min={1}
+                      value={accessDurationDays}
+                      onChange={(e) => setAccessDurationDays(e.target.value)}
+                      placeholder="Unlimited"
+                    />
+                  </FormField>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex items-center justify-between gap-2 rounded-[8px] border border-[#E5E7EB] dark:border-slate-700 px-3 py-2">
+                    <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+                      Free course
+                    </span>
+                    <Switch checked={isFree} onCheckedChange={setIsFree} />
+                  </div>
+                  {!isFree && (
+                    <FormField id="s-price" label="Fee (RWF)">
+                      <Input
+                        id="s-price"
+                        type="number"
+                        min={0}
+                        value={priceAmount}
+                        onChange={(e) => setPriceAmount(e.target.value)}
+                      />
+                    </FormField>
+                  )}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FormField id="s-elig" label="Eligibility (one per line)">
+                    <Textarea
+                      id="s-elig"
+                      rows={4}
+                      value={eligibilityText}
+                      onChange={(e) => setEligibilityText(e.target.value)}
+                      placeholder={"Resident of Rwanda\nAged 15–35"}
+                    />
+                  </FormField>
+                  <FormField id="s-req" label="Requirements (one per line)">
+                    <Textarea
+                      id="s-req"
+                      rows={4}
+                      value={requirementsText}
+                      onChange={(e) => setRequirementsText(e.target.value)}
+                      placeholder={"Smartphone or laptop\nAttend weekly sessions"}
+                    />
+                  </FormField>
+                  <FormField id="s-ben" label="Benefits (one per line)">
+                    <Textarea
+                      id="s-ben"
+                      rows={4}
+                      value={benefitsText}
+                      onChange={(e) => setBenefitsText(e.target.value)}
+                      placeholder={"Certificate of completion\nMentorship"}
+                    />
+                  </FormField>
+                </div>
               </div>
 
               <div className="space-y-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-4">

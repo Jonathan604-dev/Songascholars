@@ -61,6 +61,65 @@ function formatCourseMode(mode: string): string {
   return "In-person";
 }
 
+function formatLevel(level?: string): string {
+  const l = (level || "beginner").trim();
+  return l.charAt(0).toUpperCase() + l.slice(1);
+}
+
+function CourseFacts({ course }: { course: StudentCatalogCourse }) {
+  const facts: Array<{ label: string; value: string }> = [];
+  if (course.startDate) facts.push({ label: "Starts", value: formatDate(course.startDate) });
+  if (course.endDate) facts.push({ label: "Ends", value: formatDate(course.endDate) });
+  if (course.deadline) facts.push({ label: "Enroll by", value: formatDate(course.deadline) });
+  facts.push({
+    label: "Fee",
+    value:
+      course.isFree === false && (course.priceAmount ?? 0) > 0
+        ? `RWF ${Number(course.priceAmount).toLocaleString()}`
+        : "Free",
+  });
+  facts.push({
+    label: "Who can join",
+    value: `${course.genderFocus === "female" ? "Girls & young women" : "Everyone"}, ages ${course.ageMin}–${course.ageMax}`,
+  });
+  if (course.maxLearners) facts.push({ label: "Seats", value: String(course.maxLearners) });
+  if (course.language) facts.push({ label: "Language", value: course.language });
+  if (course.accessDurationDays)
+    facts.push({ label: "Access", value: `${course.accessDurationDays} days` });
+  facts.push({
+    label: "Certificate",
+    value: course.certificateEnabled === false ? "No" : "Yes, on completion",
+  });
+  return (
+    <dl className="grid grid-cols-2 gap-3 rounded-[12px] border border-[#E5E7EB] p-4 sm:grid-cols-3 dark:border-slate-800">
+      {facts.map((f) => (
+        <div key={f.label}>
+          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
+            {f.label}
+          </dt>
+          <dd className="text-sm font-medium text-[#14265B] dark:text-slate-100">{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function DetailList({ title, items }: { title: string; items?: string[] }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <div>
+      <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
+        {title}
+      </h4>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-[#475569] dark:text-slate-300">
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function CatalogSkeleton() {
   return (
     <div className="space-y-6">
@@ -242,7 +301,7 @@ export default function ApplicantCoursesPage() {
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
-                            {course.level || "Beginner"}
+                            {formatLevel(course.level)}
                           </span>
                           {(course.duration || course.learningHours) && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
@@ -347,7 +406,7 @@ export default function ApplicantCoursesPage() {
                   {/* Level, Duration & Mode Pills */}
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
-                      {detailsCourse.level || "Beginner"}
+                      {formatLevel(detailsCourse.level)}
                     </span>
                     {(detailsCourse.duration || detailsCourse.learningHours) && (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F1F5F9] px-3 py-1 text-xs font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
@@ -366,9 +425,49 @@ export default function ApplicantCoursesPage() {
                     )}
                   </div>
 
-                  <p className="text-sm leading-relaxed text-[#334155] dark:text-slate-200">
+                  {detailsCourse.subtitle && (
+                    <p className="text-base font-medium text-[#14265B] dark:text-slate-100">
+                      {detailsCourse.subtitle}
+                    </p>
+                  )}
+                  <p className="whitespace-pre-line text-sm leading-relaxed text-[#334155] dark:text-slate-200">
                     {detailsCourse.description || detailsCourse.summary}
                   </p>
+
+                  <CourseFacts course={detailsCourse} />
+
+                  {detailsCourse.targetAudience && (
+                    <div>
+                      <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
+                        Who this course is for
+                      </h4>
+                      <p className="text-sm text-[#475569] dark:text-slate-300">
+                        {detailsCourse.targetAudience}
+                      </p>
+                    </div>
+                  )}
+                  <DetailList
+                    title="What you will learn"
+                    items={detailsCourse.learningObjectives}
+                  />
+                  {detailsCourse.skills && detailsCourse.skills.length > 0 && (
+                    <div>
+                      <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
+                        Skills you will gain
+                      </h4>
+                      <div className="flex flex-wrap gap-1.5">
+                        {detailsCourse.skills.map((s) => (
+                          <span
+                            key={s}
+                            className="rounded-full bg-[#FFF7ED] px-2.5 py-0.5 text-xs font-semibold text-[#C2410C] dark:bg-orange-950/40 dark:text-orange-300"
+                          >
+                            {s}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <DetailList title="Prerequisites" items={detailsCourse.prerequisites} />
 
                   {/* Course Curriculum */}
                   <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 dark:border-slate-800 dark:bg-slate-900/70">
