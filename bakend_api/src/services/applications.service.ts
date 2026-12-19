@@ -1077,30 +1077,11 @@ const DEFAULT_NOTIFICATION_PREFS = {
   Finance: true,
 };
 
-async function ensureUserPreferencesTable(query: QueryExecutor["query"]) {
-  await query(`
-    CREATE TABLE IF NOT EXISTS user_preferences (
-      user_id                  UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      notification_preferences JSONB NOT NULL DEFAULT '{"Application":true,"Training":true,"Event":true,"System":true,"Message":true,"Finance":true}'::jsonb,
-      compact_tables           BOOLEAN NOT NULL DEFAULT FALSE,
-      reduced_motion           BOOLEAN NOT NULL DEFAULT FALSE,
-      email_digest_enabled     BOOLEAN NOT NULL DEFAULT TRUE,
-      theme_mode               TEXT NOT NULL DEFAULT 'light',
-      updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await query(`
-    ALTER TABLE user_preferences
-    ADD COLUMN IF NOT EXISTS theme_mode TEXT NOT NULL DEFAULT 'light'
-  `);
-}
-
 export async function getOwnSettings(
   userId: string,
   assignedProgramIds: string[] = []
 ) {
   const { query } = getDeps();
-  await ensureUserPreferencesTable(query);
 
   const [prefRes, sessionsRes, userRes, programsRes] = await Promise.all([
     query<{
@@ -1191,7 +1172,6 @@ export async function updateOwnSettings(
   }
 ) {
   const { query } = getDeps();
-  await ensureUserPreferencesTable(query);
 
   const existing = await query<{
     notification_preferences: Record<string, boolean>;

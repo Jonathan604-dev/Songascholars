@@ -140,10 +140,40 @@ describe("Phase 1: Neon PostgreSQL SQL Schema, Constraints, Migrations & Idempot
     const first = await runMigrations(executor);
     const second = await runMigrations(executor);
 
-    expect(first.applied).toEqual(["001_init_schema.sql"]);
+    const expectedFiles = [
+      "001_init_schema.sql",
+      "002_user_preferences.sql",
+      "003_elearning_lms_schema.sql",
+    ];
+    expect(first.applied).toEqual(expectedFiles);
     expect(first.skipped).toEqual([]);
     expect(second.applied).toEqual([]);
-    expect(second.skipped).toEqual(["001_init_schema.sql"]);
+    expect(second.skipped).toEqual(expectedFiles);
+  });
+
+  it("defines the e-learning LMS tables in a migration instead of at request time", () => {
+    const sql = fs.readFileSync(
+      path.resolve(process.cwd(), "sql", "003_elearning_lms_schema.sql"),
+      "utf8"
+    );
+    for (const tableName of [
+      "course_chapters",
+      "lesson_resources",
+      "course_quizzes",
+      "quiz_attempts",
+      "lesson_bookmarks",
+      "lesson_notes",
+    ]) {
+      expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${tableName}`);
+    }
+
+    const servicesDir = path.resolve(process.cwd(), "src", "services");
+    for (const file of fs.readdirSync(servicesDir)) {
+      const source = fs.readFileSync(path.join(servicesDir, file), "utf8");
+      expect(source, `${file} must not run DDL at request time`).not.toMatch(
+        /\b(CREATE TABLE|ALTER TABLE|ALTER TYPE)\b/
+      );
+    }
   });
 
   it("enforces TLS sslmode=require on remote Neon PostgreSQL URLs", () => {

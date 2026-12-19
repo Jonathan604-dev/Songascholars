@@ -494,7 +494,6 @@ export async function listMaterials(
 ) {
   await assertCohortAccess(user, cohortId);
   const { query } = getDeps();
-  await ensureELearningSchema(query);
   const res = await query(
     `
       SELECT lm.id, lm.cohort_id, lm.chapter_id, lm.title, lm.type, lm.category, lm.url, lm.media_id,
@@ -537,7 +536,6 @@ export async function createMaterial(
 ) {
   await assertCohortAccess(user, input.cohortId);
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   let resolvedModuleName = input.moduleName?.trim() || "Chapter 1";
   let resolvedChapterId: string | null = null;
@@ -633,7 +631,6 @@ export async function updateMaterial(
   }
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
@@ -755,7 +752,6 @@ export async function duplicateMaterial(
   materialId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<Record<string, unknown>>(
     "SELECT * FROM learning_materials WHERE id = $1",
@@ -829,7 +825,6 @@ export async function reorderMaterials(
   const { transaction } = getDeps();
 
   await transaction(async (tx) => {
-    await ensureELearningSchema(tx.query);
     for (let i = 0; i < orderedIds.length; i += 1) {
       if (chapterId) {
         await tx.query(
@@ -938,7 +933,6 @@ export async function completeMaterial(
   materialId: string
 ) {
   const { query, transaction } = getDeps();
-  await ensureELearningSchema(query);
   const res = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
     [materialId]
@@ -1045,7 +1039,6 @@ export async function listAssignments(
 ) {
   await assertCohortAccess(user, cohortId);
   const { query } = getDeps();
-  await ensureELearningSchema(query);
   const res = await query<Record<string, unknown>>(
     `
       SELECT a.*,
@@ -1092,7 +1085,6 @@ export async function createAssignment(
 ) {
   await assertCohortAccess(user, input.cohortId);
   const { query } = getDeps();
-  await ensureELearningSchema(query);
   const res = await query<Record<string, unknown>>(
     `
       INSERT INTO assignments (
@@ -1170,7 +1162,6 @@ export async function updateAssignment(
   }
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM assignments WHERE id = $1",
@@ -1288,7 +1279,6 @@ export async function deleteAssignment(
   assignmentId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM assignments WHERE id = $1",
@@ -1315,7 +1305,6 @@ export async function listAssignmentSubmissions(
   assignmentId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
   const assignRes = await query<{ id: string; cohort_id: string; max_score: number }>(
     "SELECT id, cohort_id, max_score FROM assignments WHERE id = $1",
     [assignmentId]
@@ -1387,7 +1376,6 @@ export async function submitAssignment(
   input: { textResponse?: string; documentId?: string }
 ) {
   const { query, transaction } = getDeps();
-  await ensureELearningSchema(query);
   const assignRes = await query<{
     id: string;
     cohort_id: string;
@@ -1480,7 +1468,6 @@ export async function gradeSubmission(
   }
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
   const subRes = await query<{
     id: string;
     participant_id: string;
@@ -2105,157 +2092,6 @@ export async function markDirectMessageRead(
 // E-LEARNING SCHEMA, STUDENT WORKSPACE & AUTO-GRADED QUIZZES
 // ============================================================================
 
-let eLearningSchemaReady = false;
-
-async function ensureELearningSchema(query: QueryExecutor["query"]): Promise<void> {
-  if (eLearningSchemaReady) return;
-  await query(`
-    CREATE TABLE IF NOT EXISTS course_chapters (
-      id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      cohort_id           UUID NOT NULL REFERENCES cohorts(id) ON DELETE CASCADE,
-      title               TEXT NOT NULL,
-      description         TEXT,
-      cover_image_url     TEXT,
-      learning_objectives TEXT[] NOT NULL DEFAULT '{}'::text[],
-      chapter_order       INT NOT NULL DEFAULT 1,
-      created_by          UUID REFERENCES users(id) ON DELETE SET NULL,
-      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await query(`
-    CREATE INDEX IF NOT EXISTS idx_course_chapters_cohort_order
-    ON course_chapters (cohort_id, chapter_order, created_at)
-  `);
-  await query(`
-    ALTER TABLE learning_materials
-    ADD COLUMN IF NOT EXISTS chapter_id UUID REFERENCES course_chapters(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS module_name TEXT NOT NULL DEFAULT 'Module 1',
-    ADD COLUMN IF NOT EXISTS lesson_order INT NOT NULL DEFAULT 1,
-    ADD COLUMN IF NOT EXISTS description TEXT,
-    ADD COLUMN IF NOT EXISTS content_markdown TEXT,
-    ADD COLUMN IF NOT EXISTS video_thumbnail_url TEXT,
-    ADD COLUMN IF NOT EXISTS video_transcript TEXT,
-    ADD COLUMN IF NOT EXISTS video_captions_url TEXT,
-    ADD COLUMN IF NOT EXISTS practical_instructions TEXT,
-    ADD COLUMN IF NOT EXISTS learning_objectives TEXT[] NOT NULL DEFAULT '{}'::text[],
-    ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT FALSE,
-    ADD COLUMN IF NOT EXISTS duration_minutes INT
-  `);
-  await query(`
-    CREATE TABLE IF NOT EXISTS lesson_resources (
-      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      lesson_id      UUID NOT NULL REFERENCES learning_materials(id) ON DELETE CASCADE,
-      media_id       UUID REFERENCES media_items(id) ON DELETE SET NULL,
-      document_id    UUID REFERENCES uploaded_documents(id) ON DELETE SET NULL,
-      file_name      TEXT NOT NULL,
-      description    TEXT,
-      file_type      TEXT NOT NULL,
-      size_bytes     BIGINT NOT NULL DEFAULT 0,
-      url            TEXT,
-      allow_download BOOLEAN NOT NULL DEFAULT TRUE,
-      uploaded_by    UUID REFERENCES users(id) ON DELETE SET NULL,
-      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await query(`
-    CREATE INDEX IF NOT EXISTS idx_lesson_resources_lesson
-    ON lesson_resources (lesson_id, created_at)
-  `);
-  await query(`
-    CREATE TABLE IF NOT EXISTS course_quizzes (
-      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      cohort_id      UUID NOT NULL REFERENCES cohorts(id) ON DELETE CASCADE,
-      title          TEXT NOT NULL,
-      description    TEXT,
-      questions_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-      passing_score  INT NOT NULL DEFAULT 70,
-      created_by     UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await query(`
-    ALTER TABLE course_quizzes
-    ADD COLUMN IF NOT EXISTS chapter_id UUID REFERENCES course_chapters(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS lesson_id UUID REFERENCES learning_materials(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS instructions TEXT,
-    ADD COLUMN IF NOT EXISTS time_limit_minutes INT,
-    ADD COLUMN IF NOT EXISTS total_marks NUMERIC(8,2) NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 3,
-    ADD COLUMN IF NOT EXISTS available_from TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS available_until TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS randomize_questions BOOLEAN NOT NULL DEFAULT FALSE,
-    ADD COLUMN IF NOT EXISTS show_results_immediately BOOLEAN NOT NULL DEFAULT TRUE,
-    ADD COLUMN IF NOT EXISTS allow_answer_review BOOLEAN NOT NULL DEFAULT TRUE,
-    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  `);
-  await query(`
-    CREATE TABLE IF NOT EXISTS quiz_attempts (
-      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      quiz_id        UUID NOT NULL REFERENCES course_quizzes(id) ON DELETE CASCADE,
-      participant_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      answers_json   JSONB NOT NULL DEFAULT '{}'::jsonb,
-      score          INT NOT NULL DEFAULT 0,
-      max_score      INT NOT NULL DEFAULT 0,
-      passed         BOOLEAN NOT NULL DEFAULT FALSE,
-      submitted_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await query(`
-    ALTER TABLE quiz_attempts
-    ADD COLUMN IF NOT EXISTS attempt_number INT NOT NULL DEFAULT 1,
-    ADD COLUMN IF NOT EXISTS percentage INT NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS grading_status TEXT NOT NULL DEFAULT 'auto_graded',
-    ADD COLUMN IF NOT EXISTS graded_by UUID REFERENCES users(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS graded_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS feedback TEXT
-  `);
-  await query(`
-    ALTER TABLE assignments
-    ADD COLUMN IF NOT EXISTS chapter_id UUID REFERENCES course_chapters(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS lesson_id UUID REFERENCES learning_materials(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS instructions TEXT,
-    ADD COLUMN IF NOT EXISTS assignment_type TEXT NOT NULL DEFAULT 'written',
-    ADD COLUMN IF NOT EXISTS passing_score INT NOT NULL DEFAULT 60,
-    ADD COLUMN IF NOT EXISTS submission_format TEXT NOT NULL DEFAULT 'text_or_file',
-    ADD COLUMN IF NOT EXISTS allowed_file_types TEXT[] NOT NULL DEFAULT ARRAY['pdf','docx','pptx','zip','png','jpg']::text[],
-    ADD COLUMN IF NOT EXISTS max_file_size_mb INT NOT NULL DEFAULT 15,
-    ADD COLUMN IF NOT EXISTS starter_files_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-    ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 2,
-    ADD COLUMN IF NOT EXISTS late_policy TEXT NOT NULL DEFAULT 'allow_with_flag',
-    ADD COLUMN IF NOT EXISTS rubric_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-    ADD COLUMN IF NOT EXISTS resource_url TEXT
-  `);
-  await query(`
-    ALTER TABLE submissions
-    ADD COLUMN IF NOT EXISTS attempt_number INT NOT NULL DEFAULT 1,
-    ADD COLUMN IF NOT EXISTS is_late BOOLEAN NOT NULL DEFAULT FALSE,
-    ADD COLUMN IF NOT EXISTS feedback_document_id UUID REFERENCES uploaded_documents(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS rubric_scores_json JSONB NOT NULL DEFAULT '{}'::jsonb
-  `);
-  await query(`ALTER TYPE submission_status ADD VALUE IF NOT EXISTS 'under_review'`);
-  await query(`ALTER TYPE submission_status ADD VALUE IF NOT EXISTS 'returned_for_revision'`);
-  await query(`
-    CREATE TABLE IF NOT EXISTS lesson_bookmarks (
-      material_id    UUID NOT NULL REFERENCES learning_materials(id) ON DELETE CASCADE,
-      participant_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      PRIMARY KEY (material_id, participant_id)
-    )
-  `);
-  await query(`
-    CREATE TABLE IF NOT EXISTS lesson_notes (
-      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      material_id    UUID NOT NULL REFERENCES learning_materials(id) ON DELETE CASCADE,
-      participant_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      content        TEXT NOT NULL DEFAULT '',
-      updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (material_id, participant_id)
-    )
-  `);
-  eLearningSchemaReady = true;
-}
-
 // ============================================================================
 // PHASE 2: COURSE CHAPTERS / MODULES CRUD & REORDER
 // ============================================================================
@@ -2283,7 +2119,6 @@ export async function listCourseChapters(
 ) {
   await assertCohortAccess(user, cohortId);
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const res = await query<Record<string, unknown>>(
     `
@@ -2326,7 +2161,6 @@ export async function createCourseChapter(
 ) {
   await assertCohortAccess(user, input.cohortId);
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   let nextOrder = input.chapterOrder;
   if (!nextOrder) {
@@ -2382,7 +2216,6 @@ export async function updateCourseChapter(
   }
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string; title: string }>(
     "SELECT id, cohort_id, title FROM course_chapters WHERE id = $1",
@@ -2465,7 +2298,6 @@ export async function deleteCourseChapter(
   chapterId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM course_chapters WHERE id = $1",
@@ -2496,7 +2328,6 @@ export async function reorderCourseChapters(
   const { transaction } = getDeps();
 
   await transaction(async (tx) => {
-    await ensureELearningSchema(tx.query);
     for (let i = 0; i < orderedIds.length; i += 1) {
       await tx.query(
         `
@@ -2545,7 +2376,6 @@ export async function listLessonResources(
   lessonId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const lessonRes = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
@@ -2584,7 +2414,6 @@ export async function createLessonResource(
   }
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const lessonRes = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
@@ -2640,7 +2469,6 @@ export async function updateLessonResource(
   }
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string }>(
     `
@@ -2698,7 +2526,6 @@ export async function deleteLessonResource(
   resourceId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string }>(
     `
@@ -2734,7 +2561,6 @@ export async function toggleLessonBookmark(
   lessonId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const lessonRes = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
@@ -2770,7 +2596,6 @@ export async function saveLessonNote(
   content: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const lessonRes = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
@@ -2808,7 +2633,6 @@ export async function evaluateCourseCompletionRules(
   cohortId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   // Resolve cohort, activity, program, and course completionRules
   const metaRes = await query<Record<string, unknown>>(
@@ -3105,7 +2929,6 @@ export async function verifyCertificateByCode(code: string) {
 
 export async function listAdminCertificatesQueue(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const isAll = user.role === "admin" || user.role === "super_admin";
   let programIds: string[];
@@ -3274,7 +3097,6 @@ export async function approveAndIssueLearnerCertificate(
 ) {
   await assertCohortAccess(user, cohortId);
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   // Verify enrollment exists
   const enrollRes = await query<{ id: string; status: string; progress_percent: number }>(
@@ -3419,7 +3241,6 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
   if (cached) return cached;
 
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   // Batch 1: Programs, open catalog opportunities, student applications, student enrollments
   const [programsRes, oppsRes, appsRes, enrollsRes] = await Promise.all([
@@ -4419,7 +4240,6 @@ export async function listQuizzes(
   cohortId?: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
   if (cohortId) {
     await assertCohortAccess(user, cohortId);
   }
@@ -4468,7 +4288,6 @@ export async function createQuiz(
 ) {
   await assertCohortAccess(user, input.cohortId);
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const totalMarks = computeQuizTotalMarks(input.questions);
 
@@ -4538,7 +4357,6 @@ export async function updateQuiz(
   }
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM course_quizzes WHERE id = $1",
@@ -4646,7 +4464,6 @@ export async function deleteQuiz(
   quizId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{ id: string; cohort_id: string }>(
     "SELECT id, cohort_id FROM course_quizzes WHERE id = $1",
@@ -4673,7 +4490,6 @@ export async function listQuizResults(
   quizId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const qRes = await query<{ id: string; cohort_id: string; title: string }>(
     "SELECT id, cohort_id, title FROM course_quizzes WHERE id = $1",
@@ -4734,7 +4550,6 @@ export async function gradeQuizAttempt(
   input: { score: number; feedback?: string }
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const existing = await query<{
     id: string;
@@ -4793,7 +4608,6 @@ export async function attemptQuiz(
   answers: Record<string, unknown>
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const qRes = await query<{
     id: string;
@@ -4942,7 +4756,6 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
   if (cached) return cached;
 
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   let cohortsRes: {
     rows: Array<{ id: string; name: string; program_name: string }>;
@@ -5319,7 +5132,6 @@ export async function enrollInCatalogCourse(
   opportunityId: string
 ) {
   const { query } = getDeps();
-  await ensureELearningSchema(query);
 
   const oppRes = await query<{
     id: string;

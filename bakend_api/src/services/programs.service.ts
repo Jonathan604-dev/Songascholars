@@ -293,18 +293,6 @@ export async function listOpportunities(
   return res.rows;
 }
 
-let courseLmsSchemaReady = false;
-
-async function ensureCourseLmsColumns(query: QueryExecutor["query"]) {
-  if (courseLmsSchemaReady) return;
-  await query(`
-    ALTER TABLE opportunities
-    ADD COLUMN IF NOT EXISTS publish_status TEXT NOT NULL DEFAULT 'published',
-    ADD COLUMN IF NOT EXISTS course_meta_json JSONB NOT NULL DEFAULT '{}'::jsonb
-  `);
-  courseLmsSchemaReady = true;
-}
-
 async function resolveCourseCoverMediaId(
   query: QueryExecutor["query"],
   userId: string,
@@ -382,7 +370,6 @@ export async function createOpportunity(
 ) {
   assertProgramAccess(user, scope, String(input.programId));
   const { query } = getDeps();
-  await ensureCourseLmsColumns(query);
 
   const coverMediaId = await resolveCourseCoverMediaId(
     query,
@@ -463,7 +450,6 @@ export async function updateOpportunity(
   patch: Record<string, unknown>
 ) {
   const { query } = getDeps();
-  await ensureCourseLmsColumns(query);
 
   const existing = await query<{
     id: string;
@@ -608,7 +594,6 @@ export async function getCoordinatorCoursesSummary(
   if (cached) return cached;
 
   const { query } = getDeps();
-  await ensureCourseLmsColumns(query);
 
   const isAllScope =
     scope === "all" || user.role === "admin" || user.role === "super_admin";
@@ -2200,7 +2185,6 @@ export async function getCourseStructurePreview(
   courseId: string
 ) {
   const { query } = getDeps();
-  await ensureCourseLmsColumns(query);
 
   const courseRes = await query<Record<string, unknown>>(
     `
@@ -2526,7 +2510,6 @@ export async function updateCoursePublishStatus(
   publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived"
 ) {
   const { query } = getDeps();
-  await ensureCourseLmsColumns(query);
 
   const preview = await getCourseStructurePreview(user, scope, courseId);
 
