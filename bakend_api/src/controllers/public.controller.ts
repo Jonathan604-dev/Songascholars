@@ -1,7 +1,6 @@
 // Phase 5: Public website controller (cached reads with weak ETag/304 + safeguarded visitor writes).
 import type { NextFunction, Request, Response } from "express";
-import { getPool } from "../config/database.js";
-import { cacheService } from "../services/cache.service.js";
+import { getPublicMediaFileTarget } from "../services/media.service.js";
 import { verifyCertificateByCode } from "../services/learning.service.js";
 import type { ValidatedPayload } from "../middlewares/validate.middleware.js";
 import {
@@ -270,44 +269,21 @@ export async function getPublicMediaImageController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const id = String(req.params.id ?? "").trim();
-    if (!id) {
+    const target = await getPublicMediaFileTarget(String(req.params.id ?? "").trim());
+    if (!target) {
       res.status(404).end();
       return;
     }
-    const cacheKey = `public:media-img:${id}`;
-    let cached = cacheService.get<{ mimeType: string; url: string }>(cacheKey);
-    if (!cached) {
-      const r = await getPool().query<{ mime_type: string | null; url: string | null }>(
-        "SELECT mime_type, url FROM media_items WHERE id = $1 LIMIT 1",
-        [id]
-      );
-      const row = r.rows[0];
-      if (!row?.url) {
-        res.status(404).end();
-        return;
-      }
-      cached = {
-        mimeType: row.mime_type || "image/jpeg",
-        url: row.url,
-      };
-      cacheService.set(cacheKey, cached, 3600);
-    }
-
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-
-    if (cached.url.startsWith("data:")) {
-      const match = /^data:([^;]+);base64,(.+)$/s.exec(cached.url);
-      if (match && match[2]) {
-        const buf = Buffer.from(match[2], "base64");
-        res.setHeader("Content-Type", match[1] || cached.mimeType);
-        res.send(buf);
-        return;
-      }
+    if (target.kind === "data") {
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("Content-Type", target.mimeType);
+      res.send(target.body);
+      return;
     }
-
-    res.redirect(cached.url);
+    // Signed links expire: only cache the redirect briefly
+    res.setHeader("Cache-Control", `private, max-age=${target.maxAgeSeconds}`);
+    res.redirect(302, target.url);
   } catch (err) {
     next(err);
   }

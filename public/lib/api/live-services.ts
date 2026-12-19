@@ -897,6 +897,11 @@ export const liveCoordinatorApi = {
       method: "POST",
       body: payload,
     }),
+  extractSyllabusText: (payload: { fileName: string; mimeType: string; dataBase64: string }) =>
+    apiFetch<{ text: string; fileName: string }>("/programs/courses/syllabus-text", {
+      method: "POST",
+      body: payload,
+    }),
   updateCoursePublishStatus: (
     courseId: string,
     publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived"

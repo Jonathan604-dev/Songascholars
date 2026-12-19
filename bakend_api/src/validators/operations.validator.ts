@@ -40,6 +40,7 @@ export const createCohortBodySchema = z
     capacity: z.number().int().min(1).max(500),
     status: z.enum(["upcoming", "in_progress", "completed"]).default("upcoming"),
     mentorIds: z.array(uuidSchema).max(20).optional(),
+    opportunityId: uuidSchema.optional(),
   })
   .strict();
 
@@ -119,6 +120,8 @@ export const createOpportunityBodySchema = z
     endDate: z.string().datetime().nullable().optional(),
     accessDurationDays: z.number().int().min(1).max(3650).nullable().optional(),
     certificateEnabled: z.boolean().default(true),
+    certificateSignatoryName: z.string().trim().max(160).optional(),
+    certificateSignatoryTitle: z.string().trim().max(160).optional(),
     allowDownloads: z.boolean().default(true),
     allowQuizRetakes: z.boolean().default(true),
     publishStatus: z
@@ -308,6 +311,21 @@ export const createSaleBodySchema = z
     unitPriceRwf: z.number().int().positive().optional(),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     channel: z.enum(["Event", "Direct", "Online enquiry"]).default("Direct"),
+  })
+  .strict();
+
+export const syllabusTextBodySchema = z
+  .object({
+    fileName: z.string().trim().min(1).max(255),
+    mimeType: z.enum([
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "text/plain",
+      "text/markdown",
+      "text/csv",
+    ]),
+    // ~3.5 MB file once base64-encoded (fits the 5 MB JSON body limit)
+    dataBase64: z.string().min(4).max(4_800_000).regex(/^[A-Za-z0-9+/=]+$/, "Invalid file data"),
   })
   .strict();
 

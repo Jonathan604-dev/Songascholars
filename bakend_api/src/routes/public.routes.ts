@@ -84,6 +84,12 @@ publicRoutes.get(
   validateRequest({ params: uuidParamSchema }),
   getPublicMediaImageController
 );
+// Any public media file (videos, documents, images); redirects to a signed link
+publicRoutes.get(
+  "/media/:id/file",
+  validateRequest({ params: uuidParamSchema }),
+  getPublicMediaImageController
+);
 publicRoutes.get("/certificates/verify/:code", verifyCertificateController);
 
 // Public WRITE endpoints (rate-limited in app.ts + Zod .strict() + Socket.IO invalidation)

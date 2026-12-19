@@ -3267,7 +3267,9 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
                 FROM cohorts c
                 INNER JOIN program_activities pa ON pa.id = c.activity_id
                 WHERE pa.program_id = o.program_id
+                  AND (c.opportunity_id IS NULL OR c.opportunity_id = o.id)
                 ORDER BY
+                  CASE WHEN c.opportunity_id = o.id THEN 0 ELSE 1 END ASC,
                   CASE WHEN o.activity_id IS NOT NULL AND c.activity_id = o.activity_id THEN 0 ELSE 1 END ASC,
                   CASE WHEN LOWER(c.name) = LOWER(o.title) THEN 0 ELSE 1 END ASC,
                   c.created_at DESC
@@ -5164,13 +5166,15 @@ export async function enrollInCatalogCourse(
       FROM cohorts c
       INNER JOIN program_activities pa ON pa.id = c.activity_id
       WHERE pa.program_id = $1
+        AND (c.opportunity_id IS NULL OR c.opportunity_id = $4::uuid)
       ORDER BY
+        CASE WHEN c.opportunity_id = $4::uuid THEN 0 ELSE 1 END ASC,
         CASE WHEN $2::uuid IS NOT NULL AND c.activity_id = $2::uuid THEN 0 ELSE 1 END ASC,
         CASE WHEN LOWER(c.name) = LOWER($3) THEN 0 ELSE 1 END ASC,
         c.created_at DESC
       LIMIT 1
     `,
-    [opp.program_id, opp.activity_id, opp.title]
+    [opp.program_id, opp.activity_id, opp.title, opp.id]
   );
 
   let cohortId = cohortRes.rows[0]?.id ?? null;
@@ -5201,11 +5205,11 @@ export async function enrollInCatalogCourse(
 
     const createdCohort = await query<{ id: string; name: string }>(
       `
-        INSERT INTO cohorts (activity_id, name, start_date, end_date, location, capacity, status)
-        VALUES ($1, $2, CURRENT_DATE, CURRENT_DATE + INTERVAL '180 days', $3, 500, 'active')
+        INSERT INTO cohorts (activity_id, name, start_date, end_date, location, capacity, status, opportunity_id)
+        VALUES ($1, $2, CURRENT_DATE, CURRENT_DATE + INTERVAL '180 days', $3, 500, 'in_progress', $4)
         RETURNING id, name
       `,
-      [activityId, opp.title, opp.location || "Online / Kigali"]
+      [activityId, opp.title, opp.location || "Online / Kigali", opp.id]
     );
     cohortId = createdCohort.rows[0]!.id;
     cohortName = createdCohort.rows[0]!.name;

@@ -53,6 +53,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
+import { COURSE_FILE_ACCEPT, uploadCourseFile } from "@/lib/api/course-upload";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { slugify } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
@@ -103,6 +104,7 @@ interface DraftLessonAttachment {
   fileType: string;
   sizeBytes: number;
   documentId?: string;
+  mediaId?: string;
   url?: string;
 }
 
@@ -325,6 +327,13 @@ export function CourseEditorModal({
   // Full Edit Support state (existing cohort + deleted IDs + loading state)
   const [loadingCurriculum, setLoadingCurriculum] = React.useState(false);
   const [editingCohortId, setEditingCohortId] = React.useState<string | null>(null);
+  // Ids of records created by earlier save attempts in this dialog session
+  // (keyed by draft tempId, plus "__course" / "__cohort" / "__kickoff"), so a
+  // retry after a partial failure updates them instead of creating duplicates.
+  const syncedIdsRef = React.useRef(new Map<string, string>());
+  React.useEffect(() => {
+    if (open) syncedIdsRef.current = new Map();
+  }, [open, editingCourse]);
   const [deletedChapterIds, setDeletedChapterIds] = React.useState<string[]>([]);
   const [deletedLessonIds, setDeletedLessonIds] = React.useState<string[]>([]);
   const [deletedResourceIds, setDeletedResourceIds] = React.useState<string[]>([]);
@@ -810,156 +819,96 @@ export function CourseEditorModal({
     }
   }, [open, editingCourse, activities, activityId]);
 
+  const readSyllabusText = async (file: File): Promise<string> => {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (["txt", "md", "csv"].includes(ext)) return file.text();
+    const mimeType =
+      ext === "pdf"
+        ? "application/pdf"
+        : ext === "docx"
+          ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          : "";
+    if (!mimeType) throw new Error("Upload the syllabus as PDF, Word (.docx) or a text file.");
+    if (file.size > 3.5 * 1024 * 1024) throw new Error("The syllabus file must be 3.5 MB or smaller.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    toast.info(`Reading "${file.name}"…`);
+    const res = await liveCoordinatorApi.extractSyllabusText({
+      fileName: file.name,
+      mimeType,
+      dataBase64: btoa(binary),
+    });
+    return res.text;
+  };
+
+  const patchLesson = (tempId: string, patch: Partial<DraftChapterLesson>) =>
+    setDraftLessons((prev) => prev.map((x) => (x.tempId === tempId ? { ...x, ...patch } : x)));
+
   const handleUploadDraftFile = async (tempId: string, file: File) => {
-    setDraftLessons((prev) =>
-      prev.map((x) => (x.tempId === tempId ? { ...x, uploading: true } : x))
-    );
+    patchLesson(tempId, { uploading: true });
     try {
-      const isVideo = file.type.startsWith("video/");
-      const presigned = await liveCoordinatorApi.presignMediaUpload({
-        purpose: "public_media",
-        fileName: file.name,
-        mimeType: file.type || (isVideo ? "video/mp4" : "application/pdf"),
-        sizeBytes: file.size,
-        category: isVideo ? "course_video" : "course_material",
+      const lesson = draftLessons.find((x) => x.tempId === tempId);
+      const uploaded = await uploadCourseFile(file, {
+        category: file.type.startsWith("video/") ? "course_video" : "course_material",
+        alt: lesson?.title,
       });
-      const putRes = await fetch(presigned.uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": file.type || (isVideo ? "video/mp4" : "application/pdf"),
-        },
-        body: file,
-      });
-      if (!putRes.ok) {
-        throw new Error(`Storage upload failed (${putRes.status})`);
-      }
-      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
-        purpose: "public_media",
-        recordId: presigned.recordId,
-      });
-      const finalUrl = confirmed.url || presigned.publicUrl || "";
       setDraftLessons((prev) =>
         prev.map((x) =>
           x.tempId === tempId
             ? {
                 ...x,
                 uploading: false,
-                mediaId: presigned.recordId,
+                mediaId: uploaded.mediaId,
                 uploadedFileName: file.name,
-                url: finalUrl || x.url,
+                url: uploaded.url || x.url,
                 title: x.title.trim() ? x.title : file.name.replace(/\.[^.]+$/, ""),
               }
             : x
         )
       );
-      toast.success(`Uploaded "${file.name}" to storage.`);
+      toast.success(`Uploaded "${file.name}".`);
     } catch (err) {
-      setDraftLessons((prev) =>
-        prev.map((x) => (x.tempId === tempId ? { ...x, uploading: false } : x))
-      );
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Local upload failed. You can also paste a video or file link."
-      );
+      patchLesson(tempId, { uploading: false });
+      toast.error(err instanceof Error && err.message ? err.message : "Upload failed. You can also paste a video or file link.");
     }
   };
 
   const handleUploadDraftImage = async (tempId: string, file: File) => {
-    setDraftLessons((prev) =>
-      prev.map((x) => (x.tempId === tempId ? { ...x, uploadingImage: true } : x))
-    );
+    patchLesson(tempId, { uploadingImage: true });
     try {
-      const presigned = await liveCoordinatorApi.presignMediaUpload({
-        purpose: "public_media",
-        fileName: file.name,
-        mimeType: file.type || "image/jpeg",
-        sizeBytes: file.size,
-        category: "lesson_image",
-      });
-      const putRes = await fetch(presigned.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "image/jpeg" },
-        body: file,
-      });
-      if (!putRes.ok) {
-        throw new Error(`Image upload failed (${putRes.status})`);
-      }
-      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
-        purpose: "public_media",
-        recordId: presigned.recordId,
-      });
-      const finalUrl = confirmed.url || presigned.publicUrl || "";
+      const uploaded = await uploadCourseFile(file, { category: "lesson_image" });
       setDraftLessons((prev) =>
         prev.map((x) =>
           x.tempId === tempId
-            ? { ...x, uploadingImage: false, imageUrl: finalUrl || x.imageUrl }
+            ? { ...x, uploadingImage: false, imageUrl: uploaded.url || x.imageUrl }
             : x
         )
       );
-      toast.success(`Session image "${file.name}" uploaded.`);
+      toast.success(`Image "${file.name}" uploaded.`);
     } catch (err) {
-      setDraftLessons((prev) =>
-        prev.map((x) => (x.tempId === tempId ? { ...x, uploadingImage: false } : x))
-      );
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Image upload failed. You can also paste an image URL."
-      );
+      patchLesson(tempId, { uploadingImage: false });
+      toast.error(err instanceof Error && err.message ? err.message : "Image upload failed. You can also paste an image URL.");
     }
   };
 
   const handleUploadLessonCaptions = async (tempId: string, file: File) => {
-    setDraftLessons((prev) =>
-      prev.map((x) =>
-        x.tempId === tempId ? { ...x, uploadingCaptions: true } : x
-      )
-    );
+    patchLesson(tempId, { uploadingCaptions: true });
     try {
-      const presigned = await liveCoordinatorApi.presignMediaUpload({
-        purpose: "public_media",
-        fileName: file.name,
-        mimeType: file.type || "text/vtt",
-        sizeBytes: file.size,
-        category: "lesson_captions",
-      });
-      const putRes = await fetch(presigned.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "text/vtt" },
-        body: file,
-      });
-      if (!putRes.ok) {
-        throw new Error(`Captions upload failed (${putRes.status})`);
-      }
-      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
-        purpose: "public_media",
-        recordId: presigned.recordId,
-      });
-      const finalUrl = confirmed.url || presigned.publicUrl || "";
+      const uploaded = await uploadCourseFile(file, { category: "lesson_captions" });
       setDraftLessons((prev) =>
         prev.map((x) =>
           x.tempId === tempId
-            ? {
-                ...x,
-                uploadingCaptions: false,
-                videoCaptionsUrl: finalUrl || x.videoCaptionsUrl,
-              }
+            ? { ...x, uploadingCaptions: false, videoCaptionsUrl: uploaded.url || x.videoCaptionsUrl }
             : x
         )
       );
       toast.success(`Captions "${file.name}" uploaded.`);
     } catch (err) {
-      setDraftLessons((prev) =>
-        prev.map((x) =>
-          x.tempId === tempId ? { ...x, uploadingCaptions: false } : x
-        )
-      );
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Captions upload failed. You can also paste a .vtt/.srt URL."
-      );
+      patchLesson(tempId, { uploadingCaptions: false });
+      toast.error(err instanceof Error && err.message ? err.message : "Captions upload failed. You can also paste a .vtt/.srt URL.");
     }
   };
 
@@ -1002,68 +951,27 @@ export function CourseEditorModal({
     questionId: string,
     file: File
   ) => {
-    setDraftQuizzes((prev) =>
-      prev.map((qz) =>
-        qz.tempId === quizTempId
-          ? {
-              ...qz,
-              questions: qz.questions.map((item) =>
-                item.id === questionId ? { ...item, uploadingImage: true } : item
-              ),
-            }
-          : qz
-      )
-    );
-    try {
-      const presigned = await liveCoordinatorApi.presignMediaUpload({
-        purpose: "public_media",
-        fileName: file.name,
-        mimeType: file.type || "image/jpeg",
-        sizeBytes: file.size,
-        category: "quiz_question_image",
-      });
-      const putRes = await fetch(presigned.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "image/jpeg" },
-        body: file,
-      });
-      if (!putRes.ok) throw new Error(`Image upload failed (${putRes.status})`);
-      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
-        purpose: "public_media",
-        recordId: presigned.recordId,
-      });
-      const finalUrl = confirmed.url || presigned.publicUrl || "";
+    const patchQuestion = (patch: Partial<DraftQuizQuestion>) =>
       setDraftQuizzes((prev) =>
         prev.map((qz) =>
           qz.tempId === quizTempId
             ? {
                 ...qz,
                 questions: qz.questions.map((item) =>
-                  item.id === questionId
-                    ? { ...item, uploadingImage: false, imageUrl: finalUrl || item.imageUrl }
-                    : item
+                  item.id === questionId ? { ...item, ...patch } : item
                 ),
               }
             : qz
         )
       );
+    patchQuestion({ uploadingImage: true });
+    try {
+      const uploaded = await uploadCourseFile(file, { category: "quiz_question_image" });
+      patchQuestion({ uploadingImage: false, ...(uploaded.url ? { imageUrl: uploaded.url } : {}) });
       toast.success(`Question image "${file.name}" uploaded.`);
     } catch (err) {
-      setDraftQuizzes((prev) =>
-        prev.map((qz) =>
-          qz.tempId === quizTempId
-            ? {
-                ...qz,
-                questions: qz.questions.map((item) =>
-                  item.id === questionId ? { ...item, uploadingImage: false } : item
-                ),
-              }
-            : qz
-        )
-      );
-      toast.error(
-        err instanceof Error ? err.message : "Image upload failed. You can paste an image URL."
-      );
+      patchQuestion({ uploadingImage: false });
+      toast.error(err instanceof Error && err.message ? err.message : "Image upload failed. You can paste an image URL.");
     }
   };
 
@@ -1505,93 +1413,40 @@ export function CourseEditorModal({
   };
 
   const handleUploadAssignmentStarterFile = async (tempId: string, file: File) => {
-    setDraftAssignments((prev) =>
-      prev.map((x) =>
-        x.tempId === tempId ? { ...x, uploadingStarter: true } : x
-      )
-    );
-    try {
-      const presigned = await liveCoordinatorApi.presignMediaUpload({
-        purpose: "document",
-        fileName: file.name,
-        mimeType: file.type || "application/octet-stream",
-        sizeBytes: file.size,
-        category: "assignment_starter",
-      });
-      const putRes = await fetch(presigned.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "application/octet-stream" },
-        body: file,
-      });
-      if (!putRes.ok) {
-        throw new Error(`Starter file upload failed (${putRes.status})`);
-      }
-      const confirmed = await liveCoordinatorApi.confirmMediaUpload({
-        purpose: "document",
-        recordId: presigned.recordId,
-      });
-      const ext = file.name.split(".").pop()?.toLowerCase() || "file";
+    const patchAsg = (patch: (x: DraftAssignment) => Partial<DraftAssignment>) =>
       setDraftAssignments((prev) =>
-        prev.map((x) =>
-          x.tempId === tempId
-            ? {
-                ...x,
-                uploadingStarter: false,
-                starterFiles: [
-                  ...x.starterFiles,
-                  {
-                    tempId: `sf_${Date.now()}`,
-                    fileName: file.name,
-                    fileType: file.type || ext,
-                    sizeBytes: file.size,
-                    documentId: presigned.recordId,
-                    url: confirmed.url || presigned.publicUrl || "",
-                  },
-                ],
-              }
-            : x
-        )
+        prev.map((x) => (x.tempId === tempId ? { ...x, ...patch(x) } : x))
       );
+    patchAsg(() => ({ uploadingStarter: true }));
+    try {
+      const uploaded = await uploadCourseFile(file, { category: "assignment_starter" });
+      const ext = file.name.split(".").pop()?.toLowerCase() || "file";
+      patchAsg((x) => ({
+        uploadingStarter: false,
+        starterFiles: [
+          ...x.starterFiles,
+          {
+            tempId: `sf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            fileName: file.name,
+            fileType: (uploaded.mimeType || ext).slice(0, 120),
+            sizeBytes: file.size,
+            mediaId: uploaded.mediaId,
+            url: uploaded.url,
+          },
+        ],
+      }));
       toast.success(`Starter file "${file.name}" attached.`);
     } catch (err) {
-      setDraftAssignments((prev) =>
-        prev.map((x) =>
-          x.tempId === tempId ? { ...x, uploadingStarter: false } : x
-        )
-      );
-      toast.error(
-        err instanceof Error ? err.message : "Could not upload starter file."
-      );
+      patchAsg(() => ({ uploadingStarter: false }));
+      toast.error(err instanceof Error && err.message ? err.message : "Could not upload starter file.");
     }
   };
 
   const handleUploadLessonAttachment = async (tempId: string, file: File) => {
-    setDraftLessons((prev) =>
-      prev.map((x) =>
-        x.tempId === tempId ? { ...x, uploadingAttachment: true } : x
-      )
-    );
+    patchLesson(tempId, { uploadingAttachment: true });
     try {
-      const presigned = await liveCoordinatorApi.presignMediaUpload({
-        purpose: "document",
-        fileName: file.name,
-        mimeType: file.type || "application/pdf",
-        sizeBytes: file.size,
-        category: "lesson_resource",
-      });
-      const putRes = await fetch(presigned.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "application/pdf" },
-        body: file,
-      });
-      if (!putRes.ok) {
-        throw new Error(`Resource upload failed (${putRes.status})`);
-      }
-      await liveCoordinatorApi.confirmMediaUpload({
-        purpose: "document",
-        recordId: presigned.recordId,
-      });
-      const ext = file.name.split(".").pop()?.toLowerCase() || "pdf";
+      const uploaded = await uploadCourseFile(file, { category: "lesson_resource" });
+      const ext = file.name.split(".").pop()?.toLowerCase() || "file";
       setDraftLessons((prev) =>
         prev.map((x) =>
           x.tempId === tempId
@@ -1605,8 +1460,8 @@ export function CourseEditorModal({
                     fileName: file.name,
                     fileType: ext,
                     sizeBytes: file.size,
-                    documentId: presigned.recordId,
-                    url: presigned.publicUrl || undefined,
+                    mediaId: uploaded.mediaId,
+                    url: uploaded.url || undefined,
                   },
                 ],
               }
@@ -1615,14 +1470,8 @@ export function CourseEditorModal({
       );
       toast.success(`Attached "${file.name}" to lesson.`);
     } catch (err) {
-      setDraftLessons((prev) =>
-        prev.map((x) =>
-          x.tempId === tempId ? { ...x, uploadingAttachment: false } : x
-        )
-      );
-      toast.error(
-        err instanceof Error ? err.message : "Could not attach resource file."
-      );
+      patchLesson(tempId, { uploadingAttachment: false });
+      toast.error(err instanceof Error && err.message ? err.message : "Could not upload the file.");
     }
   };
 
@@ -1736,11 +1585,16 @@ export function CourseEditorModal({
         ...(coverImage.trim() ? { coverImageUrl: coverImage.trim() } : {}),
       };
 
-      if (editingCourse) {
-        await liveCoordinatorApi.updateOpportunity(editingCourse.id, payload);
+      const synced = syncedIdsRef.current;
+      const failures: string[] = [];
+      const errText = (err: unknown) =>
+        err instanceof Error && err.message ? err.message : "Unknown error";
+      let courseId = editingCourse?.id ?? synced.get("__course") ?? "";
+      if (courseId) {
+        await liveCoordinatorApi.updateOpportunity(courseId, payload);
       } else {
         const baseSlug = slugify(title) || "course";
-        await liveCoordinatorApi.createOpportunity({
+        const createdCourse = (await liveCoordinatorApi.createOpportunity({
           ...payload,
           slug: `${baseSlug}-${Date.now().toString(36)}`,
           programId: program.id,
@@ -1749,12 +1603,14 @@ export function CourseEditorModal({
           benefits: [],
           genderFocus: program.slug === "girls-initiative" ? "female" : "all",
           opensAt: nowIso,
-        });
+        })) as { id?: string };
+        courseId = createdCourse?.id ?? "";
+        if (courseId) synced.set("__course", courseId);
       }
 
       const validChapters = draftChapters.filter((c) => c.title.trim().length >= 2);
       const validLessons = draftLessons.filter((l) => l.title.trim().length >= 2);
-      const validQuizzes = draftQuizzes.filter((q) => q.title.trim().length >= 2);
+      const validQuizzes = draftQuizzes.filter((q) => q.title.trim().length >= 3);
       const validAssignments = draftAssignments.filter(
         (a) => a.title.trim().length >= 2
       );
@@ -1778,12 +1634,10 @@ export function CourseEditorModal({
         hasKickoffSession ||
         hasDeletions
       ) {
-        let targetCohortId =
-          editingCohortId ||
-          cohorts.find((c) => c.activityId === resolvedActivityId)?.id ||
-          "";
+        let targetCohortId = editingCohortId || synced.get("__cohort") || "";
         if (!targetCohortId && !hasDeletions) {
           const createdCohort = (await liveCoordinatorApi.createCohort({
+            ...(courseId ? { opportunityId: courseId } : {}),
             activityId: resolvedActivityId,
             name: `${title.trim()} Cohort`,
             startDate: startDate ? safeIsoDate(startDate, 0) : nowIso,
@@ -1796,6 +1650,7 @@ export function CourseEditorModal({
             status: "in_progress",
           })) as { id?: string };
           targetCohortId = createdCohort?.id ?? "";
+          if (targetCohortId) synced.set("__cohort", targetCohortId);
         }
 
         // Delete removed existing items first (children before parents)
@@ -1821,16 +1676,17 @@ export function CourseEditorModal({
 
           for (let cIdx = 0; cIdx < validChapters.length; cIdx += 1) {
             const ch = validChapters[cIdx];
+            const chExistingId = ch.existingId ?? synced.get(ch.tempId);
             try {
-              if (ch.existingId) {
-                await liveCoordinatorApi.updateChapter(ch.existingId, {
+              if (chExistingId) {
+                await liveCoordinatorApi.updateChapter(chExistingId, {
                   title: ch.title.trim(),
                   description: ch.description.trim() || null,
                   learningObjectives: splitLines(ch.objectivesText),
                   chapterOrder: cIdx + 1,
                 });
-                realChapterIdByTemp.set(ch.tempId, ch.existingId);
-                realChapterIdByName.set(ch.title.trim(), ch.existingId);
+                realChapterIdByTemp.set(ch.tempId, chExistingId);
+                realChapterIdByName.set(ch.title.trim(), chExistingId);
               } else {
                 const createdChap = (await liveCoordinatorApi.createChapter({
                   cohortId: targetCohortId,
@@ -1842,12 +1698,13 @@ export function CourseEditorModal({
                   chapterOrder: cIdx + 1,
                 })) as { id?: string };
                 if (createdChap?.id) {
+                  synced.set(ch.tempId, createdChap.id);
                   realChapterIdByTemp.set(ch.tempId, createdChap.id);
                   realChapterIdByName.set(ch.title.trim(), createdChap.id);
                 }
               }
-            } catch {
-              // Continue syncing remaining items
+            } catch (err) {
+              failures.push(`Chapter "${ch.title.trim()}": ${errText(err)}`);
             }
           }
 
@@ -1917,9 +1774,10 @@ export function CourseEditorModal({
                 ? "Practical Exercise"
                 : "Course Material";
 
-            let lessonId = l.existingId;
-            if (l.existingId) {
-              await liveCoordinatorApi.updateMaterial(l.existingId, {
+            let lessonId = l.existingId ?? synced.get(l.tempId);
+            try {
+            if (lessonId) {
+              await liveCoordinatorApi.updateMaterial(lessonId, {
                 chapterId: chapId ?? null,
                 title: l.title.trim(),
                 type: l.type,
@@ -1962,21 +1820,30 @@ export function CourseEditorModal({
                 ...(Number.isFinite(mins) && mins > 0 ? { durationMinutes: mins } : {}),
               })) as { id?: string };
               lessonId = createdMat?.id;
+              if (lessonId) synced.set(l.tempId, lessonId);
+            }
+            } catch (err) {
+              failures.push(`Lesson "${l.title.trim()}": ${errText(err)}`);
+              continue;
             }
 
             if (lessonId && l.attachments.length > 0) {
               for (const att of l.attachments) {
-                if (att.existingId) continue;
-                await liveCoordinatorApi
-                  .createLessonResource(lessonId, {
+                if (att.existingId || synced.has(att.tempId)) continue;
+                try {
+                  const createdRes = (await liveCoordinatorApi.createLessonResource(lessonId, {
                     fileName: att.fileName,
-                    fileType: att.fileType,
+                    fileType: (att.fileType || "file").slice(0, 80),
                     sizeBytes: att.sizeBytes,
+                    ...(att.mediaId ? { mediaId: att.mediaId } : {}),
                     ...(att.documentId ? { documentId: att.documentId } : {}),
                     ...(att.url ? { url: att.url } : {}),
                     allowDownload: allowDownloads,
-                  })
-                  .catch(() => undefined);
+                  })) as { id?: string } | undefined;
+                  synced.set(att.tempId, createdRes?.id ?? "created");
+                } catch (err) {
+                  failures.push(`File "${att.fileName}": ${errText(err)}`);
+                }
               }
             }
           }
@@ -1991,15 +1858,15 @@ export function CourseEditorModal({
                     ? ["True", "False"]
                     : qq.options.map((o) => o.trim()).filter(Boolean);
                 return {
-                  id: qq.id,
+                  id: qq.id.slice(0, 64),
                   type: qq.type,
                   prompt: qq.prompt.trim(),
-                  options: cleanOpts,
+                  options: cleanOpts.slice(0, 10),
                   ...(qq.type === "multiple_choice" || qq.type === "true_false"
                     ? {
                         correctIndex: Math.min(
                           qq.correctIndex,
-                          Math.max(0, cleanOpts.length - 1)
+                          Math.max(0, Math.min(cleanOpts.length, 10) - 1)
                         ),
                       }
                     : {}),
@@ -2008,7 +1875,7 @@ export function CourseEditorModal({
                         correctIndices: Array.from(
                           new Set(
                             (qq.correctIndices ?? []).filter(
-                              (idx) => idx >= 0 && idx < cleanOpts.length
+                              (idx) => idx >= 0 && idx < Math.min(cleanOpts.length, 10)
                             )
                           )
                         ),
@@ -2037,19 +1904,30 @@ export function CourseEditorModal({
               title: qz.title.trim(),
               ...(qz.description.trim() ? { description: qz.description.trim() } : {}),
               timeLimitMinutes: qz.timeLimitMinutes
-                ? Math.max(1, Number(qz.timeLimitMinutes) || 20)
+                ? Math.min(360, Math.max(1, Math.round(Number(qz.timeLimitMinutes) || 20)))
                 : undefined,
-              passingScore: Math.max(1, Math.min(100, Number(qz.passingScore) || 70)),
-              maxAttempts: Math.max(1, Number(qz.maxAttempts) || 3),
+              passingScore: Math.max(1, Math.min(100, Math.round(Number(qz.passingScore) || 70))),
+              maxAttempts: Math.min(50, Math.max(1, Math.round(Number(qz.maxAttempts) || 3))),
               randomizeQuestions: qz.randomizeQuestions,
               showResultsImmediately: qz.showResultsImmediately,
               allowAnswerReview: qz.allowAnswerReview,
               questions: validQuestions,
             };
-            if (qz.existingId) {
-              await liveCoordinatorApi.updateQuiz(qz.existingId, quizPayload);
-            } else {
-              await liveCoordinatorApi.createQuiz(quizPayload);
+            const quizId = qz.existingId ?? synced.get(qz.tempId);
+            try {
+              if (quizId) {
+                // cohortId is fixed at creation; the update schema rejects it
+                const { cohortId: _omitCohort, ...quizUpdate } = quizPayload;
+                void _omitCohort;
+                await liveCoordinatorApi.updateQuiz(quizId, quizUpdate);
+              } else {
+                const createdQuiz = (await liveCoordinatorApi.createQuiz(quizPayload)) as
+                  | { id?: string }
+                  | undefined;
+                if (createdQuiz?.id) synced.set(qz.tempId, createdQuiz.id);
+              }
+            } catch (err) {
+              failures.push(`Quiz "${qz.title.trim()}": ${errText(err)}`);
             }
           }
 
@@ -2066,23 +1944,25 @@ export function CourseEditorModal({
               cohortId: targetCohortId,
               ...(realChapId ? { chapterId: realChapId } : {}),
               title: asg.title.trim(),
-              description:
+              description: (
                 asg.description.trim() ||
                 asg.instructions.trim() ||
-                asg.title.trim(),
+                `${asg.title.trim()} assignment`
+              ).padEnd(5, "."),
               ...(asg.instructions.trim()
                 ? { instructions: asg.instructions.trim() }
                 : {}),
               assignmentType: asg.assignmentType || "practical",
               dueDate: safeIsoDate(asg.dueDate, 14),
-              maxScore: Math.max(1, Number(asg.maxScore) || 100),
-              passingScore: Math.max(0, Number(asg.passingScore) || 60),
+              maxScore: Math.min(1000, Math.max(1, Math.round(Number(asg.maxScore) || 100))),
+              passingScore: Math.min(1000, Math.max(0, Math.round(Number(asg.passingScore) || 60))),
               submissionFormat: asg.submissionFormat || "text_or_file",
               allowedFileTypes: asg.allowedFileTypesText
                 .split(/[\s,]+/)
                 .map((s) => s.replace(/^\./, "").trim().toLowerCase())
-                .filter(Boolean),
-              maxFileSizeMb: Math.max(1, Math.min(250, Number(asg.maxFileSizeMb) || 15)),
+                .filter((t) => t && t.length <= 20)
+                .slice(0, 20),
+              maxFileSizeMb: Math.max(1, Math.min(250, Math.round(Number(asg.maxFileSizeMb) || 15))),
               starterFiles: asg.starterFiles.map((sf) => ({
                 fileName: sf.fileName,
                 fileType: sf.fileType,
@@ -2092,15 +1972,25 @@ export function CourseEditorModal({
               })),
               rubric: cleanRubric,
             };
-            if (asg.existingId) {
-              await liveCoordinatorApi.updateAssignment(asg.existingId, asgPayload);
-            } else {
-              await liveCoordinatorApi.createAssignment(asgPayload);
+            const asgId = asg.existingId ?? synced.get(asg.tempId);
+            try {
+              if (asgId) {
+                const { cohortId: _omitCohort, ...asgUpdate } = asgPayload;
+                void _omitCohort;
+                await liveCoordinatorApi.updateAssignment(asgId, asgUpdate);
+              } else {
+                const createdAsg = (await liveCoordinatorApi.createAssignment(asgPayload)) as
+                  | { id?: string }
+                  | undefined;
+                if (createdAsg?.id) synced.set(asg.tempId, createdAsg.id);
+              }
+            } catch (err) {
+              failures.push(`Assignment "${asg.title.trim()}": ${errText(err)}`);
             }
           }
 
           // Optional Kickoff / Live Orientation Session Quick-Add
-          if (hasKickoffSession) {
+          if (hasKickoffSession && !synced.has("__kickoff")) {
             let validMeetingUrl: string | undefined;
             if (kickoffMeetingLink.trim()) {
               try {
@@ -2120,9 +2010,30 @@ export function CourseEditorModal({
                 ? { location: kickoffLocation.trim() }
                 : {}),
               ...(validMeetingUrl ? { meetingLink: validMeetingUrl } : {}),
-            });
+            })
+              .then(() => synced.set("__kickoff", "created"))
+              .catch((err: unknown) => {
+                failures.push(`Kickoff session: ${errText(err)}`);
+              });
           }
         }
+      }
+
+      if (failures.length > 0) {
+        toast.error(
+          `The course was saved, but ${failures.length} item(s) could not be: ${failures
+            .slice(0, 3)
+            .join("; ")}${failures.length > 3 ? "…" : ""}. Fix them and click save again; saved items won't be duplicated.`,
+          { duration: 15000 }
+        );
+        void Promise.all([
+          invalidateEntityCache("opportunities"),
+          invalidateEntityCache("programs"),
+          invalidateEntityCache("learning"),
+        ])
+          .then(() => onSaved())
+          .catch(() => undefined);
+        return;
       }
 
       toast.success(
@@ -2244,14 +2155,24 @@ export function CourseEditorModal({
                     <span>Upload Syllabus</span>
                     <input
                       type="file"
-                      accept=".txt,.md,.csv"
+                      accept=".pdf,.docx,.txt,.md,.csv"
                       className="hidden"
                       disabled={aiBusyKey !== null}
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
                         e.target.value = "";
                         if (!file) return;
-                        const text = (await file.text()).slice(0, 2800);
+                        let text = "";
+                        try {
+                          text = (await readSyllabusText(file)).slice(0, 2800);
+                        } catch (err) {
+                          toast.error(
+                            err instanceof Error && err.message
+                              ? err.message
+                              : "Could not read the syllabus file."
+                          );
+                          return;
+                        }
                         setAiNotes(text);
                         if (!title.trim()) {
                           setTitle(file.name.replace(/\.[^.]+$/, ""));
@@ -2906,7 +2827,7 @@ export function CourseEditorModal({
                             </span>
                             <input
                               type="file"
-                              accept="video/mp4,video/webm,video/quicktime,.pdf,.ppt,.pptx,.doc,.docx"
+                              accept={COURSE_FILE_ACCEPT}
                               className="hidden"
                               disabled={lesson.uploading}
                               onChange={(e) => {
@@ -2959,7 +2880,7 @@ export function CourseEditorModal({
                               <span>{lesson.uploadingImage ? "..." : "Upload"}</span>
                               <input
                                 type="file"
-                                accept="image/png,image/jpeg,image/webp,image/gif"
+                                accept="image/png,image/jpeg,image/webp,.avif"
                                 className="hidden"
                                 disabled={lesson.uploadingImage}
                                 onChange={(e) => {
@@ -3000,7 +2921,7 @@ export function CourseEditorModal({
                             </span>
                             <input
                               type="file"
-                              accept=".pdf,.doc,.docx,.ppt,.pptx,.zip,.png,.jpg,.txt"
+                              accept={COURSE_FILE_ACCEPT}
                               className="hidden"
                               disabled={lesson.uploadingAttachment}
                               onChange={(e) => {
@@ -3124,7 +3045,7 @@ export function CourseEditorModal({
                                 </span>
                                 <input
                                   type="file"
-                                  accept=".vtt,.srt,text/vtt,application/x-subrip"
+                                  accept=".vtt,.srt"
                                   className="hidden"
                                   disabled={Boolean(lesson.uploadingCaptions)}
                                   onChange={(e) => {
@@ -3681,7 +3602,7 @@ export function CourseEditorModal({
                                 </span>
                                 <input
                                   type="file"
-                                  accept="image/*"
+                                  accept="image/png,image/jpeg,image/webp,.avif"
                                   className="hidden"
                                   disabled={Boolean(qq.uploadingImage)}
                                   onChange={(e) => {
@@ -4065,7 +3986,7 @@ export function CourseEditorModal({
                             </span>
                             <input
                               type="file"
-                              accept=".pdf,.doc,.docx,.ppt,.pptx,.zip,.csv,.txt,.png,.jpg,.jpeg"
+                              accept={COURSE_FILE_ACCEPT}
                               className="hidden"
                               disabled={Boolean(asg.uploadingStarter)}
                               onChange={(e) => {

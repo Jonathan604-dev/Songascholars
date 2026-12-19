@@ -224,9 +224,9 @@ export function LessonEditorModal({
   const handleVideoFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const allowed = ["video/mp4", "video/webm", "video/ogg"];
+    const allowed = ["video/mp4", "video/webm", "video/ogg", "video/quicktime"];
     if (!allowed.includes(file.type)) {
-      toast.error("Please select an MP4, WebM, or OGG video file.");
+      toast.error("Please select an MP4, MOV, WebM, or OGG video file.");
       return;
     }
     if (file.size > 250 * 1024 * 1024) {
@@ -561,7 +561,7 @@ export function LessonEditorModal({
                     <span>{uploadingVideo ? `Uploading ${uploadProgress}%` : "Upload Video"}</span>
                     <input
                       type="file"
-                      accept="video/mp4,video/webm,video/ogg"
+                      accept="video/mp4,video/quicktime,video/webm,video/ogg,.mov"
                       className="hidden"
                       disabled={uploadingVideo}
                       onChange={handleVideoFileSelect}

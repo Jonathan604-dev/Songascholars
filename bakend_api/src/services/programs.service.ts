@@ -228,14 +228,15 @@ export async function createCohort(
     capacity: number;
     status?: string;
     mentorIds?: string[];
+    opportunityId?: string;
   }
 ) {
   const { transaction } = getDeps();
   const created = await transaction(async (tx) => {
     const res = await tx.query<{ id: string }>(
       `
-        INSERT INTO cohorts (activity_id, name, start_date, end_date, location, capacity, status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO cohorts (activity_id, name, start_date, end_date, location, capacity, status, opportunity_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING *
       `,
       [
@@ -246,6 +247,7 @@ export async function createCohort(
         input.location,
         input.capacity,
         input.status ?? "upcoming",
+        input.opportunityId ?? null,
       ]
     );
     const cohort = res.rows[0];
@@ -352,6 +354,8 @@ function buildCourseMetaPatch(input: Record<string, unknown>): Record<string, un
     "endDate",
     "accessDurationDays",
     "certificateEnabled",
+    "certificateSignatoryName",
+    "certificateSignatoryTitle",
     "allowDownloads",
     "allowQuizRetakes",
     "completionRules",
@@ -2267,12 +2271,18 @@ export async function getCourseStructurePreview(
         (SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id) AS enrolled_count
       FROM cohorts c
       INNER JOIN program_activities pa ON pa.id = c.activity_id
-      WHERE ($1::uuid IS NOT NULL AND c.activity_id = $1::uuid)
-         OR ($1::uuid IS NULL AND pa.program_id = $2::uuid)
-      ORDER BY c.start_date DESC
+      WHERE c.opportunity_id = $3::uuid
+         OR (
+           c.opportunity_id IS NULL
+           AND (
+             ($1::uuid IS NOT NULL AND c.activity_id = $1::uuid)
+             OR ($1::uuid IS NULL AND pa.program_id = $2::uuid)
+           )
+         )
+      ORDER BY (c.opportunity_id = $3::uuid) DESC NULLS LAST, c.start_date DESC
       LIMIT 1
     `,
-    [course.activity_id ?? null, programId]
+    [course.activity_id ?? null, programId, courseId]
   );
   const cohort = cohortRes.rows[0] ?? null;
   const cohortId = cohort ? String(cohort.id) : null;

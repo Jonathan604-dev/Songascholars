@@ -27,6 +27,7 @@ import {
   updateProgram,
 } from "../services/programs.service.js";
 import { generateCourseAiDraft } from "../services/ai-course.service.js";
+import { extractSyllabusText } from "../services/syllabus.service.js";
 import { UnauthorizedError } from "../utils/errors.js";
 import { sendCachedJson } from "../utils/etag.js";
 
@@ -272,6 +273,19 @@ export async function getCourseStructurePreviewController(
       String(req.params.id)
     );
     res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function extractSyllabusTextController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    requireAuth(req);
+    res.json(await extractSyllabusText(req.body));
   } catch (err) {
     next(err);
   }

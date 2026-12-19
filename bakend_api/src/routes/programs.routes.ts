@@ -8,6 +8,7 @@ import {
   createOpportunityController,
   createProgramController,
   generateCourseAiDraftController,
+  extractSyllabusTextController,
   getCoordinatorCourseAnalyticsController,
   getCoordinatorCoursesSummaryController,
   getCoordinatorOverviewController,
@@ -37,6 +38,7 @@ import {
   createOpportunityBodySchema,
   createProgramBodySchema,
   generateCourseAiDraftBodySchema,
+  syllabusTextBodySchema,
   toggleCohortMentorBodySchema,
   updateActivityStatusBodySchema,
   updateCoursePublishStatusBodySchema,
@@ -69,6 +71,12 @@ programsRoutes.get(
   "/coordinator/courses/analytics",
   authorize("programs", "view"),
   getCoordinatorCourseAnalyticsController
+);
+programsRoutes.post(
+  "/courses/syllabus-text",
+  authorize("opportunities", "create"),
+  validateRequest({ body: syllabusTextBodySchema }),
+  extractSyllabusTextController
 );
 programsRoutes.post(
   "/courses/ai-draft",

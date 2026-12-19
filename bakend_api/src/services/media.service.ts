@@ -1,10 +1,11 @@
 // Phase 4: Media library & private document service (Neon S3 bucket isolation + ownership/RBAC guards).
 import { getPool, type QueryExecutor } from "../config/database.js";
+import crypto from "node:crypto";
 import {
   ALLOWED_UPLOAD_MIME_TYPES,
   getPrivateDocumentsBucket,
-  getPublicMediaBaseUrl,
   getPublicMediaBucket,
+  maxPublicMediaBytes,
   UPLOAD_LIMITS,
 } from "../config/s3.js";
 import { getEffectivePermissionsForRole } from "../middlewares/rbac.middleware.js";
@@ -21,6 +22,7 @@ import type {
 import {
   createPresignedUploadUrl,
   createPrivateDownloadUrl,
+  createPublicMediaViewUrl,
   deleteS3Object,
   generateSafeObjectKey,
   verifyUploadedS3Object,
@@ -89,32 +91,40 @@ export async function presignUpload(
       );
     }
 
-    const isVideo = mime.startsWith("video/");
-    const maxBytes = isVideo ? UPLOAD_LIMITS.maxVideoBytes : UPLOAD_LIMITS.maxImageBytes;
+    const maxBytes = maxPublicMediaBytes(mime);
     if (input.sizeBytes > maxBytes) {
+      const kind = mime.startsWith("video/")
+        ? "Videos"
+        : mime.startsWith("image/")
+          ? "Images"
+          : "Files";
       throw new ValidationError(
-        `${isVideo ? "Course videos" : "Public media assets"} must be at most ${Math.round(maxBytes / (1024 * 1024))} MB`
+        `${kind} must be at most ${Math.round(maxBytes / (1024 * 1024))} MB`
       );
     }
 
-    const trimmedAlt = (input.alt ?? "").trim();
-    if (trimmedAlt.length < 3) {
-      throw new ValidationError(
-        "Public media uploads require descriptive alt text (minimum 3 characters) for accessibility."
-      );
+    // Alt text: images must be described by the uploader (accessibility); for
+    // videos and documents a readable form of the file name is used instead.
+    if (mime.startsWith("image/") && (input.alt ?? "").trim().length < 3) {
+      throw new ValidationError("Images need alt text (at least 3 characters) describing them");
     }
+    const fallbackAlt = input.fileName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+    const trimmedAlt = ((input.alt ?? "").trim() || fallbackAlt || "Uploaded file").padEnd(3, ".");
 
     const bucket = getPublicMediaBucket();
     const s3Key = generateSafeObjectKey("public_media", mime);
-    const publicUrl = `${getPublicMediaBaseUrl()}/${s3Key}`;
+    // The bucket is not world-readable: files are served through the API, which
+    // redirects to a short-lived signed link.
+    const mediaId = crypto.randomUUID();
+    const publicUrl = publicMediaFileUrl(mediaId);
 
     const inserted = await query<{ id: string }>(
       `
         INSERT INTO media_items (
-          file_name, s3_bucket, s3_key, url, alt, category, size_bytes, mime_type,
+          id, file_name, s3_bucket, s3_key, url, alt, category, size_bytes, mime_type,
           source, attribution, uploaded_by
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         RETURNING id
       `,
       [
@@ -129,6 +139,7 @@ export async function presignUpload(
         input.source ?? "songa",
         input.attribution ?? null,
         user.id,
+        mediaId,
       ]
     );
 
@@ -256,7 +267,7 @@ export async function confirmUpload(
       bucket: item.s3_bucket,
       key: item.s3_key,
       expectedMimeType: item.mime_type,
-      expectedMaxBytes: UPLOAD_LIMITS.maxImageBytes,
+      expectedMaxBytes: maxPublicMediaBytes(item.mime_type),
     });
 
     await query(
@@ -441,7 +452,7 @@ export async function getPrivateDocumentDownloadUrl(
 
   const isOwner = doc.owner_id === user.id;
   const isPrivilegedReviewer = PRIVILEGED_DOC_VIEW_ROLES.has(user.role);
-  if (!isOwner && !isPrivilegedReviewer) {
+  if (!isOwner && !isPrivilegedReviewer && !(await isCourseFileForLearner(user, doc.id))) {
     throw new ForbiddenError(
       "You do not have permission to download this private document"
     );
@@ -505,4 +516,89 @@ export async function deletePrivateDocument(
     `,
     [user.id, doc.id]
   );
+}
+
+/** API URL that serves a public media item (see getPublicMediaFileTarget). */
+export function publicMediaFileUrl(mediaId: string): string {
+  const base = (process.env.BACKEND_PUBLIC_URL || `http://localhost:${process.env.PORT || 4000}`).replace(/\/+$/, "");
+  return `${base}/api/v1/public/media/${mediaId}/file`;
+}
+
+/**
+ * Where to send a browser asking for a public media item: inline data for
+ * data: URLs, otherwise a short-lived signed S3 link (the bucket is private).
+ */
+export async function getPublicMediaFileTarget(mediaId: string): Promise<
+  | { kind: "data"; mimeType: string; body: Buffer }
+  | { kind: "redirect"; url: string; maxAgeSeconds: number }
+  | null
+> {
+  const query = getQuery();
+  const res = await query<{
+    url: string | null;
+    mime_type: string | null;
+    s3_bucket: string | null;
+    s3_key: string | null;
+    file_name: string | null;
+  }>(
+    "SELECT url, mime_type, s3_bucket, s3_key, file_name FROM media_items WHERE id = $1 LIMIT 1",
+    [mediaId]
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+
+  if (row.url?.startsWith("data:")) {
+    const match = /^data:([^;]+);base64,(.+)$/s.exec(row.url);
+    if (match?.[2]) {
+      return { kind: "data", mimeType: match[1] || row.mime_type || "application/octet-stream", body: Buffer.from(match[2], "base64") };
+    }
+  }
+  if (row.s3_bucket && row.s3_key && !row.s3_key.startsWith("courses/")) {
+    const signed = await createPublicMediaViewUrl({
+      bucket: row.s3_bucket,
+      key: row.s3_key,
+      fileName: row.file_name || "file",
+    });
+    // Let browsers reuse the redirect well within the signed link's lifetime
+    return { kind: "redirect", url: signed.url, maxAgeSeconds: 30 * 60 };
+  }
+  if (row.url && /^https?:\/\//.test(row.url) && !row.url.includes("/public/media/")) {
+    return { kind: "redirect", url: row.url, maxAgeSeconds: 3600 };
+  }
+  return null;
+}
+
+/**
+ * Learners may download private course files: lesson resources and assignment
+ * starter files of cohorts they are enrolled in, and feedback on their own submissions.
+ */
+async function isCourseFileForLearner(
+  user: AuthenticatedRequestUser,
+  documentId: string
+): Promise<boolean> {
+  const query = getQuery();
+  const res = await query<{ ok: boolean }>(
+    `
+      SELECT (
+        EXISTS (
+          SELECT 1 FROM lesson_resources lr
+          JOIN learning_materials lm ON lm.id = lr.lesson_id
+          JOIN enrollments e ON e.cohort_id = lm.cohort_id
+          WHERE lr.document_id = $1 AND e.participant_id = $2 AND e.status <> 'withdrawn'
+        )
+        OR EXISTS (
+          SELECT 1 FROM assignments a
+          JOIN enrollments e ON e.cohort_id = a.cohort_id
+          WHERE e.participant_id = $2 AND e.status <> 'withdrawn'
+            AND COALESCE(a.starter_files_json, '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('documentId', $1::text))
+        )
+        OR EXISTS (
+          SELECT 1 FROM submissions s
+          WHERE s.feedback_document_id = $1 AND s.participant_id = $2
+        )
+      ) AS ok
+    `,
+    [documentId, user.id]
+  );
+  return Boolean(res.rows[0]?.ok);
 }
