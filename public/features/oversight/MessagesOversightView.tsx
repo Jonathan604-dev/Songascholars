@@ -141,6 +141,8 @@ export function MessagesOversightView({
           : "Inquiry status updated."
       );
       setSelected(null);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

@@ -67,6 +67,8 @@ export default function SuperAdminSystemSettingsPage() {
       toast.success(
         "Demonstration settings saved locally – no server configuration was changed."
       );
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

@@ -64,12 +64,17 @@ export default function AdminStaffPage() {
     assign: boolean
   ) => {
     if (!actor) return;
-    await operationsService.toggleCoordinatorProgram({
-      programId,
-      coordinatorId: staffId,
-      assign,
-      actorId: actor.id,
-    });
+    try {
+      await operationsService.toggleCoordinatorProgram({
+        programId,
+        coordinatorId: staffId,
+        assign,
+        actorId: actor.id,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+      return;
+    }
     toast.success("Program assignment updated.");
   };
 
@@ -79,12 +84,17 @@ export default function AdminStaffPage() {
     assign: boolean
   ) => {
     if (!actor) return;
-    await adminService.toggleMentorCohortAssignment({
-      cohortId,
-      mentorId: staffId,
-      assign,
-      actorId: actor.id,
-    });
+    try {
+      await adminService.toggleMentorCohortAssignment({
+        cohortId,
+        mentorId: staffId,
+        assign,
+        actorId: actor.id,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+      return;
+    }
     toast.success("Cohort assignment updated.");
   };
 

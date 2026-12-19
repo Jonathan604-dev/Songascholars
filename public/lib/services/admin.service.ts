@@ -1,6 +1,21 @@
 import { DEFAULT_PERMISSION_MATRIX } from "@/lib/permissions/permission-matrix";
 import type { PlatformDemoSettings } from "@/lib/types/live-database";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { liveStaffApi } from "@/lib/api/staff-api";
+import { refreshAfterStaffWrite } from "@/lib/api/staff-sync";
+import {
+  normalizeStaffUser,
+  permissionMatrixToEntries,
+} from "@/lib/api/staff-normalizers";
+import type { Row } from "@/lib/api/public-normalizers";
+import { IS_LIVE, compact, isUuid } from "./live-helpers";
+
+function randomPassword(): string {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  const base = Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("");
+  return `${base.slice(0, 20)}A!9`;
+}
 import { simulateLatency } from "./service-utils";
 import type { PermissionMatrix, RoleKey, User } from "@/types";
 
@@ -25,6 +40,13 @@ export const adminService = {
     actorId: string,
     actorRole: RoleKey
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      void actorRole;
+      await liveStaffApi.updateUser(targetUserId, { status: nextStatus });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const db = useDemoStore.getState().db;
     const target = db.users.find((u) => u.id === targetUserId);
@@ -78,6 +100,25 @@ export const adminService = {
     actorId: string,
     actorRole: RoleKey
   ): Promise<User> {
+    if (IS_LIVE) {
+      void actorId;
+      assertRoleAuthority(
+        actorRole,
+        useDemoStore.getState().db.users.find((u) => u.id === input.targetUserId)?.role ?? input.role,
+        input.role
+      );
+      const res = await liveStaffApi.updateUser(
+        input.targetUserId,
+        compact({
+          firstName: input.firstName.trim(),
+          lastName: input.lastName.trim(),
+          role: input.role,
+          assignedProgramIds: input.assignedProgramIds?.filter((id) => isUuid(id)),
+        })
+      );
+      await refreshAfterStaffWrite();
+      return normalizeStaffUser({ ...input, id: input.targetUserId, ...(res as Row) });
+    }
     await simulateLatency();
     const db = useDemoStore.getState().db;
     const target = db.users.find((u) => u.id === input.targetUserId);
@@ -146,6 +187,27 @@ export const adminService = {
     actorId: string,
     actorRole: RoleKey
   ): Promise<User> {
+    if (IS_LIVE) {
+      void actorId;
+      assertRoleAuthority(actorRole, input.role, input.role);
+      // The account gets a random password; the person sets their own with
+      // "Forgot password" (the reset email is sent once SMTP is configured).
+      const res = await liveStaffApi.createUser(
+        compact({
+          firstName: input.firstName.trim(),
+          lastName: input.lastName.trim(),
+          email: input.email.trim(),
+          password: randomPassword(),
+          role: input.role,
+          phone: input.phone?.trim() && input.phone.trim().length >= 7 ? input.phone.trim() : undefined,
+          country: input.country?.trim() || undefined,
+          assignedProgramIds: input.assignedProgramIds?.filter((id) => isUuid(id)),
+        })
+      );
+      await refreshAfterStaffWrite();
+      const row = ((res as Row).user ?? res) as Row;
+      return normalizeStaffUser({ ...input, status: "active", ...row });
+    }
     await simulateLatency();
     assertRoleAuthority(actorRole, input.role, input.role);
 
@@ -194,6 +256,13 @@ export const adminService = {
     targetUserId: string,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void targetUserId;
+      void actorId;
+      throw new Error(
+        "Resending verification emails isn't available yet. Ask the person to use \"Forgot password\" on the sign-in page."
+      );
+    }
     await simulateLatency();
     const target = useDemoStore
       .getState()
@@ -223,6 +292,15 @@ export const adminService = {
     assign: boolean;
     actorId: string;
   }): Promise<void> {
+    if (IS_LIVE) {
+      await liveStaffApi.toggleMentor({
+        cohortId: input.cohortId,
+        mentorId: input.mentorId,
+        assign: input.assign,
+      });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -252,6 +330,12 @@ export const adminService = {
     patch: Partial<PlatformDemoSettings>,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.updateSettings(compact({ ...patch }));
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -278,6 +362,12 @@ export const adminService = {
     matrix: PermissionMatrix,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.updateRoleMatrix(permissionMatrixToEntries(matrix));
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,

@@ -75,6 +75,8 @@ export default function SuperAdminProgramsPage() {
       );
       toast.success(editing ? "Program updated." : "Program created.");
       setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

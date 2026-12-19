@@ -118,6 +118,8 @@ export default function ManagerEvaluationPage() {
       );
       setSelectedId(saved.id);
       toast.success(`Evaluation saved (${saved.status}).`);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

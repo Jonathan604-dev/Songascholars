@@ -5,6 +5,7 @@ import {
   createCohort,
   createCoordinatorMentor,
   createEvaluation,
+  updateEvaluation,
   createOpportunity,
   createProgram,
   getCoordinatorCourseAnalytics,
@@ -153,6 +154,21 @@ export async function createEvaluationController(req: Request, res: Response, ne
     const auth = requireAuth(req);
     const created = await createEvaluation(auth.user!, auth.permissionScope, req.body);
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateEvaluationController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = requireAuth(req);
+    const updated = await updateEvaluation(
+      auth.user!,
+      auth.permissionScope,
+      String(req.params.id),
+      req.body
+    );
+    res.json(updated);
   } catch (err) {
     next(err);
   }
@@ -375,6 +391,7 @@ export const programsController = {
   updateOpportunityController,
   listEvaluationsController,
   createEvaluationController,
+  updateEvaluationController,
   getProgramReportsController,
   getCoordinatorOverviewController,
   getCoordinatorWorkspaceController,

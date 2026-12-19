@@ -73,6 +73,8 @@ export default function ManagerActivitiesPage() {
       setDescription("");
       setCreateOpen(false);
       toast.success("Activity added to store.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

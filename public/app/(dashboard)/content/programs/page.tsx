@@ -98,14 +98,19 @@ export default function ContentProgramsPage() {
                       size="sm"
                       onClick={async () => {
                         if (!user) return;
-                        await cmsService.updateProgramPublicContent(
-                          {
-                            programId: prog.id,
-                            mission: draft.mission,
-                            description: draft.description,
-                          },
-                          user.id
-                        );
+                        try {
+                          await cmsService.updateProgramPublicContent(
+                            {
+                              programId: prog.id,
+                              mission: draft.mission,
+                              description: draft.description,
+                            },
+                            user.id
+                          );
+                        } catch (err) {
+                          toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+                          return;
+                        }
                         toast.success(`Updated public copy for ${prog.name}.`);
                       }}
                     >
@@ -184,14 +189,19 @@ export default function ContentProgramsPage() {
                               size="sm"
                               onClick={async () => {
                                 if (!user) return;
-                                await cmsService.updateActivityPublicStatus(
-                                  {
-                                    activityId: act.id,
-                                    description: actDraft.description,
-                                    status: actDraft.status,
-                                  },
-                                  user.id
-                                );
+                                try {
+                                  await cmsService.updateActivityPublicStatus(
+                                    {
+                                      activityId: act.id,
+                                      description: actDraft.description,
+                                      status: actDraft.status,
+                                    },
+                                    user.id
+                                  );
+                                } catch (err) {
+                                  toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+                                  return;
+                                }
                                 toast.success(`Updated ${act.name}.`);
                               }}
                             >

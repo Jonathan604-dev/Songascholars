@@ -4,6 +4,7 @@ import {
   createCohortController,
   createCoordinatorMentorController,
   createEvaluationController,
+  updateEvaluationController,
   createOpportunityController,
   createProgramController,
   generateCourseAiDraftController,
@@ -40,6 +41,7 @@ import {
   updateActivityStatusBodySchema,
   updateCoursePublishStatusBodySchema,
   updateEnrollmentBodySchema,
+  updateEvaluationBodySchema,
   updateOpportunityBodySchema,
   updateProgramBodySchema,
 } from "../validators/operations.validator.js";
@@ -140,6 +142,12 @@ programsRoutes.post(
   authorize("programs", "edit"),
   validateRequest({ body: createEvaluationBodySchema }),
   createEvaluationController
+);
+programsRoutes.patch(
+  "/evaluations/:id",
+  authorize("programs", "edit"),
+  validateRequest({ params: uuidParamSchema, body: updateEvaluationBodySchema }),
+  updateEvaluationController
 );
 
 programsRoutes.get("/reports", authorize("reports", "view"), getProgramReportsController);

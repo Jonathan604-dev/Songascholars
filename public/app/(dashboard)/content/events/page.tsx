@@ -115,6 +115,8 @@ export default function ContentEventsPage() {
       );
       toast.success(editing ? "Event updated." : "Event published.");
       setEditOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

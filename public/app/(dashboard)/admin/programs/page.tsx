@@ -190,6 +190,8 @@ export default function AdminProgramsPage() {
         `Course posted under ${prog?.shortName ?? "Program"} and published to /programs/${prog?.slug ?? "leadership-academy"}.`
       );
       setCourseOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSavingCourse(false);
     }
@@ -243,6 +245,8 @@ export default function AdminProgramsPage() {
           : "New program created across platform."
       );
       setEditOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

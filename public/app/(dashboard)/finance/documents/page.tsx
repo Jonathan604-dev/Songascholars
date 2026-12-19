@@ -113,6 +113,8 @@ export default function FinanceDocumentsPage() {
       toast.success("Simulated financial document stored.");
       setStagedDocs([]);
       setUploadOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

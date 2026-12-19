@@ -51,6 +51,8 @@ export default function AdminSettingsPage() {
         actor.id
       );
       toast.success("Administrator preferences saved locally.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

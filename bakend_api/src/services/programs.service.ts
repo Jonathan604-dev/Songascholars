@@ -585,6 +585,55 @@ export async function createEvaluation(
   return res.rows[0];
 }
 
+export async function updateEvaluation(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  evaluationId: string,
+  input: Record<string, unknown>
+) {
+  const { query } = getDeps();
+  const existing = await query<{ program_id: string }>(
+    "SELECT program_id FROM program_evaluations WHERE id = $1",
+    [evaluationId]
+  );
+  if (existing.rows.length === 0) throw new NotFoundError("Evaluation not found");
+  assertProgramAccess(user, scope, String(existing.rows[0]?.program_id));
+  if (input.programId !== undefined) {
+    assertProgramAccess(user, scope, String(input.programId));
+  }
+  const json = (v: unknown) => (v === undefined ? null : JSON.stringify(v));
+  const res = await query(
+    `
+      UPDATE program_evaluations
+      SET program_id = COALESCE($1, program_id),
+          activity_id = COALESCE($2, activity_id),
+          objectives = COALESCE($3::jsonb, objectives),
+          expected_outcomes = COALESCE($4::jsonb, expected_outcomes),
+          indicators = COALESCE($5::jsonb, indicators),
+          notes = COALESCE($6, notes),
+          recommendations = COALESCE($7, recommendations),
+          status = COALESCE($8, status),
+          updated_by = $9,
+          updated_at = NOW()
+      WHERE id = $10
+      RETURNING *
+    `,
+    [
+      input.programId ?? null,
+      input.activityId ?? null,
+      json(input.objectives),
+      json(input.expectedOutcomes),
+      json(input.indicators),
+      input.notes ?? null,
+      input.recommendations ?? null,
+      input.status ?? null,
+      user.id,
+      evaluationId,
+    ]
+  );
+  return res.rows[0];
+}
+
 export async function getCoordinatorCoursesSummary(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined

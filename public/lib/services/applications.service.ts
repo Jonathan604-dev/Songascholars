@@ -5,6 +5,11 @@ import type {
   Paginated,
 } from "@/types";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { liveApplicationsApi } from "@/lib/api/live-services";
+import { refreshAfterStaffWrite } from "@/lib/api/staff-sync";
+import type { Row } from "@/lib/api/public-normalizers";
+import { mapLiveApplication } from "@/features/applications/live-application-adapter";
+import { IS_LIVE } from "./live-helpers";
 import { generateReference } from "@/lib/utils/formatters";
 import { paginateList, simulateLatency } from "./service-utils";
 
@@ -165,6 +170,14 @@ export const mockApplicationsService: ApplicationsService = {
   },
 
   async changeStatus(id, status, note) {
+    if (IS_LIVE) {
+      if (status === "withdrawn") await liveApplicationsApi.withdraw(id, note);
+      else await liveApplicationsApi.decide(id, status, note?.trim() || undefined);
+      await refreshAfterStaffWrite();
+      return mapLiveApplication(
+        (await liveApplicationsApi.getById(id, useDemoStore.getState().session?.userId ?? "staff")) as Row
+      );
+    }
     await simulateLatency();
     const store = useDemoStore.getState();
     const actorId = store.session?.userId ?? "usr_demo_manager";

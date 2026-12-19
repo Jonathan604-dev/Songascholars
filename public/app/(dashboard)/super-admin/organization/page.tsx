@@ -61,6 +61,8 @@ export default function SuperAdminOrganizationPage() {
       toast.success(
         "Organization identity fields updated across public pages locally state."
       );
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

@@ -1,4 +1,20 @@
 import { useDemoStore } from "@/lib/store/demo-store";
+import { liveApplicationsApi } from "@/lib/api/live-services";
+import { liveStaffApi } from "@/lib/api/staff-api";
+import { refreshAfterStaffWrite } from "@/lib/api/staff-sync";
+import { normalizeEvaluation } from "@/lib/api/staff-normalizers";
+import { normalizeEvent, type Row } from "@/lib/api/public-normalizers";
+import {
+  IS_LIVE,
+  compact,
+  idOf,
+  isUuid,
+  newSlug,
+  toDateOnly,
+  toIsoDateTime,
+  toSlug,
+  uuidOr,
+} from "./live-helpers";
 import { simulateLatency } from "./service-utils";
 import type {
   Announcement,
@@ -21,6 +37,15 @@ export const operationsService = {
     note: string;
     visibleToApplicant: boolean;
   }): Promise<void> {
+    if (IS_LIVE) {
+      await liveApplicationsApi.addNote(
+        input.applicationId,
+        input.note.trim(),
+        input.visibleToApplicant
+      );
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => ({
@@ -66,6 +91,15 @@ export const operationsService = {
     actorId: string;
     actorRole: RoleKey;
   }): Promise<void> {
+    if (IS_LIVE) {
+      await liveApplicationsApi.recommend(
+        input.applicationId,
+        input.recommendation,
+        input.reason.trim()
+      );
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => {
@@ -129,6 +163,18 @@ export const operationsService = {
     cohortId: string;
     actorId: string;
   }): Promise<Enrollment> {
+    if (IS_LIVE) {
+      const res = (await liveApplicationsApi.enroll(input.applicationId, input.cohortId)) as Row;
+      await refreshAfterStaffWrite();
+      const row = ((res?.enrollment as Row | undefined) ?? res ?? {}) as Row;
+      return {
+        id: String(row.id ?? `enr_${Date.now()}`),
+        participantId: String(row.participant_id ?? row.participantId ?? ""),
+        cohortId: input.cohortId,
+        status: "active",
+        progressPercent: 0,
+      };
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let createdEnrollment: Enrollment | null = null;
@@ -242,6 +288,15 @@ export const operationsService = {
     assign: boolean;
     actorId: string;
   }): Promise<void> {
+    if (IS_LIVE) {
+      await liveStaffApi.toggleMentor({
+        cohortId: input.cohortId,
+        mentorId: input.mentorId,
+        assign: input.assign,
+      });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => ({
@@ -273,6 +328,15 @@ export const operationsService = {
     patch: Partial<Enrollment>,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.updateEnrollment(
+        enrollmentId,
+        compact({ status: patch.status, progressPercent: patch.progressPercent })
+      );
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -298,6 +362,28 @@ export const operationsService = {
     input: Omit<Event, "id" | "registrations" | "isDemo"> & { id?: string },
     actorId: string
   ): Promise<Event> {
+    if (IS_LIVE) {
+      void actorId;
+      const body = compact({
+        title: input.title,
+        category: input.category,
+        description: input.description,
+        date: toDateOnly(input.date),
+        startTime: input.startTime,
+        endTime: input.endTime,
+        location: input.location,
+        mode: input.mode,
+        capacity: input.capacity ? Math.round(input.capacity) : undefined,
+        status: input.status,
+        programId: uuidOr(input.programId),
+        coverImageUrl: input.coverImage,
+      });
+      const res = input.id
+        ? await liveStaffApi.updateEvent(input.id, body)
+        : await liveStaffApi.createEvent({ ...body, slug: input.slug || newSlug(input.title) });
+      await refreshAfterStaffWrite();
+      return normalizeEvent({ ...input, ...(res as Row) });
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let saved: Event | null = null;
@@ -355,6 +441,23 @@ export const operationsService = {
   async createAnnouncement(
     input: Omit<Announcement, "id" | "publishedAt">
   ): Promise<Announcement> {
+    if (IS_LIVE) {
+      const res = await liveStaffApi.createAnnouncement(
+        compact({
+          programId: uuidOr(input.programId),
+          cohortId: uuidOr(input.cohortId),
+          title: input.title,
+          body: input.body,
+          audience: input.audience,
+        })
+      );
+      await refreshAfterStaffWrite();
+      return {
+        ...input,
+        id: idOf(res, `ann_${Date.now()}`),
+        publishedAt: new Date().toISOString(),
+      };
+    }
     await simulateLatency();
     const created: Announcement = {
       ...input,
@@ -386,6 +489,24 @@ export const operationsService = {
     note?: string;
     actorId: string;
   }): Promise<void> {
+    if (IS_LIVE) {
+      void input.actorId;
+      const failed: string[] = [];
+      for (const id of input.applicationIds) {
+        try {
+          await liveApplicationsApi.decide(id, input.status, input.note?.trim() || undefined);
+        } catch {
+          failed.push(id);
+        }
+      }
+      await refreshAfterStaffWrite();
+      if (failed.length > 0) {
+        throw new Error(
+          `${failed.length} of ${input.applicationIds.length} applications could not be updated.`
+        );
+      }
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     const idSet = new Set(input.applicationIds);
@@ -449,6 +570,31 @@ export const operationsService = {
     input: Partial<Program> & { name: string; audience: string; mission: string; description: string },
     actorId: string
   ): Promise<Program> {
+    if (IS_LIVE) {
+      void actorId;
+      const body = compact({
+        name: input.name,
+        shortName: input.shortName || input.name,
+        audience: input.audience,
+        description: input.description,
+        mission: input.mission,
+        status: input.status,
+      });
+      const res = input.id
+        ? await liveStaffApi.updateProgram(input.id, body)
+        : await liveStaffApi.createProgram({ ...body, slug: input.slug || toSlug(input.name) });
+      await refreshAfterStaffWrite();
+      const row = res as Row;
+      return {
+        coordinatorIds: [],
+        activityIds: [],
+        ...input,
+        id: idOf(res, input.id ?? `prg_${Date.now()}`),
+        slug: String(row?.slug ?? input.slug ?? toSlug(input.name)),
+        shortName: input.shortName || input.name,
+        status: input.status ?? "active",
+      } as Program;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let saved: Program | null = null;
@@ -516,6 +662,27 @@ export const operationsService = {
     input: Omit<Cohort, "id" | "participantIds"> & { id?: string },
     actorId: string
   ): Promise<Cohort> {
+    if (IS_LIVE) {
+      void actorId;
+      if (input.id) {
+        throw new Error("Editing an existing cohort isn't available on the live server yet.");
+      }
+      if (!isUuid(input.activityId)) throw new Error("Choose an activity for this cohort.");
+      const res = await liveStaffApi.createCohort(
+        compact({
+          activityId: input.activityId,
+          name: input.name,
+          startDate: toIsoDateTime(input.startDate),
+          endDate: toIsoDateTime(input.endDate),
+          location: input.location,
+          capacity: Math.round(input.capacity),
+          status: input.status,
+          mentorIds: input.mentorIds.filter((id) => isUuid(id)),
+        })
+      );
+      await refreshAfterStaffWrite();
+      return { ...input, id: idOf(res, `coh_${Date.now()}`), participantIds: [] };
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let saved: Cohort | null = null;
@@ -558,6 +725,12 @@ export const operationsService = {
     activityId: string,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.updateActivityStatus(activityId, { status: "active", plannedYear: null });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => ({
@@ -584,6 +757,11 @@ export const operationsService = {
     input: Omit<ProgramActivity, "id">,
     actorId: string
   ): Promise<ProgramActivity> {
+    if (IS_LIVE) {
+      void input;
+      void actorId;
+      throw new Error("Creating activities isn't available on the live server yet.");
+    }
     await simulateLatency();
     const created: ProgramActivity = { ...input, id: `act_${Date.now()}` };
     useDemoStore.getState().updateDb((db) => ({
@@ -616,6 +794,21 @@ export const operationsService = {
     assign: boolean;
     actorId: string;
   }): Promise<void> {
+    if (IS_LIVE) {
+      const db = useDemoStore.getState().db;
+      const coordinator = db.users.find((u) => u.id === input.coordinatorId);
+      const current = new Set(
+        coordinator?.assignedProgramIds ??
+          db.programs.filter((p) => p.coordinatorIds.includes(input.coordinatorId)).map((p) => p.id)
+      );
+      if (input.assign) current.add(input.programId);
+      else current.delete(input.programId);
+      await liveStaffApi.updateUser(input.coordinatorId, {
+        assignedProgramIds: [...current].filter((id) => isUuid(id)),
+      });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -653,6 +846,24 @@ export const operationsService = {
     input: Omit<ProgramEvaluation, "id" | "updatedAt"> & { id?: string },
     actorId: string
   ): Promise<ProgramEvaluation> {
+    if (IS_LIVE) {
+      void actorId;
+      const body = compact({
+        programId: input.programId,
+        activityId: uuidOr(input.activityId),
+        objectives: input.objectives.filter((o) => o.trim()),
+        expectedOutcomes: input.expectedOutcomes.filter((o) => o.trim()),
+        indicators: input.indicators.map((i) => ({ ...i })),
+        notes: input.notes?.trim() || undefined,
+        recommendations: input.recommendations?.trim() || undefined,
+        status: input.status,
+      });
+      const res = input.id
+        ? await liveStaffApi.updateEvaluation(input.id, body)
+        : await liveStaffApi.createEvaluation(body);
+      await refreshAfterStaffWrite();
+      return normalizeEvaluation({ ...input, ...(res as Row) });
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let saved: ProgramEvaluation | null = null;
@@ -696,6 +907,13 @@ export const operationsService = {
     status: "approved" | "issued",
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      if (status === "approved") await liveStaffApi.approveCertificate(certificateId);
+      else await liveStaffApi.issueCertificate(certificateId);
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => ({

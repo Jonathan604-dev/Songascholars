@@ -91,6 +91,8 @@ export default function ContentNewsletterPage() {
       toast.success(
         `Marked as sent here (${count} subscribed contacts) – no emails were delivered.`
       );
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSending(false);
     }

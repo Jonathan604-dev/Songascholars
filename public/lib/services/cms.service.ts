@@ -1,5 +1,10 @@
 import type { PublicContentState } from "@/lib/content/public-copy";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { liveStaffApi } from "@/lib/api/staff-api";
+import { refreshAfterStaffWrite } from "@/lib/api/staff-sync";
+import { normalizeTestimonial } from "@/lib/api/staff-normalizers";
+import { normalizeArticle, normalizeOpportunity, type Row } from "@/lib/api/public-normalizers";
+import { IS_LIVE, compact, isUuid, newSlug, toIsoDateTime, uuidOr } from "./live-helpers";
 import { slugify } from "@/lib/utils/formatters";
 import { simulateLatency } from "./service-utils";
 import type {
@@ -17,6 +22,14 @@ export const cmsService = {
     actorName: string,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorName;
+      void actorId;
+      const current = useDemoStore.getState().db.publicContent;
+      await liveStaffApi.updatePublicContent({ ...current, ...patch });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => ({
@@ -50,6 +63,15 @@ export const cmsService = {
     },
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.updateProgram(input.programId, {
+        description: input.description,
+        mission: input.mission,
+      });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => ({
@@ -82,6 +104,21 @@ export const cmsService = {
     },
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      const activity = useDemoStore
+        .getState()
+        .db.activities.find((a) => a.id === input.activityId);
+      await liveStaffApi.updateActivityStatus(input.activityId, {
+        status: input.status,
+        plannedYear:
+          input.status === "planned"
+            ? activity?.plannedYear ?? new Date().getFullYear() + 1
+            : null,
+      });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     useDemoStore.getState().updateDb((db) => ({
@@ -118,6 +155,23 @@ export const cmsService = {
     },
     actorId: string
   ): Promise<Article> {
+    if (IS_LIVE) {
+      void actorId;
+      const body = compact({
+        title: input.title,
+        excerpt: input.excerpt,
+        body: input.body,
+        category: input.category,
+        authorPublicTitle: input.authorPublicTitle,
+        status: input.status,
+        publishAt: toIsoDateTime(input.publishAt),
+      });
+      const res = input.id
+        ? await liveStaffApi.updateArticle(input.id, body)
+        : await liveStaffApi.createArticle({ ...body, slug: input.slug ?? newSlug(input.title) });
+      await refreshAfterStaffWrite();
+      return normalizeArticle({ ...input, ...(res as Row) });
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let saved: Article | null = null;
@@ -178,6 +232,12 @@ export const cmsService = {
   },
 
   async deleteArticle(articleId: string, actorId: string): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.deleteArticle(articleId);
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -204,6 +264,38 @@ export const cmsService = {
     },
     actorId: string
   ): Promise<Opportunity> {
+    if (IS_LIVE) {
+      void actorId;
+      if (!isUuid(input.programId) || !isUuid(input.activityId)) {
+        throw new Error("Choose a program and activity before saving this opportunity.");
+      }
+      const body = compact({
+        title: input.title,
+        programId: input.programId,
+        activityId: input.activityId,
+        category: input.category,
+        summary: input.summary,
+        description: input.description,
+        eligibility: input.eligibility,
+        benefits: input.benefits,
+        requirements: input.requirements,
+        ageMin: input.ageMin,
+        ageMax: input.ageMax,
+        genderFocus: input.genderFocus,
+        location: input.location,
+        mode: input.mode,
+        opensAt: toIsoDateTime(input.opensAt),
+        deadline: toIsoDateTime(input.deadline),
+        startDate: toIsoDateTime(input.startDate),
+        status: input.status,
+        coverImageUrl: input.coverImage,
+      });
+      const res = input.id
+        ? await liveStaffApi.updateOpportunity(input.id, body)
+        : await liveStaffApi.createOpportunity({ ...body, slug: input.slug ?? newSlug(input.title) });
+      await refreshAfterStaffWrite();
+      return normalizeOpportunity({ ...input, ...(res as Row) });
+    }
     await simulateLatency();
     const nowIso = new Date().toISOString();
     let saved: Opportunity | null = null;
@@ -263,6 +355,24 @@ export const cmsService = {
     input: Omit<Testimonial, "id"> & { id?: string },
     actorId: string
   ): Promise<Testimonial> {
+    if (IS_LIVE) {
+      void actorId;
+      const body = compact({
+        personName: input.personName,
+        role: input.role,
+        quote: input.quote,
+        programId: uuidOr(input.programId),
+        consentRecorded: input.consentRecorded,
+        verified: input.verified,
+        isMinor: input.isMinor ?? false,
+        status: input.status,
+      });
+      const res = input.id
+        ? await liveStaffApi.updateTestimonial(input.id, body)
+        : await liveStaffApi.createTestimonial(body);
+      await refreshAfterStaffWrite();
+      return normalizeTestimonial({ ...input, ...(res as Row) });
+    }
     await simulateLatency();
     // Safeguarding enforcement (Section 11.4)
     if (input.status === "approved") {
@@ -331,6 +441,13 @@ export const cmsService = {
     input: Omit<MediaItem, "id" | "uploadedAt">,
     actorId: string
   ): Promise<MediaItem> {
+    if (IS_LIVE) {
+      void input;
+      void actorId;
+      throw new Error(
+        "Adding media by URL isn't supported by the live server. Upload files from the editor that uses them (articles, events, courses)."
+      );
+    }
     await simulateLatency();
     if (!input.alt.trim()) {
       throw new Error("Alt text is required for accessibility.");
@@ -360,6 +477,12 @@ export const cmsService = {
   },
 
   async deleteMediaItem(mediaId: string, actorId: string): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.deleteMedia(mediaId);
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -383,6 +506,12 @@ export const cmsService = {
     subscriberId: string,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.unsubscribe(subscriberId);
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -408,6 +537,15 @@ export const cmsService = {
     subject: string,
     actorId: string
   ): Promise<number> {
+    if (IS_LIVE) {
+      void actorId;
+      const res = await liveStaffApi.sendCampaign({
+        subject,
+        body: `${subject}\n\nNewsletter from Songa Scholars Foundation.`,
+      });
+      await refreshAfterStaffWrite();
+      return Number(res?.recipientCount ?? 0);
+    }
     await simulateLatency();
     const activeCount = useDemoStore
       .getState()
@@ -435,6 +573,19 @@ export const cmsService = {
     patch: Partial<ContactMessage>,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.updateMessage(
+        messageId,
+        compact({
+          status: patch.status,
+          assignedTo: uuidOr(patch.assignedTo),
+          internalNotes: patch.internalNotes,
+        })
+      );
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,

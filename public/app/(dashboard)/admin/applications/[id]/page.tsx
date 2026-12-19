@@ -59,6 +59,8 @@ export default function AdminApplicationDetailPage() {
       });
       toast.success(`Application ${application.reference} marked as ${status}.`);
       setNote("");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

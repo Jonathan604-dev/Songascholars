@@ -118,6 +118,8 @@ export default function ContentOpportunitiesPage() {
       );
       toast.success("Opportunity updated in public catalog.");
       setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

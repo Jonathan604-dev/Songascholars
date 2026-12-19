@@ -153,6 +153,8 @@ export default function FinanceBusinessPage() {
       );
       toast.success("Business expense recorded in Girls Initiative ledger.");
       setExpOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -180,6 +182,8 @@ export default function FinanceBusinessPage() {
       );
       toast.success(editingProduct ? "Product updated." : "Product added.");
       setProdOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

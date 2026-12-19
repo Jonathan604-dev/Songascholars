@@ -33,6 +33,8 @@ export default function ContentBannersPage() {
         user.id
       );
       toast.success("Homepage hero and announcement bar updated.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

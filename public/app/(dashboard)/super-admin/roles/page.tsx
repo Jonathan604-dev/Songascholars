@@ -70,8 +70,13 @@ export default function SuperAdminRolesPage() {
         },
       },
     };
-    await adminService.updatePermissionMatrix(nextMatrix, actor.id);
-    toast.success(`Updated ${selectedRole} ${mod}.${action} locally store.`);
+    try {
+      await adminService.updatePermissionMatrix(nextMatrix, actor.id);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+      return;
+    }
+    toast.success(`Updated ${selectedRole} ${mod}.${action}.`);
   };
 
   const changeScope = async (
@@ -87,16 +92,26 @@ export default function SuperAdminRolesPage() {
         [mod]: { ...current, scope },
       },
     };
-    await adminService.updatePermissionMatrix(nextMatrix, actor.id);
+    try {
+      await adminService.updatePermissionMatrix(nextMatrix, actor.id);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+      return;
+    }
     toast.success(`Scope for ${mod} set to ${scope}.`);
   };
 
   const handleToggleCoordApproval = async (checked: boolean) => {
     if (!actor) return;
-    await adminService.updatePlatformSettings(
-      { coordinatorsCanApproveApplications: checked },
-      actor.id
-    );
+    try {
+      await adminService.updatePlatformSettings(
+        { coordinatorsCanApproveApplications: checked },
+        actor.id
+      );
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+      return;
+    }
     toast.success(
       `Coordinators approve applications toggle: ${checked ? "ON" : "OFF"}.`
     );
@@ -104,7 +119,12 @@ export default function SuperAdminRolesPage() {
 
   const handleReset = async () => {
     if (!actor) return;
-    await adminService.resetPermissionMatrix(actor.id);
+    try {
+      await adminService.resetPermissionMatrix(actor.id);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+      return;
+    }
     toast.success("Permission matrix reset to default rules.");
     setResetOpen(false);
   };

@@ -100,6 +100,8 @@ export default function ManagerProgramsPage() {
       );
       toast.success(editingProg ? "Program updated." : "program created.");
       setProgDialogOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -129,6 +131,8 @@ export default function ManagerProgramsPage() {
       setCohortName("");
       setCohortDialogOpen(false);
       toast.success("cohort created.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }

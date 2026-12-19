@@ -194,11 +194,16 @@ export default function ManagerParticipantsPage() {
                       if (!user) return;
                       const next =
                         cert.status === "pending" ? "approved" : "issued";
-                      await operationsService.updateCertificateStatus(
-                        cert.id,
-                        next,
-                        user.id
-                      );
+                      try {
+                        await operationsService.updateCertificateStatus(
+                          cert.id,
+                          next,
+                          user.id
+                        );
+                      } catch (err) {
+                        toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+                        return;
+                      }
                       toast.success(`certificate marked ${next}.`);
                     }}
                   >

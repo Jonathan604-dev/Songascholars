@@ -21,6 +21,13 @@ import {
   subscribeLiveNotifications,
 } from "@/lib/realtime/socket-client";
 import { syncMentorWorkspace } from "@/lib/api/mentor-sync";
+import {
+  STAFF_SYNC_ROLES,
+  ownedByStaff,
+  registerWorkspaceRefresher,
+  syncStaffWorkspace,
+} from "@/lib/api/staff-sync";
+import { normalizeTestimonial } from "@/lib/api/staff-normalizers";
 import { DEMO_STORAGE_KEY, useDemoStore } from "@/lib/store/demo-store";
 import { applyThemeMode, getStoredThemeMode } from "@/lib/utils/theme";
 
@@ -102,7 +109,7 @@ export function RealtimeSyncProvider() {
               .getOpportunities()
               .then((res) => {
                 const items = extractList<Row>(res);
-                if (!cancelled && items && items.length > 0) {
+                if (!cancelled && items && items.length > 0 && !ownedByStaff("opportunities")) {
                   useDemoStore.getState().updateDb((prev) => ({
                     ...prev,
                     opportunities: items.map(normalizeOpportunity),
@@ -144,7 +151,7 @@ export function RealtimeSyncProvider() {
               .getEvents()
               .then((res) => {
                 const items = extractList<Row>(res);
-                if (!cancelled && items && items.length > 0) {
+                if (!cancelled && items && items.length > 0 && !ownedByStaff("events")) {
                   useDemoStore.getState().updateDb((prev) => ({
                     ...prev,
                     events: items.map(normalizeEvent),
@@ -161,7 +168,7 @@ export function RealtimeSyncProvider() {
               .getNews()
               .then((res) => {
                 const items = extractList<Row>(res);
-                if (!cancelled && items && items.length > 0) {
+                if (!cancelled && items && items.length > 0 && !ownedByStaff("articles")) {
                   useDemoStore.getState().updateDb((prev) => {
                     // The list omits article bodies: keep any body already fetched by slug
                     const bodies = new Map(prev.articles.map((a) => [a.id, a.body]));
@@ -174,6 +181,40 @@ export function RealtimeSyncProvider() {
                     };
                   });
                 }
+              })
+              .catch(() => {})
+          );
+
+          // CMS-managed site copy and approved (safeguarded) testimonials
+          tasks.push(
+            livePublicApi
+              .getBootstrap()
+              .then((res) => {
+                const boot = (res ?? {}) as Row;
+                const content = boot.publicContent;
+                const testimonials = Array.isArray(boot.testimonials)
+                  ? (boot.testimonials as Row[])
+                  : null;
+                if (cancelled) return;
+                useDemoStore.getState().updateDb((prev) => ({
+                  ...prev,
+                  ...(content && typeof content === "object"
+                    ? { publicContent: { ...prev.publicContent, ...(content as object) } }
+                    : {}),
+                  ...(testimonials && !ownedByStaff("testimonials")
+                    ? {
+                        testimonials: testimonials.map((t) =>
+                          normalizeTestimonial({
+                            ...t,
+                            status: "approved",
+                            verified: true,
+                            consent_recorded: true,
+                            is_minor: false,
+                          })
+                        ),
+                      }
+                    : {}),
+                }));
               })
               .catch(() => {})
           );
@@ -203,7 +244,7 @@ export function RealtimeSyncProvider() {
               .getShopProducts()
               .then((res) => {
                 const items = extractList<Row>(res);
-                if (!cancelled && items && items.length > 0) {
+                if (!cancelled && items && items.length > 0 && !ownedByStaff("products")) {
                   useDemoStore.getState().updateDb((prev) => ({
                     ...prev,
                     products: items.map(normalizeProduct),
@@ -287,6 +328,7 @@ export function RealtimeSyncProvider() {
     if (siteConfig.demoMode || !session?.userId) return;
     if (
       session.role !== "coordinator" &&
+      session.role !== "manager" &&
       session.role !== "admin" &&
       session.role !== "super_admin"
     ) {
@@ -366,6 +408,7 @@ export function RealtimeSyncProvider() {
     };
 
     void syncWorkspace(false);
+    registerWorkspaceRefresher(() => syncWorkspace(true));
 
     const unsubInvalidate = subscribeCacheInvalidation(() => {
       void syncWorkspace(true);
@@ -375,9 +418,27 @@ export function RealtimeSyncProvider() {
 
     return () => {
       cancelled = true;
+      registerWorkspaceRefresher(null);
       unsubInvalidate();
       window.removeEventListener("focus", onFocus);
     };
+  }, [session?.userId, session?.role]);
+
+  // 4. Staff portals (manager, content, finance, admin, super admin): CMS,
+  // finance and governance lists, per the role's backend permissions
+  React.useEffect(() => {
+    if (siteConfig.demoMode || !session?.userId) return;
+    if (!STAFF_SYNC_ROLES.includes(session.role)) return;
+    const { role, userId } = session;
+    const sync = () => void syncStaffWorkspace(role, userId).catch(() => {});
+    sync();
+    const unsubscribe = subscribeCacheInvalidation(sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("focus", sync);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.userId, session?.role]);
 
   return null;

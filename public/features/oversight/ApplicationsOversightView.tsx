@@ -64,12 +64,17 @@ export function ApplicationsOversightView({
 
   const handleBulkConfirm = async () => {
     if (!actor || !bulkAction) return;
-    await operationsService.bulkDecideApplications({
-      applicationIds: bulkAction.ids,
-      status: bulkAction.status,
-      note: `Bulk decision by ${role}`,
-      actorId: actor.id,
-    });
+    try {
+      await operationsService.bulkDecideApplications({
+        applicationIds: bulkAction.ids,
+        status: bulkAction.status,
+        note: `Bulk decision by ${role}`,
+        actorId: actor.id,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+      return;
+    }
     toast.success(
       `Marked ${bulkAction.ids.length} application(s) as ${bulkAction.status}.`
     );

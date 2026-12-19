@@ -1,4 +1,9 @@
 import { useDemoStore } from "@/lib/store/demo-store";
+import { liveStaffApi } from "@/lib/api/staff-api";
+import { refreshAfterStaffWrite } from "@/lib/api/staff-sync";
+import { normalizeSale, normalizeTransaction } from "@/lib/api/staff-normalizers";
+import { normalizeProduct, type Row } from "@/lib/api/public-normalizers";
+import { IS_LIVE, compact, toDateOnly, uuidOr } from "./live-helpers";
 import { simulateLatency } from "./service-utils";
 import type { Product, Sale, Transaction } from "@/types";
 
@@ -7,6 +12,25 @@ export const financeService = {
     input: Omit<Transaction, "id" | "isDemo">,
     actorId: string
   ): Promise<Transaction> {
+    if (IS_LIVE) {
+      void actorId;
+      const res = await liveStaffApi.createTransaction(
+        compact({
+          type: input.type,
+          category: input.category,
+          amountRwf: Math.round(input.amountRwf),
+          date: toDateOnly(input.date),
+          programId: uuidOr(input.programId),
+          reference: input.reference && input.reference.trim().length >= 3 ? input.reference.trim() : undefined,
+          payeeOrSource: input.payeeOrSource,
+          approvalStatus: input.approvalStatus,
+          description: input.description,
+        })
+      );
+      await refreshAfterStaffWrite();
+      const row = ((res as Row).transaction ?? res) as Row;
+      return normalizeTransaction({ ...input, ...row });
+    }
     await simulateLatency();
     if (!Number.isFinite(input.amountRwf) || input.amountRwf <= 0) {
       throw new Error("Amount must be greater than RWF 0.");
@@ -85,6 +109,12 @@ export const financeService = {
     approvalStatus: "pending" | "approved",
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      await liveStaffApi.updateTransaction(transactionId, { approvalStatus });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -111,6 +141,12 @@ export const financeService = {
     doc: Transaction["attachments"][number],
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void transactionId;
+      void doc;
+      void actorId;
+      throw new Error("Attaching receipts to transactions isn't available on the live server yet.");
+    }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
@@ -139,6 +175,18 @@ export const financeService = {
     allocatedRwf: number,
     actorId: string
   ): Promise<void> {
+    if (IS_LIVE) {
+      void actorId;
+      const budget = useDemoStore.getState().db.budgets.find((b) => b.id === budgetId);
+      if (!budget) throw new Error("Budget not found.");
+      await liveStaffApi.upsertBudget({
+        programId: budget.programId,
+        year: budget.year,
+        allocatedRwf: Math.round(allocatedRwf),
+      });
+      await refreshAfterStaffWrite();
+      return;
+    }
     await simulateLatency();
     if (!Number.isFinite(allocatedRwf) || allocatedRwf < 0) {
       throw new Error("Allocated budget cannot be negative.");
@@ -167,6 +215,21 @@ export const financeService = {
     input: Omit<Product, "id"> & { id?: string },
     actorId: string
   ): Promise<Product> {
+    if (IS_LIVE) {
+      void actorId;
+      const body = compact({
+        name: input.name,
+        colour: input.colour,
+        priceRwf: Math.round(input.priceRwf),
+        stock: Math.max(0, Math.round(input.stock)),
+        status: input.status,
+      });
+      const res = input.id
+        ? await liveStaffApi.updateProduct(input.id, body)
+        : await liveStaffApi.createProduct(body);
+      await refreshAfterStaffWrite();
+      return normalizeProduct({ ...input, ...(res as Row) });
+    }
     await simulateLatency();
     const stock = Math.max(0, Math.round(input.stock));
     const status: Product["status"] =
@@ -230,6 +293,20 @@ export const financeService = {
     input: Omit<Sale, "id">,
     actorId?: string
   ): Promise<Sale> {
+    if (IS_LIVE) {
+      void actorId;
+      const res = await liveStaffApi.recordSale(
+        compact({
+          productId: input.productId,
+          quantity: input.quantity,
+          unitPriceRwf: input.unitPriceRwf ? Math.round(input.unitPriceRwf) : undefined,
+          date: toDateOnly(input.date),
+          channel: input.channel,
+        })
+      );
+      await refreshAfterStaffWrite();
+      return normalizeSale({ ...input, ...(((res as Row).sale ?? res) as Row) });
+    }
     await simulateLatency();
     const db = useDemoStore.getState().db;
     const product = db.products.find((p) => p.id === input.productId);
@@ -306,6 +383,23 @@ export const financeService = {
     },
     actorId: string
   ): Promise<Transaction> {
+    if (IS_LIVE) {
+      // Live: no fixed reference (it must be unique) and no demo program id
+      return this.recordTransaction(
+        {
+          type: "expense",
+          category: input.category,
+          amountRwf: input.amountRwf,
+          date: input.date,
+          payeeOrSource: input.payeeOrSource,
+          approvalStatus: "approved",
+          description: `[Scrunchies Business] ${input.description}`,
+          attachments: [],
+          recordedBy: actorId,
+        },
+        actorId
+      );
+    }
     return this.recordTransaction(
       {
         type: "expense",
