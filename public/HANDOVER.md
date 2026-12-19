@@ -2,7 +2,33 @@
 
 **Organization:** Songa Scholars Foundation · Kigali, Rwanda · `songascholars@gmail.com`  
 **Philosophy:** *Preparation Before Opportunity*  
-**Architecture:** 100% Frontend-Only Next.js 16 Application (`public/`) backed by browser-persisted demo state (`localStorage` key `songa-demo-v1`) and an async mock service layer (`lib/services/`).
+**Architecture:** Next.js 16 frontend (`public/`) + Express/PostgreSQL API (`bakend_api/`, Neon Postgres + S3). With `NEXT_PUBLIC_DEMO_MODE=false` every portal reads and writes through the API; with demo mode on, the original browser-only demo (`localStorage` key `songa-demo-v1`) still works. Sections 1–6 below describe the original frontend-only build; section 0 is the current live status.
+
+---
+
+## 0. Live Backend Integration Status (December 2026)
+
+**How live mode works:** the Zustand store is a cache. `RealtimeSyncProvider` fills it from the API per signed-in role and re-syncs on socket invalidation and window focus; the `lib/services/*` functions call the API when `siteConfig.demoMode` is false and re-sync afterwards, so pages need no live/demo branching.
+
+| Area | Loaded from | Writes |
+|---|---|---|
+| Public site | `/public/*` (programs, opportunities, events, news, shop, FAQ, bootstrap = CMS copy + approved testimonials) | registration, newsletter, contact, event RSVP, notify-me |
+| Auth | `/auth/*` | register, email verification, forgot/reset password (emails need SMTP, see below) |
+| Applicant & participant | `/applications`, `/learning`, `/media` | application wizard, submit/withdraw, documents, courses. Live participants use the `/applicant` portal |
+| Mentor | `GET /learning/mentor/workspace` (scoped by `cohort_mentors`) | sessions, attendance, materials, assignments/grading, assessments, messages |
+| Coordinator | `/programs/coordinator/*` | as before |
+| Manager | coordinator workspace + budgets, evaluations, staff directory | decisions, enrolment, programs, cohorts, evaluations, certificates |
+| Content editor | `/cms/*`, `/media/library` | site copy, articles, events, opportunities, testimonials, newsletter, contact inbox |
+| Finance | `/finance/*` | transactions, approvals, budgets, products, sales |
+| Admin / Super admin | everything above + `/admin/*` | users, staff assignments, settings, permission matrix |
+
+**Not yet backed by the API in live mode** (the UI shows an error instead of pretending): adding media by URL (uploads go through presigned S3 in the editors), attaching receipts to transactions, creating program activities, editing existing cohorts, resending verification emails (users can use *Forgot password*). The activity *description* edit in Content → Programs is not stored (only status/planned year). Newsletter "send" is recorded and counted but no email is delivered.
+
+**Before production:**
+- Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` and `FRONTEND_URL` in `bakend_api/.env`. Without SMTP, verification and reset emails are skipped (logged as warnings). Invited staff get a random password and set their own through *Forgot password*.
+- `proxy.ts` and `DashboardRouteGuard` only gate navigation (the role cookie is client-set). Data is protected by the API (auth + RBAC on every route). Verifying the session in the proxy requires the API cookies to be readable by the frontend domain (shared parent domain).
+- The live database's `schema_migrations` contains migrations not in `bakend_api/sql/` (cover images, avatar URL, coordinator approvals). Keep new migrations idempotent and add the missing columns to a repo migration before provisioning a fresh database.
+- ~30 frontend unit tests still target the removed seed/mock data and fail; the backend has 2 long-standing failures (phase 3 RBAC scope, phase 7 learning). New live-integration tests are in `public/tests/unit/` (`staff-*`, `public-normalizers`, `live-application-adapter`) and `bakend_api/tests/` (`mail.service`, `mentor-workspace`).
 
 ---
 
