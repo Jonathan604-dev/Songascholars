@@ -1,25 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { Calendar, ClipboardList, GraduationCap, Users } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Tooltip as ChartTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import Link from "next/link";
+import { Calendar, CheckSquare, ClipboardList, GraduationCap, Mail, Users } from "lucide-react";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { ChartCard } from "@/components/dashboard/ChartCard";
 import { StatCard } from "@/components/dashboard/StatCard";
 import {
-  ActivityFeed,
   QuickActions,
   StatCardRow,
   UpcomingList,
 } from "@/components/dashboard/DashboardWidgets";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -43,7 +35,7 @@ export default function MentorDashboardPage() {
       .slice(0, 4);
   }, [scope.sessions]);
 
-  const attendanceChartData = React.useMemo(() => {
+  const cohortStats = React.useMemo(() => {
     return scope.cohorts.map((cohort) => {
       const cohortSessions = new Set(
         scope.sessions
@@ -56,28 +48,28 @@ export default function MentorDashboardPage() {
       const present = records.filter(
         (r) => r.status === "present" || r.status === "late"
       ).length;
-      const absent = records.filter((r) => r.status === "absent").length;
+      const total = records.length;
+      const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+      const learners = state.db.enrollments.filter(
+        (e) => e.cohortId === cohort.id && e.status !== "withdrawn"
+      ).length;
       return {
-        name: cohort.name.slice(0, 18),
-        present,
-        absent,
+        id: cohort.id,
+        name: cohort.name,
+        status: cohort.status,
+        learners,
+        sessionsCount: cohortSessions.size,
+        attendanceRate: rate,
       };
     });
-  }, [scope.cohorts, scope.sessions, state.db.attendanceRecords]);
+  }, [scope.cohorts, scope.sessions, state.db.attendanceRecords, state.db.enrollments]);
 
-  const recentAudit = React.useMemo(
+  const recentMessages = React.useMemo(
     () =>
-      state.db.auditLogs
-        .filter((l) => l.userId === user?.id)
-        .slice(0, 5)
-        .map((l) => ({
-          id: l.id,
-          title: `${l.module} · ${l.action}`,
-          description: l.description,
-          timestamp: l.timestamp,
-          status: l.status,
-        })),
-    [state.db.auditLogs, user?.id]
+      state.db.directMessages
+        .filter((m) => m.recipientId === user?.id || m.senderId === user?.id)
+        .slice(0, 4),
+    [state.db.directMessages, user?.id]
   );
 
   return (
@@ -131,26 +123,53 @@ export default function MentorDashboardPage() {
             actions={[
               { label: "Take Attendance", href: "/mentor/attendance" },
               { label: "Schedule Session", href: "/mentor/sessions" },
-              { label: "Review Assignments", href: "/mentor/assignments" },
-              { label: "Record Assessment", href: "/mentor/assessments" },
+              { label: "Grade Assignments", href: "/mentor/assignments" },
+              { label: "Assessments & Quizzes", href: "/mentor/assessments" },
+              { label: "Reply to Messages", href: "/mentor/messages" },
             ]}
           />
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <ChartCard
-              title="Cohort Attendance Summary"
-              description="Present/late vs. absent counts across assigned cohorts."
-              isEmpty={attendanceChartData.length === 0}
-            >
-              <BarChart data={attendanceChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                <XAxis dataKey="name" stroke="#64748B" fontSize={12} />
-                <YAxis stroke="#64748B" fontSize={12} />
-                <ChartTooltip />
-                <Bar dataKey="present" fill="#14265B" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="absent" fill="#EF863E" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ChartCard>
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <CheckSquare className="h-4 w-4 text-[#EF863E]" />
+                  <span>My Assigned Cohorts</span>
+                </CardTitle>
+                <Link
+                  href="/mentor/programs"
+                  className="text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
+                >
+                  View All
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {cohortStats.length === 0 ? (
+                  <p className="text-sm text-[#64748B]">
+                    No cohorts assigned yet.
+                  </p>
+                ) : (
+                  cohortStats.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E5E7EB] dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900/60 p-3 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[#14265B] dark:text-slate-100">
+                          {c.name}
+                        </p>
+                        <p className="text-[#64748B] dark:text-slate-400">
+                          {c.learners} learners · {c.sessionsCount} sessions
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="font-bold">
+                        {c.attendanceRate}% Attendance
+                      </Badge>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
 
             <UpcomingList
               title="Upcoming Training Sessions"
@@ -166,11 +185,46 @@ export default function MentorDashboardPage() {
             />
           </div>
 
-          <ActivityFeed
-            title="Recent Mentor Activity"
-            items={recentAudit}
-            emptyText="Activity from sessions, attendance, and grading will appear here."
-          />
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Mail className="h-4 w-4 text-[#EF863E]" />
+                <span>Recent Learner &amp; Coordinator Messages</span>
+              </CardTitle>
+              <Link
+                href="/mentor/messages"
+                className="text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
+              >
+                Open Inbox
+              </Link>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {recentMessages.length === 0 ? (
+                <p className="text-sm text-[#64748B]">
+                  No messages yet. Learner questions and coordinator updates will appear here.
+                </p>
+              ) : (
+                recentMessages.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E5E7EB] dark:border-slate-800 p-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#14265B] dark:text-slate-100 truncate">
+                        {m.subject}
+                      </p>
+                      <p className="text-[#64748B] dark:text-slate-400 truncate">
+                        {m.body}
+                      </p>
+                    </div>
+                    <Badge variant={m.senderId === user?.id ? "info" : "orange"}>
+                      {m.senderId === user?.id ? "Sent" : "Received"}
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
         </div>
       </DashboardShell>
     </DashboardRouteGuard>

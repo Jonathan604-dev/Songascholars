@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Send } from "lucide-react";
+import { Reply, Send } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
@@ -43,6 +43,7 @@ export default function MentorMessagesPage() {
   const [subject, setSubject] = React.useState("");
   const [body, setBody] = React.useState("");
   const [sending, setSending] = React.useState(false);
+  const bodyInputRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const myMessages = React.useMemo(() => {
     return state.db.directMessages
@@ -71,7 +72,7 @@ export default function MentorMessagesPage() {
       });
       setSubject("");
       setBody("");
-      toast.success("In-app message sent (simulated locally store).");
+      toast.success("Message sent successfully.");
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
@@ -81,7 +82,7 @@ export default function MentorMessagesPage() {
 
   return (
     <DashboardRouteGuard allowedRole="mentor">
-      <DashboardShell role="mentor" pageTitle="Messages (In-App)">
+      <DashboardShell role="mentor" pageTitle="Messages & Learner Q&A">
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader>
@@ -114,6 +115,7 @@ export default function MentorMessagesPage() {
 
                 <FormField id="msg-body" label="Message" required>
                   <Textarea
+                    ref={bodyInputRef}
                     id="msg-body"
                     rows={4}
                     value={body}
@@ -123,7 +125,7 @@ export default function MentorMessagesPage() {
 
                 <PrimaryButton type="submit" loading={sending}>
                   <Send className="h-4 w-4" />
-                  <span>Send Message (Simulated)</span>
+                  <span>Send Message</span>
                 </PrimaryButton>
               </form>
             </CardContent>
@@ -149,24 +151,44 @@ export default function MentorMessagesPage() {
                     return (
                       <li
                         key={m.id}
-                        className="rounded-[10px] border border-[#E5E7EB] bg-[#F5F6FA] p-4 space-y-1.5 text-xs"
+                        className="rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F5F6FA] dark:bg-slate-900 p-4 space-y-1.5 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <Badge variant={isSent ? "info" : "orange"}>
                             {isSent ? "Sent" : "Received"}
                           </Badge>
-                          <span className="text-[#64748B]">
+                          <span className="text-[#64748B] dark:text-slate-400">
                             {formatDateTime(m.createdAt)}
                           </span>
                         </div>
-                        <p className="font-bold text-[#14265B]">
+                        <p className="font-bold text-[#14265B] dark:text-slate-100">
                           {m.subject} ·{" "}
-                          <span className="font-normal text-[#64748B]">
+                          <span className="font-normal text-[#64748B] dark:text-slate-400">
                             {isSent ? "To" : "From"}:{" "}
                             {peer ? `${peer.firstName} ${peer.lastName}` : "User"}
                           </span>
                         </p>
-                        <p className="text-[#1E293B]">{m.body}</p>
+                        <p className="text-[#1E293B] dark:text-slate-200">{m.body}</p>
+                        {!isSent && (
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRecipientId(m.senderId);
+                                setSubject(
+                                  m.subject.startsWith("Re:")
+                                    ? m.subject
+                                    : `Re: ${m.subject}`
+                                );
+                                bodyInputRef.current?.focus();
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C26227] hover:underline"
+                            >
+                              <Reply className="h-3 w-3" />
+                              <span>Reply to {peer ? peer.firstName : "Learner"}</span>
+                            </button>
+                          </div>
+                        )}
                       </li>
                     );
                   })}

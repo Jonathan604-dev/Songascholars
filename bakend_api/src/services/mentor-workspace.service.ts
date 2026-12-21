@@ -4,6 +4,7 @@
 import { getPool, type QueryExecutor } from "../config/database.js";
 import type { AuthenticatedRequestUser } from "../types/index.js";
 import { ForbiddenError } from "../utils/errors.js";
+import { cacheService } from "./cache.service.js";
 
 type Query = QueryExecutor["query"];
 type Row = Record<string, unknown>;
@@ -45,7 +46,6 @@ function mapUser(u: Row) {
     role: s(u.role),
     status: s(u.status),
     avatarUrl: opt(u.avatar_url),
-    isDemo: true as const,
     createdAt: s(u.created_at),
     lastLoginAt: opt(u.last_login_at),
   };
@@ -55,6 +55,10 @@ export async function getMentorWorkspace(user: AuthenticatedRequestUser) {
   if (!["mentor", "admin", "super_admin"].includes(user.role)) {
     throw new ForbiddenError("The mentor workspace is only available to mentors");
   }
+  const cacheKey = `learning:mentor:${user.id}:${user.role}`;
+  const cached = cacheService.get<Record<string, unknown>>(cacheKey);
+  if (cached) return cached;
+
   const query = getQuery();
   const seesAll = user.role === "admin" || user.role === "super_admin";
 
@@ -200,7 +204,7 @@ export async function getMentorWorkspace(user: AuthenticatedRequestUser) {
       )
     : none;
 
-  return {
+  const result = {
     users: [...meRes.rows, ...peopleRes.rows].map(mapUser),
     programs: programsRes.rows.map((p) => ({
       id: s(p.id),
@@ -315,4 +319,6 @@ export async function getMentorWorkspace(user: AuthenticatedRequestUser) {
       read: m.read_at !== null && m.read_at !== undefined,
     })),
   };
+  cacheService.set(cacheKey, result);
+  return result;
 }

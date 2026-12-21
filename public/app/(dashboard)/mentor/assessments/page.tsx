@@ -1,12 +1,25 @@
 "use client";
 
 import * as React from "react";
+import { ClipboardCheck } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
+import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FormField } from "@/components/forms/FormField";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -14,11 +27,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
+import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { learningService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
+
+interface MentorQuizAttempt {
+  id: string;
+  quizId: string;
+  quizTitle: string;
+  cohortName: string;
+  learnerName: string;
+  learnerEmail: string;
+  attemptNumber: number;
+  score: number;
+  maxScore: number;
+  percentage: number;
+  passed: boolean;
+  gradingStatus: string;
+  feedback: string;
+  submittedAt: string;
+}
 
 const RUBRIC_KEYS = [
   { key: "communication", label: "Communication (1–5)" },
@@ -51,6 +84,52 @@ export default function MentorAssessmentsPage() {
   const [notes, setNotes] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
+  // Course Quiz Attempts Grading Queue (from Neon via /learning/assessments/admin-hub)
+  const [quizAttempts, setQuizAttempts] = React.useState<MentorQuizAttempt[]>([]);
+  const [loadingHub, setLoadingHub] = React.useState(true);
+  const [gradingAttempt, setGradingAttempt] = React.useState<MentorQuizAttempt | null>(null);
+  const [quizScore, setQuizScore] = React.useState("0");
+  const [quizFeedback, setQuizFeedback] = React.useState("");
+  const [savingQuizGrade, setSavingQuizGrade] = React.useState(false);
+
+  const loadQuizHub = React.useCallback(async () => {
+    if (!user?.id) return;
+    setLoadingHub(true);
+    try {
+      const hub = await liveCoordinatorApi.getAssessmentsHub<{
+        quizAttempts?: MentorQuizAttempt[];
+      }>(user.id, true);
+      setQuizAttempts(hub.quizAttempts ?? []);
+    } catch {
+      // Keep existing list
+    } finally {
+      setLoadingHub(false);
+    }
+  }, [user?.id]);
+
+  React.useEffect(() => {
+    void loadQuizHub();
+  }, [loadQuizHub]);
+
+  const handleGradeQuizAttempt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gradingAttempt) return;
+    setSavingQuizGrade(true);
+    try {
+      await liveCoordinatorApi.gradeQuizAttempt(gradingAttempt.id, {
+        score: Math.max(0, Number(quizScore) || 0),
+        feedback: quizFeedback.trim() || undefined,
+      });
+      toast.success("Quiz attempt graded and learner notified.");
+      setGradingAttempt(null);
+      await loadQuizHub();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not grade quiz attempt.");
+    } finally {
+      setSavingQuizGrade(false);
+    }
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !participantId || !cohortId) {
@@ -77,8 +156,81 @@ export default function MentorAssessmentsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="mentor">
-      <DashboardShell role="mentor" pageTitle="Rubric Assessments">
-        <div className="grid gap-6 lg:grid-cols-2">
+      <DashboardShell role="mentor" pageTitle="Assessments & Quiz Grading">
+        <Tabs defaultValue="quizzes" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="quizzes">
+              Quiz Attempts &amp; Grading ({quizAttempts.length})
+            </TabsTrigger>
+            <TabsTrigger value="rubric">
+              Participant Rubrics ({scope.assessments.length})
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="quizzes">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <ClipboardCheck className="h-5 w-5 text-[#EF863E]" />
+                  <span>Course Quiz Attempts in Assigned Cohorts</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loadingHub ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-14 w-full" />
+                    <Skeleton className="h-14 w-full" />
+                  </div>
+                ) : quizAttempts.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-[#64748B]">
+                    No quiz attempts recorded in your assigned cohorts yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {quizAttempts.map((att) => (
+                      <div
+                        key={att.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900 p-3.5 text-xs"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#14265B] dark:text-slate-100">
+                              {att.learnerName || att.learnerEmail}
+                            </span>
+                            <Badge variant={att.passed ? "success" : "warning"}>
+                              {att.score}/{att.maxScore} ({att.percentage}%)
+                            </Badge>
+                            <StatusBadge status={att.gradingStatus} />
+                          </div>
+                          <p className="text-[#64748B] dark:text-slate-400">
+                            {att.quizTitle} · {att.cohortName} · Attempt #{att.attemptNumber} ·{" "}
+                            {formatDate(att.submittedAt)}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setGradingAttempt(att);
+                            setQuizScore(String(att.score));
+                            setQuizFeedback(att.feedback ?? "");
+                          }}
+                        >
+                          {att.gradingStatus === "pending_manual"
+                            ? "Grade Short Answers"
+                            : "Adjust Score / Feedback"}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="rubric">
+            <div className="grid gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle>Record Participant Assessment</CardTitle>
@@ -201,6 +353,57 @@ export default function MentorAssessmentsPage() {
             </CardContent>
           </Card>
         </div>
+          </TabsContent>
+        </Tabs>
+
+        <Dialog
+          open={Boolean(gradingAttempt)}
+          onOpenChange={(open) => !open && setGradingAttempt(null)}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                Grade Quiz Attempt — {gradingAttempt?.learnerName}
+              </DialogTitle>
+              <DialogDescription>
+                {gradingAttempt?.quizTitle} (Max score: {gradingAttempt?.maxScore})
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleGradeQuizAttempt} className="space-y-4">
+              <FormField id="qa-score" label="Score" required>
+                <Input
+                  id="qa-score"
+                  type="number"
+                  min={0}
+                  max={gradingAttempt?.maxScore ?? 100}
+                  value={quizScore}
+                  onChange={(e) => setQuizScore(e.target.value)}
+                />
+              </FormField>
+              <FormField id="qa-fb" label="Mentor Feedback">
+                <Textarea
+                  id="qa-fb"
+                  rows={3}
+                  value={quizFeedback}
+                  onChange={(e) => setQuizFeedback(e.target.value)}
+                  placeholder="Provide feedback on the learner's responses..."
+                />
+              </FormField>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setGradingAttempt(null)}
+                >
+                  Cancel
+                </Button>
+                <PrimaryButton type="submit" loading={savingQuizGrade}>
+                  Save Quiz Grade
+                </PrimaryButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </DashboardShell>
     </DashboardRouteGuard>
   );

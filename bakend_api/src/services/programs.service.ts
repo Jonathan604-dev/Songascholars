@@ -1729,6 +1729,21 @@ export async function toggleCohortMentorAssignment(
        ON CONFLICT DO NOTHING`,
       [cohort.id, mentor.id]
     );
+    await query(
+      `INSERT INTO notifications (user_id, title, body, link_href, is_read)
+       VALUES ($1, $2, $3, '/mentor/programs', FALSE)`,
+      [
+        mentor.id,
+        `Assigned to ${cohort.name}`,
+        `You have been assigned as a mentor/trainer for ${cohort.name}. Open My Programs to view curriculum and learners.`,
+      ]
+    ).catch(() => undefined);
+    realtimeService.broadcastInvalidation({
+      rooms: [`user:${mentor.id}`],
+      entity: "notifications",
+      scope: "user",
+      ids: [mentor.id],
+    });
   } else {
     await query(
       "DELETE FROM cohort_mentors WHERE cohort_id = $1 AND mentor_id = $2",
@@ -1748,6 +1763,7 @@ export async function toggleCohortMentorAssignment(
   );
 
   cacheService.invalidatePrefix("coordinator:");
+  cacheService.invalidatePrefix("learning:");
   realtimeService.broadcastInvalidation({
     rooms: [
       `program:${cohort.program_id}`,
@@ -2296,7 +2312,8 @@ export async function getCourseStructurePreview(
   const cohortRes = await query<Record<string, unknown>>(
     `
       SELECT c.id, c.name, c.status::text AS status, c.start_date, c.end_date,
-        (SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id) AS enrolled_count
+        (SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id) AS enrolled_count,
+        COALESCE(ARRAY(SELECT cm.mentor_id::text FROM cohort_mentors cm WHERE cm.cohort_id = c.id), '{}') AS mentor_ids
       FROM cohorts c
       INNER JOIN program_activities pa ON pa.id = c.activity_id
       WHERE c.opportunity_id = $3::uuid
@@ -2440,6 +2457,7 @@ export async function getCourseStructurePreview(
   const mapQuiz = (q: Record<string, unknown>) => ({
     id: String(q.id),
     chapterId: q.chapter_id ? String(q.chapter_id) : null,
+    lessonId: q.lesson_id ? String(q.lesson_id) : null,
     title: String(q.title),
     description: q.description ? String(q.description) : "",
     timeLimitMinutes: q.time_limit_minutes ? Number(q.time_limit_minutes) : null,
@@ -2456,6 +2474,7 @@ export async function getCourseStructurePreview(
   const mapAssignment = (a: Record<string, unknown>) => ({
     id: String(a.id),
     chapterId: a.chapter_id ? String(a.chapter_id) : null,
+    lessonId: a.lesson_id ? String(a.lesson_id) : null,
     title: String(a.title),
     description: a.description ? String(a.description) : "",
     assignmentType: String(a.assignment_type ?? "written"),
@@ -2570,6 +2589,9 @@ export async function getCourseStructurePreview(
           name: String(cohort.name),
           status: String(cohort.status),
           enrolledCount: Number(cohort.enrolled_count ?? 0),
+          mentorIds: Array.isArray(cohort.mentor_ids)
+            ? (cohort.mentor_ids as unknown[]).map((m) => String(m))
+            : [],
         }
       : null,
     totals: {

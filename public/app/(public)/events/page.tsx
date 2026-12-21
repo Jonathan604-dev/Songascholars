@@ -136,9 +136,6 @@ export default function EventsPage() {
                           <Badge variant="orange">
                             {featuredUpcoming.category}
                           </Badge>
-                          {featuredUpcoming.isDemo && (
-                            <Badge variant="outline">Sample</Badge>
-                          )}
                           <StatusBadge status={featuredUpcoming.status} />
                         </div>
                         <h2 className="font-serif text-2xl font-bold text-[#14265B]">

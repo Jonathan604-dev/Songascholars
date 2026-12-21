@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Calendar, MapPin, Users } from "lucide-react";
+import { BookOpen, Calendar, ClipboardCheck, MapPin, Users } from "lucide-react";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { SecondaryButton } from "@/components/shared/ActionButtons";
@@ -40,6 +40,12 @@ export default function MentorProgramsPage() {
               );
               const cohortSessions = scope.sessions.filter(
                 (s) => s.cohortId === cohort.id
+              );
+              const cohortLessons = scope.materials.filter(
+                (m) => m.cohortId === cohort.id
+              );
+              const cohortAssignments = scope.assignments.filter(
+                (a) => a.cohortId === cohort.id
               );
 
               return (
@@ -80,11 +86,24 @@ export default function MentorProgramsPage() {
                           {cohort.capacity} · Sessions: {cohortSessions.length}
                         </span>
                       </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[#F6F8FC] dark:bg-slate-900 border border-[#E5EAF2] dark:border-slate-800 px-2 py-1 text-[11px] font-semibold text-[#14265B] dark:text-slate-200">
+                          <BookOpen className="h-3 w-3 text-[#EF863E]" />
+                          {cohortLessons.length} Lessons
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[#F6F8FC] dark:bg-slate-900 border border-[#E5EAF2] dark:border-slate-800 px-2 py-1 text-[11px] font-semibold text-[#14265B] dark:text-slate-200">
+                          <ClipboardCheck className="h-3 w-3 text-[#EF863E]" />
+                          {cohortAssignments.length} Assignments
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap gap-2">
                       <SecondaryButton size="sm" asChild>
                         <Link href="/mentor/participants">Participants</Link>
+                      </SecondaryButton>
+                      <SecondaryButton size="sm" asChild>
+                        <Link href="/mentor/assessments">Assessments</Link>
                       </SecondaryButton>
                       <SecondaryButton size="sm" asChild>
                         <Link href="/mentor/attendance">Attendance</Link>

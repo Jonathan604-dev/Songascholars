@@ -318,7 +318,6 @@ export default function OpportunitiesPage() {
                   </Link>
                   <div className="flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      {opp.isDemo && <Badge variant="outline">Sample</Badge>}
                       <StatusBadge status={opp.status} />
                       <ProgramOriginBadge program={program} />
                       <span className="text-xs font-bold text-[#64748B]">

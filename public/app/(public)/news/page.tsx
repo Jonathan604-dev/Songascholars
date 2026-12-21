@@ -72,7 +72,7 @@ export default function NewsPage() {
       <div className="mx-auto max-w-[1280px] space-y-8 px-4 sm:px-6">
         <PageHeader
           title="News & Stories"
-          description="Sample editorial updates, program announcements, and stories from Songa Scholars Foundation."
+          description="Latest editorial updates, program announcements, and stories from Songa Scholars Foundation."
         />
 
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -129,7 +129,6 @@ export default function NewsPage() {
                 <div className="flex flex-col justify-center space-y-4 p-6 sm:p-8">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="orange">{featured.category}</Badge>
-                    {featured.isDemo && <Badge variant="outline">Sample</Badge>}
                     <span className="text-xs text-[#64748B]">
                       {featured.publishAt ? formatDate(featured.publishAt) : ""}
                     </span>

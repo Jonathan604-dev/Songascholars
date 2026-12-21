@@ -25,6 +25,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -60,6 +61,7 @@ import {
   uploadCourseFile,
 } from "@/lib/api/course-upload";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { slugify } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
 import type { Program, ProgramActivity, Cohort } from "@/types";
@@ -170,6 +172,7 @@ interface DraftQuiz {
   tempId: string;
   existingId?: string;
   chapterTempId: string;
+  lessonTempId?: string;
   title: string;
   description: string;
   timeLimitMinutes: string;
@@ -190,6 +193,7 @@ interface DraftAssignment {
   tempId: string;
   existingId?: string;
   chapterTempId: string;
+  lessonTempId?: string;
   title: string;
   assignmentType: string;
   description: string;
@@ -342,7 +346,37 @@ export function CourseEditorModal({
   const [requireAllLessons, setRequireAllLessons] = React.useState(true);
   const [requireQuizzes, setRequireQuizzes] = React.useState(true);
   const [requireAssignments, setRequireAssignments] = React.useState(true);
+  const [requireModuleGate, setRequireModuleGate] = React.useState(false);
   const [minOverallScore, setMinOverallScore] = React.useState("70");
+  const demoState = useDemoStore();
+  const activeDemoUser = getActiveDemoUser(demoState);
+  const [availableMentors, setAvailableMentors] = React.useState<
+    Array<{ id: string; firstName: string; lastName: string; email: string }>
+  >([]);
+  const [selectedMentorIds, setSelectedMentorIds] = React.useState<string[]>([]);
+  const [initialMentorIds, setInitialMentorIds] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    if (!open || !activeDemoUser?.id) return;
+    let active = true;
+    void liveCoordinatorApi
+      .getMentors<{
+        mentors?: Array<{
+          id: string;
+          firstName: string;
+          lastName: string;
+          email: string;
+        }>;
+      }>(activeDemoUser.id)
+      .then((res) => {
+        if (active && Array.isArray(res?.mentors)) {
+          setAvailableMentors(res.mentors);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open, activeDemoUser?.id]);
   const [certificateSignatoryName, setCertificateSignatoryName] = React.useState(
     "Songa Scholars Foundation"
   );
@@ -491,6 +525,7 @@ export function CourseEditorModal({
       setRequireAllLessons(rules.requireAllLessons !== false);
       setRequireQuizzes(rules.requireQuizzes !== false);
       setRequireAssignments(rules.requireAssignments !== false);
+      setRequireModuleGate(Boolean(rules.requireModuleGate));
       setMinOverallScore(String(rules.minOverallScore ?? 70));
       setCertificateSignatoryName(
         String(meta.certificateSignatoryName ?? "Songa Scholars Foundation")
@@ -519,6 +554,8 @@ export function CourseEditorModal({
       setDraftQuizzes([]);
       setDraftAssignments([]);
       setEditingCohortId(null);
+      setSelectedMentorIds([]);
+      setInitialMentorIds([]);
       setDeletedChapterIds([]);
       setDeletedLessonIds([]);
       setDeletedResourceIds([]);
@@ -530,7 +567,7 @@ export function CourseEditorModal({
       setLoadingCurriculum(true);
       void liveCoordinatorApi
         .getCourseStructure<{
-          cohort?: { id: string } | null;
+          cohort?: { id: string; mentorIds?: string[] } | null;
           chapters?: Array<{
             id: string;
             title: string;
@@ -561,6 +598,7 @@ export function CourseEditorModal({
             quizzes?: Array<{
               id: string;
               chapterId?: string | null;
+              lessonId?: string | null;
               title: string;
               description?: string;
               timeLimitMinutes?: number | null;
@@ -585,6 +623,7 @@ export function CourseEditorModal({
             assignments?: Array<{
               id: string;
               chapterId?: string | null;
+              lessonId?: string | null;
               title: string;
               description?: string;
               assignmentType?: string;
@@ -629,6 +668,7 @@ export function CourseEditorModal({
           generalQuizzes?: Array<{
             id: string;
             chapterId?: string | null;
+            lessonId?: string | null;
             title: string;
             description?: string;
             timeLimitMinutes?: number | null;
@@ -653,6 +693,7 @@ export function CourseEditorModal({
           generalAssignments?: Array<{
             id: string;
             chapterId?: string | null;
+            lessonId?: string | null;
             title: string;
             description?: string;
             assignmentType?: string;
@@ -676,6 +717,10 @@ export function CourseEditorModal({
           if (cancelled || !structure) return;
           if (structure.cohort?.id) {
             setEditingCohortId(structure.cohort.id);
+          }
+          if (Array.isArray(structure.cohort?.mentorIds)) {
+            setSelectedMentorIds(structure.cohort.mentorIds);
+            setInitialMentorIds(structure.cohort.mentorIds);
           }
 
           const chaptersList = structure.chapters ?? [];
@@ -739,6 +784,7 @@ export function CourseEditorModal({
             tempId: q.id,
             existingId: q.id,
             chapterTempId: q.chapterId || q.fallbackChapId || "",
+            lessonTempId: q.lessonId ?? "",
             title: q.title,
             description: q.description ?? "",
             timeLimitMinutes: q.timeLimitMinutes ? String(q.timeLimitMinutes) : "20",
@@ -786,6 +832,7 @@ export function CourseEditorModal({
             tempId: a.id,
             existingId: a.id,
             chapterTempId: a.chapterId || a.fallbackChapId || "",
+            lessonTempId: a.lessonId ?? "",
             title: a.title,
             assignmentType: a.assignmentType ?? "practical",
             description: a.description ?? "",
@@ -875,7 +922,10 @@ export function CourseEditorModal({
       setRequireAllLessons(true);
       setRequireQuizzes(true);
       setRequireAssignments(true);
+      setRequireModuleGate(false);
       setMinOverallScore("70");
+      setSelectedMentorIds([]);
+      setInitialMentorIds([]);
       setCertificateSignatoryName("Songa Scholars Foundation");
       setCertificateSignatoryTitle("Program Director");
       setStep7PreviewTab("summary");
@@ -1704,6 +1754,7 @@ export function CourseEditorModal({
           requireAllLessons,
           requireQuizzes,
           requireAssignments,
+          requireModuleGate,
           minOverallScore: Math.max(
             0,
             Math.min(100, Math.round(Number(minOverallScore) || 70))
@@ -2040,9 +2091,13 @@ export function CourseEditorModal({
               });
             if (validQuestions.length === 0) return;
             const realChapId = realChapterIdByTemp.get(qz.chapterTempId);
+            const realLessonId = qz.lessonTempId
+              ? synced.get(qz.lessonTempId) ?? qz.lessonTempId
+              : undefined;
             const quizPayload = {
               cohortId: targetCohortId,
               ...(realChapId ? { chapterId: realChapId } : {}),
+              ...(realLessonId ? { lessonId: realLessonId } : {}),
               title: qz.title.trim(),
               ...(qz.description.trim() ? { description: qz.description.trim() } : {}),
               timeLimitMinutes: qz.timeLimitMinutes
@@ -2085,9 +2140,13 @@ export function CourseEditorModal({
                 criterion: r.criterion.trim(),
                 maxMarks: Number(r.maxMarks),
               }));
+            const realLessonId = asg.lessonTempId
+              ? synced.get(asg.lessonTempId) ?? asg.lessonTempId
+              : undefined;
             const asgPayload = {
               cohortId: targetCohortId,
               ...(realChapId ? { chapterId: realChapId } : {}),
+              ...(realLessonId ? { lessonId: realLessonId } : {}),
               title: asg.title.trim(),
               description: (
                 asg.description.trim() ||
@@ -2137,7 +2196,31 @@ export function CourseEditorModal({
             }
           }));
 
-          await Promise.all([...lessonTasks, ...quizTasks, ...assignmentTasks]);
+          await Promise.all(lessonTasks);
+          await Promise.all([...quizTasks, ...assignmentTasks]);
+
+          // Sync Cohort Mentors (assign newly checked, unassign unchecked)
+          const toAssign = selectedMentorIds.filter((id) => !initialMentorIds.includes(id));
+          const toUnassign = initialMentorIds.filter((id) => !selectedMentorIds.includes(id));
+          if (toAssign.length > 0 || toUnassign.length > 0) {
+            await Promise.all([
+              ...toAssign.map((mentorId) =>
+                liveCoordinatorApi
+                  .toggleMentorAssignment({ cohortId: targetCohortId, mentorId, assign: true })
+                  .catch((err: unknown) => {
+                    failures.push(`Assign mentor: ${errText(err)}`);
+                  })
+              ),
+              ...toUnassign.map((mentorId) =>
+                liveCoordinatorApi
+                  .toggleMentorAssignment({ cohortId: targetCohortId, mentorId, assign: false })
+                  .catch((err: unknown) => {
+                    failures.push(`Unassign mentor: ${errText(err)}`);
+                  })
+              ),
+            ]);
+            setInitialMentorIds(selectedMentorIds);
+          }
 
           // Optional Kickoff / Live Orientation Session Quick-Add
           if (hasKickoffSession && !synced.has("__kickoff")) {
@@ -2402,6 +2485,15 @@ export function CourseEditorModal({
                 </FormField>
               </div>
 
+              <FormField id="c-sub" label="Course Subtitle">
+                <Input
+                  id="c-sub"
+                  value={subtitle}
+                  onChange={(e) => setSubtitle(e.target.value)}
+                  placeholder="Short tagline summarizing the course outcome"
+                />
+              </FormField>
+
               <FormField id="c-desc" label="Course Description & Summary" required>
                 <Textarea
                   id="c-desc"
@@ -2489,15 +2581,7 @@ export function CourseEditorModal({
                 </button>
                 {showOptionalDetails && (
                   <div className="space-y-3 p-3.5 border-t border-[#E5E7EB] dark:border-slate-700">
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <FormField id="c-sub" label="Course Subtitle">
-                        <Input
-                          id="c-sub"
-                          value={subtitle}
-                          onChange={(e) => setSubtitle(e.target.value)}
-                          placeholder="Short tagline"
-                        />
-                      </FormField>
+                    <div className="grid gap-3 sm:grid-cols-2">
                       <FormField id="c-lang" label="Language">
                         <Input
                           id="c-lang"
@@ -3438,6 +3522,40 @@ export function CourseEditorModal({
                         )}
                       </div>
 
+                      {draftLessons.length > 0 && (
+                        <div className="grid gap-2 sm:grid-cols-2 items-center">
+                          <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
+                            Optional: Link Quiz to Specific Lesson
+                          </span>
+                          <Select
+                            value={qz.lessonTempId || "__none__"}
+                            onValueChange={(v) =>
+                              setDraftQuizzes((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === qz.tempId
+                                    ? { ...x, lessonTempId: v === "__none__" ? "" : v }
+                                    : x
+                                )
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
+                              <SelectValue placeholder="Chapter-wide quiz (no specific lesson)" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none__">Chapter-wide quiz</SelectItem>
+                              {draftLessons
+                                .filter((l) => !qz.chapterTempId || l.chapterTempId === qz.chapterTempId)
+                                .map((l, idx) => (
+                                  <SelectItem key={l.tempId} value={l.tempId}>
+                                    {l.title || `Lesson ${idx + 1}`}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+
                       <div className="grid gap-2 sm:grid-cols-3">
                         <FormField id={`qz-time-${qz.tempId}`} label="Time Limit (min)">
                           <Input
@@ -4008,6 +4126,40 @@ export function CourseEditorModal({
                         </Select>
                       </div>
 
+                      {draftLessons.length > 0 && (
+                        <div className="grid gap-2 sm:grid-cols-2 items-center">
+                          <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
+                            Optional: Link Assignment to Specific Lesson
+                          </span>
+                          <Select
+                            value={asg.lessonTempId || "__none__"}
+                            onValueChange={(v) =>
+                              setDraftAssignments((prev) =>
+                                prev.map((x) =>
+                                  x.tempId === asg.tempId
+                                    ? { ...x, lessonTempId: v === "__none__" ? "" : v }
+                                    : x
+                                )
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
+                              <SelectValue placeholder="Chapter-wide assignment" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none__">Chapter-wide assignment</SelectItem>
+                              {draftLessons
+                                .filter((l) => !asg.chapterTempId || l.chapterTempId === asg.chapterTempId)
+                                .map((l, idx) => (
+                                  <SelectItem key={l.tempId} value={l.tempId}>
+                                    {l.title || `Lesson ${idx + 1}`}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+
                       <div className="grid gap-2 sm:grid-cols-4">
                         <FormField id={`asg-due-${asg.tempId}`} label="Deadline">
                           <Input
@@ -4455,7 +4607,62 @@ export function CourseEditorModal({
                       onCheckedChange={setRequireAssignments}
                     />
                   </div>
+                  <div className="flex items-center justify-between gap-2 sm:col-span-2">
+                    <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+                      Require Module Assessments to Unlock Next Module
+                    </span>
+                    <Switch
+                      checked={requireModuleGate}
+                      onCheckedChange={setRequireModuleGate}
+                    />
+                  </div>
                 </div>
+
+                {availableMentors.length > 0 && (
+                  <div className="rounded-lg border border-[#E5E7EB] dark:border-slate-700 bg-white dark:bg-slate-950 p-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-[#EF863E]" />
+                      <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
+                        Assign Mentor(s) / Trainer(s) to This Course Cohort
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                      Selected mentors will immediately receive a notification and see this cohort in their Mentor Portal.
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2 max-h-40 overflow-y-auto pt-1">
+                      {availableMentors.map((mentor) => {
+                        const checked = selectedMentorIds.includes(mentor.id);
+                        return (
+                          <label
+                            key={mentor.id}
+                            className="flex items-center gap-2 rounded-md border border-[#E5EAF2] dark:border-slate-800 px-2.5 py-1.5 text-xs cursor-pointer hover:bg-[#F6F8FC] dark:hover:bg-slate-900"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                setSelectedMentorIds((prev) =>
+                                  e.target.checked
+                                    ? prev.includes(mentor.id)
+                                      ? prev
+                                      : [...prev, mentor.id]
+                                    : prev.filter((id) => id !== mentor.id)
+                                );
+                              }}
+                              className="h-3.5 w-3.5 accent-[#EF863E]"
+                            />
+                            <span className="truncate font-medium text-[#14265B] dark:text-slate-200">
+                              {mentor.firstName} {mentor.lastName}
+                            </span>
+                            <span className="truncate text-[10px] text-[#64748B] dark:text-slate-400 ml-auto">
+                              {mentor.email}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <FormField
                   id="s-min-score"

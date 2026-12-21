@@ -48,6 +48,11 @@ function escapeIcsText(value: string): string {
     .replace(/\r?\n/g, "\\n");
 }
 
+function safeMediaUrlSql(alias = "m"): string {
+  const base = (process.env.BACKEND_PUBLIC_URL || "http://localhost:4000").replace(/\/+$/, "");
+  return `CASE WHEN ${alias}.id IS NULL THEN NULL WHEN ${alias}.url LIKE 'data:%' AND length(${alias}.url) > 8192 THEN '${base}/api/v1/public/media/' || ${alias}.id::text || '/image' ELSE ${alias}.url END`;
+}
+
 export async function getPublicSiteContent() {
   const cacheKey = "public:site-content";
   const cached = cacheService.get<Record<string, unknown>>(cacheKey);
@@ -79,11 +84,12 @@ export async function getPublicBootstrap() {
           SELECT o.id, o.slug, o.title, o.program_id, p.slug AS program_slug, p.name AS program_name,
                  o.activity_id, o.category, o.summary, o.age_min, o.age_max, o.gender_focus,
                  o.location, o.mode, o.opens_at, o.deadline, o.start_date, o.status,
-                 m.url AS cover_image_url, m.alt AS cover_image_alt
+                 ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt
           FROM opportunities o
           INNER JOIN programs p ON p.id = o.program_id
           LEFT JOIN media_items m ON m.id = o.cover_media_id
           WHERE o.status IN ('open', 'closing_soon')
+            AND COALESCE(o.publish_status, 'published') = 'published'
           ORDER BY o.deadline ASC
           LIMIT 3
         `
@@ -92,13 +98,13 @@ export async function getPublicBootstrap() {
         `
           SELECT e.id, e.slug, e.title, e.category, e.description, e.date, e.start_time, e.end_time,
                  e.location, e.mode, e.capacity, e.status, e.program_id,
-                 m.url AS cover_image_url, m.alt AS cover_image_alt,
+                 ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt,
                  COUNT(r.id)::int AS registrations_count
           FROM events e
           LEFT JOIN media_items m ON m.id = e.cover_media_id
           LEFT JOIN event_registrations r ON r.event_id = e.id
           WHERE e.status = 'upcoming'
-          GROUP BY e.id, m.url, m.alt
+          GROUP BY e.id, m.id, m.url, m.alt
           ORDER BY e.date ASC
           LIMIT 3
         `
@@ -226,10 +232,12 @@ export async function getPublicProgramBySlug(slug: string) {
       SELECT o.id, o.slug, o.title, o.activity_id, o.category, o.summary,
              o.age_min, o.age_max, o.gender_focus, o.location, o.mode,
              o.opens_at, o.deadline, o.start_date, o.status,
-             m.url AS cover_image_url, m.alt AS cover_image_alt
+             ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt
       FROM opportunities o
       LEFT JOIN media_items m ON m.id = o.cover_media_id
-      WHERE o.program_id = $1 AND o.status <> 'draft'
+      WHERE o.program_id = $1
+        AND o.status <> 'draft'
+        AND COALESCE(o.publish_status, 'published') = 'published'
       ORDER BY o.deadline ASC
     `,
     [program.id]
@@ -249,8 +257,15 @@ export async function getPublicOpportunities(filters: {
   category?: string;
   search?: string;
 }) {
+  const cacheKey = `public:opportunities:${JSON.stringify(filters)}`;
+  const cached = cacheService.get<{ items: unknown[]; page: number; pageSize: number }>(cacheKey);
+  if (cached) return cached;
+
   const { query } = getDeps();
-  const conditions: string[] = ["o.status <> 'draft'"];
+  const conditions: string[] = [
+    "o.status <> 'draft'",
+    "COALESCE(o.publish_status, 'published') = 'published'",
+  ];
   const params: unknown[] = [];
 
   if (filters.program) {
@@ -282,7 +297,7 @@ export async function getPublicOpportunities(filters: {
              o.activity_id, o.category, o.summary, o.description, o.eligibility,
              o.benefits, o.requirements, o.age_min, o.age_max, o.gender_focus,
              o.location, o.mode, o.opens_at, o.deadline, o.start_date, o.status,
-             m.url AS cover_image_url, m.alt AS cover_image_alt
+             ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt
       FROM opportunities o
       INNER JOIN programs p ON p.id = o.program_id
       LEFT JOIN media_items m ON m.id = o.cover_media_id
@@ -293,11 +308,13 @@ export async function getPublicOpportunities(filters: {
     [...params, filters.pageSize, offset]
   );
 
-  return {
+  const result = {
     items: res.rows,
     page: filters.page,
     pageSize: filters.pageSize,
   };
+  cacheService.set(cacheKey, result);
+  return result;
 }
 
 export async function getPublicOpportunityBySlug(slug: string) {
@@ -308,11 +325,13 @@ export async function getPublicOpportunityBySlug(slug: string) {
              o.activity_id, o.category, o.summary, o.description, o.eligibility,
              o.benefits, o.requirements, o.age_min, o.age_max, o.gender_focus,
              o.location, o.mode, o.opens_at, o.deadline, o.start_date, o.status,
-             m.url AS cover_image_url, m.alt AS cover_image_alt
+             ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt
       FROM opportunities o
       INNER JOIN programs p ON p.id = o.program_id
       LEFT JOIN media_items m ON m.id = o.cover_media_id
-      WHERE o.slug = $1 AND o.status <> 'draft'
+      WHERE o.slug = $1
+        AND o.status <> 'draft'
+        AND COALESCE(o.publish_status, 'published') = 'published'
     `,
     [slug]
   );
@@ -343,6 +362,10 @@ export async function getPublicEvents(filters: {
     conditions.push(`e.category = $${params.length}`);
   }
 
+  const cacheKey = `public:events:${JSON.stringify(filters)}`;
+  const cached = cacheService.get<{ items: unknown[]; page: number; pageSize: number }>(cacheKey);
+  if (cached) return cached;
+
   const offset = (filters.page - 1) * filters.pageSize;
   const limitParam = params.length + 1;
   const offsetParam = params.length + 2;
@@ -351,20 +374,20 @@ export async function getPublicEvents(filters: {
     `
       SELECT e.id, e.slug, e.title, e.category, e.description, e.date, e.start_time, e.end_time,
              e.location, e.mode, e.capacity, e.status, e.program_id,
-             m.url AS cover_image_url, m.alt AS cover_image_alt,
+             ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt,
              COUNT(r.id)::int AS registrations_count
       FROM events e
       LEFT JOIN media_items m ON m.id = e.cover_media_id
       LEFT JOIN event_registrations r ON r.event_id = e.id
       WHERE ${conditions.join(" AND ")}
-      GROUP BY e.id, m.url, m.alt
+      GROUP BY e.id, m.id, m.url, m.alt
       ORDER BY e.date ASC
       LIMIT $${limitParam} OFFSET $${offsetParam}
     `,
     [...params, filters.pageSize, offset]
   );
 
-  return {
+  const result = {
     items: res.rows.map((row) => ({
       id: row.id,
       slug: row.slug,
@@ -390,6 +413,8 @@ export async function getPublicEvents(filters: {
     page: filters.page,
     pageSize: filters.pageSize,
   };
+  cacheService.set(cacheKey, result);
+  return result;
 }
 
 export async function getPublicEventBySlug(slug: string) {
@@ -398,13 +423,13 @@ export async function getPublicEventBySlug(slug: string) {
     `
       SELECT e.id, e.slug, e.title, e.category, e.description, e.date, e.start_time, e.end_time,
              e.location, e.mode, e.capacity, e.status, e.program_id,
-             m.url AS cover_image_url, m.alt AS cover_image_alt,
+             ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt,
              COUNT(r.id)::int AS registrations_count
       FROM events e
       LEFT JOIN media_items m ON m.id = e.cover_media_id
       LEFT JOIN event_registrations r ON r.event_id = e.id
       WHERE e.slug = $1 AND e.status IN ('upcoming', 'past')
-      GROUP BY e.id, m.url, m.alt
+      GROUP BY e.id, m.id, m.url, m.alt
     `,
     [slug]
   );
@@ -493,6 +518,10 @@ export async function getPublicNews(filters: {
     conditions.push(`a.category = $${params.length}`);
   }
 
+  const cacheKey = `public:news:${JSON.stringify(filters)}`;
+  const cached = cacheService.get<{ items: unknown[]; page: number; pageSize: number }>(cacheKey);
+  if (cached) return cached;
+
   const offset = (filters.page - 1) * filters.pageSize;
   const limitParam = params.length + 1;
   const offsetParam = params.length + 2;
@@ -501,7 +530,7 @@ export async function getPublicNews(filters: {
     `
       SELECT a.id, a.slug, a.title, a.excerpt, a.category, a.author_public_title,
              a.publish_at, a.created_at,
-             m.url AS cover_image_url, m.alt AS cover_image_alt
+             ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt
       FROM articles a
       LEFT JOIN media_items m ON m.id = a.cover_media_id
       WHERE ${conditions.join(" AND ")}
@@ -511,11 +540,13 @@ export async function getPublicNews(filters: {
     [...params, filters.pageSize, offset]
   );
 
-  return {
+  const result = {
     items: res.rows,
     page: filters.page,
     pageSize: filters.pageSize,
   };
+  cacheService.set(cacheKey, result);
+  return result;
 }
 
 export async function getPublicArticleBySlug(slug: string) {
@@ -524,7 +555,7 @@ export async function getPublicArticleBySlug(slug: string) {
     `
       SELECT a.id, a.slug, a.title, a.excerpt, a.body, a.category,
              a.author_public_title, a.publish_at, a.created_at,
-             m.url AS cover_image_url, m.alt AS cover_image_alt
+             ${safeMediaUrlSql("m")} AS cover_image_url, m.alt AS cover_image_alt
       FROM articles a
       LEFT JOIN media_items m ON m.id = a.cover_media_id
       WHERE a.slug = $1
@@ -550,7 +581,7 @@ export async function getPublicShopProducts() {
   const res = await query(
     `
       SELECT p.id, p.name, p.colour, p.price_rwf, p.stock, p.status,
-             m.url AS image_url, m.alt AS image_alt
+             ${safeMediaUrlSql("m")} AS image_url, m.alt AS image_alt
       FROM products p
       LEFT JOIN media_items m ON m.id = p.media_id
       ORDER BY p.status ASC, p.name ASC

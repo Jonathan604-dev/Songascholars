@@ -53,7 +53,7 @@ export default function GetInvolvedPage() {
         message,
       });
       toast.success(
-        `Saved here (no email was sent). You can also write directly to ${brandConfig.email}.`
+        `Thank you! Your enquiry has been submitted to Songa Scholars Foundation.`
       );
       setName("");
       setEmail("");
@@ -180,11 +180,10 @@ export default function GetInvolvedPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{activeTopic} Enquiry (Simulated)</DialogTitle>
+            <DialogTitle>{activeTopic} Enquiry</DialogTitle>
             <DialogDescription>
-              This demonstration does not send emails. Submitting saves your
-              enquiry locally and you can also reach Songa directly at{" "}
-              {brandConfig.email}.
+              Submit your details below and our team will respond directly. You
+              can also email us anytime at {brandConfig.email}.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleQuickSubmit} className="space-y-4">

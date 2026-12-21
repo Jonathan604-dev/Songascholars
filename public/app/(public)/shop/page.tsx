@@ -70,7 +70,7 @@ export default function ShopPage() {
         )}\nNotes: ${notes || "None"}`,
       });
       toast.success(
-        `Order enquiry saved here (no payment or email sent). To place a real order, email ${brandConfig.email}.`
+        `Your Scrunchies order enquiry has been submitted! Our team will contact you shortly.`
       );
       setSelectedProduct(null);
       setQuantity(1);
@@ -92,9 +92,10 @@ export default function ShopPage() {
         />
 
         <div className="rounded-[12px] border border-[#EF863E]/50 bg-[#FDEEE3] p-4 text-sm text-[#14265B]">
-          <strong>Showcase only (no online payments):</strong> Browse sample
-          scrunchies below and send an order enquiry. Proceeds support
-          Songa&apos;s financial sustainability. Direct enquiries:{" "}
+          <strong>Direct Order Enquiries:</strong> Explore our handmade Girls&apos;
+          Scrunchies collection below and submit an order enquiry. Proceeds
+          support Songa Scholars Foundation&apos;s financial sustainability.
+          Direct enquiries:{" "}
           <a
             href={`mailto:${brandConfig.email}`}
             className="font-bold underline"
@@ -104,6 +105,25 @@ export default function ShopPage() {
           .
         </div>
 
+        {products.length === 0 ? (
+          <Card>
+            <CardContent className="flex flex-col items-center justify-center py-12 text-center space-y-2">
+              <p className="font-serif text-lg font-bold text-[#14265B]">
+                New Scrunchies Collection Coming Soon
+              </p>
+              <p className="max-w-md text-sm text-[#64748B]">
+                Our Girls&apos; Scrunchies catalogue is being updated. Reach out to{" "}
+                <a
+                  href={`mailto:${brandConfig.email}`}
+                  className="font-semibold text-[#C26227] underline"
+                >
+                  {brandConfig.email}
+                </a>{" "}
+                for custom or bulk orders.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {products.map((product) => (
             <Card key={product.id} className="flex flex-col justify-between overflow-hidden">
@@ -112,11 +132,9 @@ export default function ShopPage() {
                   src={product.image || "/images/placeholder-program.svg"}
                   alt={product.name}
                   fill
+                  unoptimized
                   className="object-cover"
                 />
-                <div className="absolute top-3 left-3 flex gap-2">
-                  <Badge variant="orange">Sample</Badge>
-                </div>
               </div>
               <CardHeader className="space-y-2 pb-2">
                 <div className="flex items-center justify-between gap-2">
@@ -132,7 +150,7 @@ export default function ShopPage() {
                   {formatRwf(product.priceRwf)}
                 </p>
                 <p className="text-xs text-[#64748B] tabular-nums">
-                  Sample stock: {product.stock} units
+                  Available stock: {product.stock} units
                 </p>
               </CardContent>
               <CardFooter>
@@ -157,6 +175,7 @@ export default function ShopPage() {
             </Card>
           ))}
         </div>
+        )}
       </div>
 
       <Dialog

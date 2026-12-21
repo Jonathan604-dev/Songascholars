@@ -107,7 +107,7 @@ function ContactPageContent() {
       setMessage("");
       setConsent(false);
       toast.success(
-        `Message saved here (no email was delivered). For urgent enquiries, email ${brandConfig.email}.`
+        `Your message has been sent to Songa Scholars Foundation. For urgent enquiries, email ${brandConfig.email}.`
       );
     } finally {
       setSubmitting(false);
@@ -131,11 +131,11 @@ function ContactPageContent() {
             {submitted ? (
               <div className="space-y-3 rounded-[12px] bg-[#DCFCE7] p-5 text-sm text-[#15803D]">
                 <p className="font-bold">
-                  Message saved here (simulated – no email was sent).
+                  Thank you! Your message has been received by our team.
                 </p>
                 <p className="text-[#1E293B]">
-                  In production, messages reach Songa&apos;s communications
-                  inbox. To contact Songa directly today, please email{" "}
+                  Our communications team will review your message and follow up
+                  shortly. You can also reach us directly at{" "}
                   <a
                     href={`mailto:${brandConfig.email}`}
                     className="font-bold underline"
@@ -231,8 +231,8 @@ function ContactPageContent() {
                       htmlFor="c-consent"
                       className="text-xs text-[#1E293B] cursor-pointer"
                     >
-                      I understand this demonstration stores my message locally
-                      in the browser and does not deliver live email.
+                      I consent to Songa Scholars Foundation storing my contact
+                      details to respond to this enquiry.
                     </label>
                   </div>
                   {errors.consent && (
