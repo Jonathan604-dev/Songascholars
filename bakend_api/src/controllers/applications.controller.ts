@@ -4,6 +4,8 @@ import type { AuthorizedRequest } from "../middlewares/rbac.middleware.js";
 import type { ValidatedPayload } from "../middlewares/validate.middleware.js";
 import {
   addReviewNote,
+  recordMinorDataReveal,
+  requestAccountDeactivation,
   applyApplicationDecision,
   changeOwnPassword,
   createApplicationDraft,
@@ -164,6 +166,24 @@ export async function listApplicationsReviewController(
   }
 }
 
+export async function minorDataAccessController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authReq = requireAuth(req);
+    const result = await recordMinorDataReveal(
+      authReq.user!,
+      authReq.permissionScope,
+      req.body
+    );
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function addReviewNoteController(
   req: Request,
   res: Response,
@@ -291,6 +311,7 @@ export async function changeOwnPasswordController(
     const authReq = requireAuth(req);
     const result = await changeOwnPassword(
       authReq.user!.id,
+      authReq.user!.sessionId,
       String(req.body.currentPassword),
       String(req.body.newPassword)
     );
@@ -390,6 +411,19 @@ export async function createSupportTicketController(
   }
 }
 
+export async function requestDeactivationController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authReq = requireAuth(req);
+    res.status(201).json(await requestAccountDeactivation(authReq.user!));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export const applicationsController = {
   listMyApplicationsController,
   createApplicationController,
@@ -399,6 +433,7 @@ export const applicationsController = {
   withdrawApplicationController,
   listApplicationsReviewController,
   addReviewNoteController,
+  minorDataAccessController,
   recommendApplicationController,
   decisionApplicationController,
   enrollApplicationController,

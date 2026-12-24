@@ -170,6 +170,8 @@ describe("Phase 7: Cohort Learning Delivery, Anti-IDOR & Anonymous Feedback", ()
               id: pastAssignmentA,
               cohort_id: cohortA,
               due_date: new Date(Date.now() - 86_400_000).toISOString(), // yesterday -> late
+              late_policy: "allow_with_flag",
+              max_attempts: 2,
             },
           ]) as unknown as QueryResult<T>;
         }

@@ -48,7 +48,7 @@ import {
 } from "@/features/coordinators/MarkingGuide";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
-import { formatDate, formatDateTime } from "@/lib/utils/formatters";
+import { formatDate, formatDateTime, kigaliDateTimeToIso, toKigaliDateTimeInput } from "@/lib/utils/formatters";
 
 interface ManagedAssignmentRecord {
   id: string;
@@ -122,13 +122,7 @@ const ASSIGNMENT_TYPES = [
 ] as const;
 
 function toDateTimeLocal(iso?: string): string {
-  if (!iso) {
-    const d = new Date(Date.now() + 7 * 86400 * 1000);
-    return d.toISOString().slice(0, 16);
-  }
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toISOString().slice(0, 16);
+  return toKigaliDateTimeInput(iso ?? new Date(Date.now() + 7 * 86400 * 1000));
 }
 
 export function AssignmentBuilderModal({
@@ -294,7 +288,7 @@ export function AssignmentBuilderModal({
       toast.error("The passing marks cannot be more than the max marks.");
       return;
     }
-    const isoDue = new Date(dueDate).toISOString();
+    const isoDue = kigaliDateTimeToIso(dueDate);
 
     const payload: Record<string, unknown> = {
       title: title.trim(),

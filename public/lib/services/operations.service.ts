@@ -674,7 +674,7 @@ export const operationsService = {
     if (IS_LIVE) {
       void actorId;
       if (input.id) {
-        throw new Error("Editing an existing cohort isn't available on the live server yet.");
+        throw new Error("Editing an existing cohort isn't available yet.");
       }
       if (!isUuid(input.activityId)) throw new Error("Choose an activity for this cohort.");
       const res = await liveStaffApi.createCohort(
@@ -767,9 +767,20 @@ export const operationsService = {
     actorId: string
   ): Promise<ProgramActivity> {
     if (IS_LIVE) {
-      void input;
       void actorId;
-      throw new Error("Creating activities isn't available on the live server yet.");
+      if (!isUuid(input.programId)) throw new Error("Choose a program for this activity.");
+      const res = await liveStaffApi.createActivity(
+        compact({
+          programId: input.programId,
+          name: input.name,
+          description: input.description,
+          type: input.type,
+          status: input.status,
+          plannedYear: input.plannedYear,
+        })
+      );
+      await refreshAfterStaffWrite();
+      return { ...input, id: idOf(res, `act_${Date.now()}`) };
     }
     await simulateLatency();
     const created: ProgramActivity = { ...input, id: `act_${Date.now()}` };
@@ -804,17 +815,7 @@ export const operationsService = {
     actorId: string;
   }): Promise<void> {
     if (IS_LIVE) {
-      const db = useDemoStore.getState().db;
-      const coordinator = db.users.find((u) => u.id === input.coordinatorId);
-      const current = new Set(
-        coordinator?.assignedProgramIds ??
-          db.programs.filter((p) => p.coordinatorIds.includes(input.coordinatorId)).map((p) => p.id)
-      );
-      if (input.assign) current.add(input.programId);
-      else current.delete(input.programId);
-      await liveStaffApi.updateUser(input.coordinatorId, {
-        assignedProgramIds: [...current].filter((id) => isUuid(id)),
-      });
+      await liveStaffApi.setStaffProgram(input.coordinatorId, input.programId, input.assign);
       await refreshAfterStaffWrite();
       return;
     }

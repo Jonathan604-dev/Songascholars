@@ -153,7 +153,7 @@ async function recomputeParticipantProgress(
   participantId: string,
   cohortId: string
 ): Promise<number> {
-  const [attRes, matTotalRes, matDoneRes] = await Promise.all([
+  const [attRes, sessionTotalRes, workRes] = await Promise.all([
     tx.query<{ present_count: number; total_count: number }>(
       `
         SELECT
@@ -161,29 +161,57 @@ async function recomputeParticipantProgress(
           COUNT(*)::int AS total_count
         FROM attendance_records ar
         INNER JOIN training_sessions ts ON ts.id = ar.session_id
-        WHERE ar.participant_id = $1 AND ts.cohort_id = $2
+        WHERE ar.participant_id = $1 AND ts.cohort_id = $2 AND ts.status <> 'cancelled'
       `,
       [participantId, cohortId]
     ),
+    // Sessions still to come count too, or attending the first of ten would read as 100%
     tx.query<{ count: number }>(
-      "SELECT COUNT(*)::int AS count FROM learning_materials WHERE cohort_id = $1",
+      "SELECT COUNT(*)::int AS count FROM training_sessions WHERE cohort_id = $1 AND status <> 'cancelled'",
       [cohortId]
     ),
-    tx.query<{ count: number }>(
+    // Course work is lessons finished, quizzes passed and assignments handed in
+    tx.query<{ total: number; done: number }>(
       `
-        SELECT COUNT(*)::int AS count
-        FROM material_completions mc
-        INNER JOIN learning_materials lm ON lm.id = mc.material_id
-        WHERE mc.participant_id = $1 AND lm.cohort_id = $2
+        SELECT
+          (
+            (SELECT COUNT(*) FROM learning_materials WHERE cohort_id = $2)
+            + (SELECT COUNT(*) FROM course_quizzes WHERE cohort_id = $2)
+            + (SELECT COUNT(*) FROM assignments WHERE cohort_id = $2)
+          )::int AS total,
+          (
+            (
+              SELECT COUNT(*)
+              FROM material_completions mc
+              INNER JOIN learning_materials lm ON lm.id = mc.material_id
+              WHERE mc.participant_id = $1 AND lm.cohort_id = $2
+            )
+            + (
+              SELECT COUNT(DISTINCT qa.quiz_id)
+              FROM quiz_attempts qa
+              INNER JOIN course_quizzes q ON q.id = qa.quiz_id
+              WHERE qa.participant_id = $1 AND q.cohort_id = $2 AND qa.passed
+            )
+            + (
+              SELECT COUNT(DISTINCT s.assignment_id)
+              FROM submissions s
+              INNER JOIN assignments asg ON asg.id = s.assignment_id
+              WHERE s.participant_id = $1 AND asg.cohort_id = $2
+                AND s.status IN ('submitted', 'late', 'graded', 'under_review')
+            )
+          )::int AS done
       `,
       [participantId, cohortId]
     ),
   ]);
 
-  const attTotal = Number(attRes.rows[0]?.total_count ?? 0);
+  const attTotal = Math.max(
+    Number(attRes.rows[0]?.total_count ?? 0),
+    Number(sessionTotalRes.rows[0]?.count ?? 0)
+  );
   const attPresent = Number(attRes.rows[0]?.present_count ?? 0);
-  const matTotal = Number(matTotalRes.rows[0]?.count ?? 0);
-  const matDone = Number(matDoneRes.rows[0]?.count ?? 0);
+  const matTotal = Number(workRes.rows[0]?.total ?? 0);
+  const matDone = Number(workRes.rows[0]?.done ?? 0);
 
   const attPct = attTotal > 0 ? (attPresent / attTotal) * 100 : 0;
   const matPct = matTotal > 0 ? (matDone / matTotal) * 100 : 0;
@@ -348,6 +376,26 @@ export async function listSessions(
   );
 }
 
+function assertSessionTimes(startTime: string, endTime: string): void {
+  const clock = (time: string) => time.padStart(5, "0").slice(0, 5);
+  if (clock(endTime) <= clock(startTime)) {
+    throw new ValidationError("The end time must be after the start time");
+  }
+}
+
+/** The mentors of a cohort, except the person who made the change. */
+async function listCohortMentorIds(
+  query: QueryExecutor["query"],
+  cohortId: string,
+  actorId: string
+): Promise<string[]> {
+  const res = await query<{ mentor_id: string }>(
+    "SELECT mentor_id FROM cohort_mentors WHERE cohort_id = $1 AND mentor_id <> $2",
+    [cohortId, actorId]
+  );
+  return res.rows.map((r) => r.mentor_id);
+}
+
 export async function createSession(
   user: AuthenticatedRequestUser,
   input: {
@@ -364,6 +412,7 @@ export async function createSession(
   }
 ) {
   await assertCohortAccess(user, input.cohortId);
+  assertSessionTimes(input.startTime, input.endTime);
   const { query, transaction } = getDeps();
 
   const insertSession = (run: QueryExecutor["query"]) => run<{ id: string }>(
@@ -406,13 +455,19 @@ export async function createSession(
     ids: res.rows[0]?.id ? [res.rows[0].id] : undefined,
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
+  const title = `New live class: ${input.title}`;
+  const time = `${input.date.slice(0, 10)}, ${input.startTime} to ${input.endTime}`;
   await notifyUsers(query, await listCohortLearnerIds(query, input.cohortId), {
-    title: `New live class: ${input.title}`,
-    body: `${input.date.slice(0, 10)}, ${input.startTime} to ${input.endTime}${
-      booking ? ". Open Live Classes to book your place." : ""
-    }`,
+    title,
+    body: `${time}${booking ? ". Open Live Classes to book your place." : ""}`,
     category: "Training",
     link: "/applicant/sessions",
+  });
+  await notifyUsers(query, await listCohortMentorIds(query, input.cohortId, user.id), {
+    title,
+    body: time,
+    category: "Training",
+    link: "/mentor/sessions",
   });
 
   return res.rows[0];
@@ -453,6 +508,13 @@ export async function updateSession(
   if (patch.status === "rescheduled" && !patch.rescheduleReason?.trim()) {
     throw new ValidationError(
       "A rescheduleReason is required when rescheduling a training session"
+    );
+  }
+
+  if (patch.startTime || patch.endTime) {
+    assertSessionTimes(
+      patch.startTime ?? session.start_time,
+      patch.endTime ?? session.end_time
     );
   }
 
@@ -503,7 +565,7 @@ export async function updateSession(
   if (patch.status === "cancelled" || patch.status === "rescheduled" || moved) {
     const title = patch.title ?? session.title;
     const reason = patch.rescheduleReason?.trim();
-    await notifyUsers(query, await listCohortLearnerIds(query, session.cohort_id), {
+    const notice = {
       title:
         patch.status === "cancelled" ? `Class cancelled: ${title}` : `Class moved: ${title}`,
       body:
@@ -511,7 +573,14 @@ export async function updateSession(
           ? reason || "This class will not take place."
           : `New time: ${day}, ${saved.start_time} to ${saved.end_time}.${reason ? ` ${reason}` : ""}`,
       category: "Training",
+    } as const;
+    await notifyUsers(query, await listCohortLearnerIds(query, session.cohort_id), {
+      ...notice,
       link: "/applicant/sessions",
+    });
+    await notifyUsers(query, await listCohortMentorIds(query, session.cohort_id, user.id), {
+      ...notice,
+      link: "/mentor/sessions",
     });
   }
 
@@ -1005,6 +1074,69 @@ export async function deleteMaterial(
   return { deleted: true };
 }
 
+/**
+ * Chapters a learner cannot open yet because an earlier chapter still has a
+ * quiz to pass or an assignment to hand in. Empty unless the course turned on
+ * "Require module assessments to unlock next module".
+ */
+async function getGatedChapterIds(
+  queryFn: ReturnType<typeof getDeps>["query"],
+  participantId: string,
+  cohortId: string
+): Promise<Set<string>> {
+  const ruleRes = await queryFn<{ gated: boolean | null }>(
+    `
+      SELECT (
+        SELECT (o.course_meta_json->'completionRules'->>'requireModuleGate')::boolean
+        FROM opportunities o
+        WHERE o.activity_id = c.activity_id OR o.program_id = pa.program_id
+        ORDER BY (o.activity_id = c.activity_id) DESC, o.updated_at DESC
+        LIMIT 1
+      ) AS gated
+      FROM cohorts c
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      WHERE c.id = $1
+    `,
+    [cohortId]
+  );
+  if (!ruleRes.rows[0]?.gated) return new Set();
+
+  const chapters = await queryFn<{ id: string; unfinished: number }>(
+    `
+      SELECT ch.id,
+        (
+          (SELECT COUNT(*) FROM course_quizzes q
+           LEFT JOIN learning_materials lm ON lm.id = q.lesson_id
+           WHERE COALESCE(q.chapter_id, lm.chapter_id) = ch.id
+             AND NOT EXISTS (
+               SELECT 1 FROM quiz_attempts qa
+               WHERE qa.quiz_id = q.id AND qa.participant_id = $2 AND qa.passed = TRUE
+             ))
+          +
+          (SELECT COUNT(*) FROM assignments a
+           LEFT JOIN learning_materials lm ON lm.id = a.lesson_id
+           WHERE COALESCE(a.chapter_id, lm.chapter_id) = ch.id
+             AND NOT EXISTS (
+               SELECT 1 FROM submissions s
+               WHERE s.assignment_id = a.id AND s.participant_id = $2
+                 AND s.status IN ('submitted', 'late', 'graded', 'under_review')
+             ))
+        )::int AS unfinished
+      FROM course_chapters ch
+      WHERE ch.cohort_id = $1
+      ORDER BY ch.chapter_order ASC, ch.created_at ASC
+    `,
+    [cohortId, participantId]
+  );
+  const gated = new Set<string>();
+  let blocked = false;
+  for (const ch of chapters.rows) {
+    if (blocked) gated.add(ch.id);
+    if (Number(ch.unfinished) > 0) blocked = true;
+  }
+  return gated;
+}
+
 async function getOrderedCohortLessonIds(
   queryFn: ReturnType<typeof getDeps>["query"],
   cohortId: string
@@ -1085,13 +1217,22 @@ export async function completeMaterial(
   materialId: string
 ) {
   const { query, transaction } = getDeps();
-  const res = await query<{ id: string; cohort_id: string }>(
-    "SELECT id, cohort_id FROM learning_materials WHERE id = $1",
+  const res = await query<{ id: string; cohort_id: string; chapter_id: string | null }>(
+    "SELECT id, cohort_id, chapter_id FROM learning_materials WHERE id = $1",
     [materialId]
   );
   const mat = res.rows[0];
   if (!mat) throw new NotFoundError("Learning material not found");
   await assertCohortAccess(user, mat.cohort_id);
+
+  if (mat.chapter_id) {
+    const gated = await getGatedChapterIds(query, user.id, mat.cohort_id);
+    if (gated.has(mat.chapter_id)) {
+      throw new ValidationError(
+        "Pass the quizzes and hand in the assignments of the earlier modules to unlock this one."
+      );
+    }
+  }
 
   // Enforce sequential session progression: learners cannot skip ahead without finishing previous sessions
   const orderedLessons = await getOrderedCohortLessonIds(query, mat.cohort_id);
@@ -1657,6 +1798,7 @@ export async function submitAssignment(
         [sub.id, input.documentId, user.id]
       );
     }
+    await recomputeParticipantProgress(tx, user.id, assign.cohort_id);
     return sub;
   });
 
@@ -2160,6 +2302,9 @@ export async function createAnnouncement(
     audience: "all_participants" | "cohort" | "staff";
   }
 ) {
+  if (input.audience === "cohort" && !input.cohortId) {
+    throw new ValidationError("Choose the cohort this announcement is for");
+  }
   if (input.cohortId) {
     await assertCohortAccess(user, input.cohortId);
   }
@@ -4423,6 +4568,13 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     const locked = lockedLessonIds(ordered.map((m) => m.id), completedMaterialIds);
     for (const id of locked) lockedMaterialIds.add(id);
     orderedMaterials.push(...ordered);
+
+    const gated = await getGatedChapterIds(query, user.id, cid);
+    for (const m of ordered) {
+      if (m.chapterId && gated.has(m.chapterId) && !m.completed) {
+        lockedMaterialIds.add(m.id);
+      }
+    }
   }
 
   // Lessons are sent in the order they are studied: by chapter, then by lesson number.
@@ -5501,6 +5653,7 @@ export async function gradeQuizAttempt(
     `,
     [clampedScore, percentage, passed, user.id, input.feedback?.trim() || null, att.id]
   );
+  await recomputeParticipantProgress({ query }, att.participant_id, att.cohort_id);
   await notifyUsers(query, [att.participant_id], {
     title: `Quiz graded: ${att.title}`,
     body: `You scored ${clampedScore} out of ${maxScore}.`,
@@ -5652,7 +5805,7 @@ export async function attemptQuiz(
   quizId: string,
   answers: Record<string, unknown>
 ) {
-  const { transaction } = getDeps();
+  const { query, transaction } = getDeps();
   const quiz = await loadQuizForAttempt(user, quizId);
 
   const graded = quizQuestions(quiz).map((q) => {
@@ -5726,6 +5879,7 @@ export async function attemptQuiz(
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
   if (outcome.problem) throw new ValidationError(outcome.problem);
+  await recomputeParticipantProgress({ query }, user.id, quiz.cohort_id);
   if (passed) await checkCourseFinished(user.id, quiz.cohort_id);
 
   const release = quizRelease({

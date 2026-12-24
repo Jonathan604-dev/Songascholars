@@ -43,7 +43,9 @@ export default function ManagerActivitiesPage() {
   const [launchTarget, setLaunchTarget] =
     React.useState<ProgramActivity | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [programId, setProgramId] = React.useState(scope.programs[0]?.id ?? "");
+  const [pickedProgramId, setProgramId] = React.useState("");
+  // Programs load after the page opens, so the default is worked out here
+  const programId = pickedProgramId || scope.programs[0]?.id || "";
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [type, setType] = React.useState<ProgramActivity["type"]>("training");
@@ -54,6 +56,10 @@ export default function ManagerActivitiesPage() {
     e.preventDefault();
     if (!user || !programId || !name.trim() || !description.trim()) {
       toast.error("Program, name, and description are required.");
+      return;
+    }
+    if (name.trim().length < 3 || description.trim().length < 5) {
+      toast.error("Use at least 3 characters for the name and 5 for the description.");
       return;
     }
     setSaving(true);
@@ -72,7 +78,7 @@ export default function ManagerActivitiesPage() {
       setName("");
       setDescription("");
       setCreateOpen(false);
-      toast.success("Activity added to store.");
+      toast.success("Activity created.");
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
@@ -148,7 +154,7 @@ export default function ManagerActivitiesPage() {
               <FormField id="ma-prog" label="Program" required>
                 <Select value={programId} onValueChange={setProgramId}>
                   <SelectTrigger id="ma-prog">
-                    <SelectValue />
+                    <SelectValue placeholder="Choose a program" />
                   </SelectTrigger>
                   <SelectContent>
                     {scope.programs.map((p) => (

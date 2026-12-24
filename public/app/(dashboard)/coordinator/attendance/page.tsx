@@ -161,7 +161,7 @@ export default function CoordinatorAttendancePage() {
   );
 
   React.useEffect(() => {
-    void syncWorkspace(false);
+    void syncWorkspace(true);
   }, [syncWorkspace]);
 
   React.useEffect(() => {

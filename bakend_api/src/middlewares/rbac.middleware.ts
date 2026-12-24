@@ -48,43 +48,42 @@ async function loadPermissionMatrix(): Promise<Record<RoleKey, RolePermissionMap
     return cachedMatrix;
   }
 
-  try {
-    const executor: QueryExecutor = customDeps ?? getPool();
-    const res = await executor.query<{
-      role: RoleKey;
-      module: PermissionModule;
-      actions: PermissionAction[];
-      scope: PermissionScope;
-    }>("SELECT role, module, actions, scope FROM role_permissions");
+  // SECURITY: query errors propagate so requests fail closed; falling back to defaults
+  // could restore permissions a Super Admin has removed.
+  const executor: QueryExecutor = customDeps ?? getPool();
+  const res = await executor.query<{
+    role: RoleKey;
+    module: PermissionModule;
+    actions: PermissionAction[];
+    scope: PermissionScope;
+  }>("SELECT role, module, actions, scope FROM role_permissions");
 
-    if (res.rows.length > 0) {
-      const built: Record<RoleKey, RolePermissionMap> = {
-        applicant: {},
-        participant: {},
-        mentor: {},
-        coordinator: {},
-        manager: {},
-        content_editor: {},
-        finance: {},
-        admin: {},
-        super_admin: {},
+  if (res.rows.length > 0) {
+    const built: Record<RoleKey, RolePermissionMap> = {
+      applicant: {},
+      participant: {},
+      mentor: {},
+      coordinator: {},
+      manager: {},
+      content_editor: {},
+      finance: {},
+      admin: {},
+      super_admin: {},
+    };
+
+    for (const row of res.rows) {
+      built[row.role][row.module] = {
+        actions: row.actions,
+        scope: row.scope,
       };
-
-      for (const row of res.rows) {
-        built[row.role][row.module] = {
-          actions: row.actions,
-          scope: row.scope,
-        };
-      }
-
-      cachedMatrix = built;
-      cacheLoadedAt = Date.now();
-      return built;
     }
-  } catch {
-    // Fallback to canonical default matrix when DB query is unavailable in isolated unit tests
+
+    cachedMatrix = built;
+    cacheLoadedAt = Date.now();
+    return built;
   }
 
+  // Table not seeded yet: use the canonical defaults.
   cachedMatrix = DEFAULT_PERMISSION_MATRIX;
   cacheLoadedAt = Date.now();
   return cachedMatrix;
@@ -107,6 +106,16 @@ export function authorize(
   module: PermissionModule,
   action: PermissionAction
 ) {
+  return authorizeAny([[module, action]]);
+}
+
+/**
+ * Allows the request when the role holds at least one of the listed permissions.
+ * The scope of the first permission that matches is applied to the request.
+ */
+export function authorizeAny(
+  options: ReadonlyArray<readonly [PermissionModule, PermissionAction]>
+) {
   return async (
     req: Request,
     _res: Response,
@@ -120,12 +129,18 @@ export function authorize(
 
     try {
       const rolePerms = await getEffectivePermissionsForRole(authReq.user.role);
-      const rule = rolePerms[module];
+      const match = options.find(([module, action]) =>
+        rolePerms[module]?.actions.includes(action)
+      );
+      const rule = match ? rolePerms[match[0]] : undefined;
 
-      if (!rule || !rule.actions.includes(action)) {
+      if (!rule) {
+        const wanted = options
+          .map(([module, action]) => `'${action}' on '${module}'`)
+          .join(" or ");
         next(
           new ForbiddenError(
-            `Role '${authReq.user.role}' is not permitted to '${action}' on '${module}'`
+            `Role '${authReq.user.role}' is not permitted to ${wanted}`
           )
         );
         return;

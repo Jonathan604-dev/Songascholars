@@ -29,7 +29,7 @@ import {
   ValidationError,
 } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
-import { cacheService, forgetSignIns } from "./cache.service.js";
+import { cacheService, forgetSignIns, invalidateUserSessionCache } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface AdminServiceDeps {
@@ -270,6 +270,7 @@ export async function updateUserByAdmin(
 
     return res.rows[0];
   });
+  invalidateUserSessionCache(target.id);
 
   forgetSignIns();
   // Staff screens keep a short-lived copy of who runs which program.
@@ -277,6 +278,77 @@ export async function updateUserByAdmin(
   cacheService.invalidatePrefix("learning:");
   if (patch.status === "deactivated") realtimeService.disconnectUser(target.id);
   return updated;
+}
+
+/**
+ * Adds or removes one program for one staff member. Admins may do this for any
+ * manager, coordinator or mentor; everyone else only for coordinators, and only
+ * on programs they are assigned to themselves.
+ */
+export async function setStaffProgramAssignment(
+  actor: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  input: { staffId: string; programId: string; assign: boolean }
+) {
+  const { query, transaction } = getDeps();
+  const isAdmin = actor.role === "admin" || actor.role === "super_admin";
+
+  if (!isAdmin && scope !== "all" && !actor.assignedProgramIds.includes(input.programId)) {
+    throw new ForbiddenError("You are not assigned to this program");
+  }
+
+  const targetRes = await query<{ id: string; role: RoleKey }>(
+    "SELECT id, role FROM users WHERE id = $1",
+    [input.staffId]
+  );
+  const target = targetRes.rows[0];
+  if (!target) throw new NotFoundError("User not found");
+
+  if (!isAdmin && target.role !== "coordinator") {
+    throw new ForbiddenError("You can only change program assignments for coordinators");
+  }
+  if (target.role !== "manager" && target.role !== "coordinator" && target.role !== "mentor") {
+    throw new ValidationError("Only managers, coordinators and mentors can be assigned to programs");
+  }
+
+  const programRes = await query<{ id: string }>("SELECT id FROM programs WHERE id = $1", [
+    input.programId,
+  ]);
+  if (programRes.rows.length === 0) throw new NotFoundError("Program not found");
+
+  await transaction(async (tx) => {
+    if (input.assign) {
+      await tx.query(
+        `
+          INSERT INTO program_staff_assignments (user_id, program_id, assignment_role)
+          VALUES ($1, $2, $3)
+          ON CONFLICT (user_id, program_id, assignment_role) DO NOTHING
+        `,
+        [target.id, input.programId, target.role]
+      );
+    } else {
+      await tx.query(
+        "DELETE FROM program_staff_assignments WHERE user_id = $1 AND program_id = $2",
+        [target.id, input.programId]
+      );
+    }
+
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, $2, 'staff', $3, $4, 'success')
+      `,
+      [
+        actor.id,
+        input.assign ? "staff_program_assigned" : "staff_program_unassigned",
+        target.id,
+        `${input.assign ? "Assigned" : "Unassigned"} ${target.role} for program ${input.programId}`,
+      ]
+    );
+  });
+  invalidateUserSessionCache(target.id);
+
+  return { staffId: target.id, programId: input.programId, assigned: input.assign };
 }
 
 export async function listStaffDirectory() {

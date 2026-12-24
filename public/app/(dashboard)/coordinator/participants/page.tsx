@@ -237,16 +237,23 @@ export default function CoordinatorParticipantsPage() {
   }, [acceptedAppId, acceptedApps, targetCohortId, scope.cohorts]);
 
   const rows: CoordParticipantRow[] = React.useMemo(() => {
+    const sessionCohortIds = new Map(
+      state.db.trainingSessions.map((s) => [s.id, s.cohortId])
+    );
+    // One row per cohort, so somebody in two cohorts can be followed in both
     return scope.participants
-      .map((u) => {
-        const enrollment = scope.enrollments.find(
-          (e) => e.participantId === u.id
-        );
+      .flatMap((u) => {
+        const own = scope.enrollments.filter((e) => e.participantId === u.id);
+        return (own.length > 0 ? own : [undefined]).map((enrollment) => ({ u, enrollment }));
+      })
+      .map(({ u, enrollment }) => {
         const cohort =
           scope.cohorts.find((c) => c.id === enrollment?.cohortId) ??
           scope.cohorts.find((c) => c.participantIds.includes(u.id));
         const records = state.db.attendanceRecords.filter(
-          (r) => r.participantId === u.id
+          (r) =>
+            r.participantId === u.id &&
+            sessionCohortIds.get(r.sessionId) === cohort?.id
         );
         const present = records.filter(
           (r) => r.status === "present" || r.status === "late"
@@ -278,31 +285,38 @@ export default function CoordinatorParticipantsPage() {
     scope.enrollments,
     scope.cohorts,
     state.db.attendanceRecords,
+    state.db.trainingSessions,
     cohortFilter,
   ]);
 
   const stats = React.useMemo(() => {
-    const total = rows.length;
-    const active = rows.filter((r) => (r.enrollment?.status ?? "active") === "active").length;
+    const total = new Set(rows.map((r) => r.id)).size;
+    const active = new Set(
+      rows
+        .filter((r) => (r.enrollment?.status ?? "active") === "active")
+        .map((r) => r.id)
+    ).size;
     const completed = rows.filter((r) => r.enrollment?.status === "completed").length;
     const avgProgress =
-      total > 0
-        ? Math.round(rows.reduce((sum, r) => sum + r.progressPct, 0) / total)
+      rows.length > 0
+        ? Math.round(rows.reduce((sum, r) => sum + r.progressPct, 0) / rows.length)
         : 0;
     return { total, active, completed, avgProgress };
   }, [rows]);
 
-  const revealMinorInfo = (participantId: string, fullName: string) => {
+  const revealMinorInfo = async (participantId: string, fullName: string) => {
     if (!actor) return;
-    setRevealedIds((prev) => new Set(prev).add(participantId));
-    auditService.log({
-      userId: actor.id,
-      action: "reveal_minor_data",
-      module: "participants",
-      description: `Revealed minor DOB & phone for ${fullName}`,
-      status: "success",
-    });
-    toast.info("Minor contact details revealed and written to audit log.");
+    try {
+      await auditService.recordMinorReveal({
+        userId: actor.id,
+        target: { participantId },
+        description: `Revealed minor DOB & phone for ${fullName}`,
+      });
+      setRevealedIds((prev) => new Set(prev).add(participantId));
+      toast.info("Details shown. This view has been recorded.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not record this access, so the details stay hidden. Please try again.");
+    }
   };
 
   const handleSaveEdit = async () => {

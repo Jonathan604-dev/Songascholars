@@ -144,7 +144,7 @@ export default function CoordinatorReportsPage() {
   );
 
   React.useEffect(() => {
-    void syncWorkspace(false);
+    void syncWorkspace(true);
   }, [syncWorkspace]);
 
   React.useEffect(() => {

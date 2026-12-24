@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Eye } from "lucide-react";
+import { Eye, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApplicationDocuments } from "@/features/applications/ApplicationDocuments";
 import { useApplicationRecord } from "@/features/applications/useApplicationRecord";
 import { getManagerScope } from "@/features/managers/manager-selectors";
+import { getRoleDefinition } from "@/lib/config/roles.config";
 import {
   applicationsService,
   auditService,
@@ -33,6 +34,37 @@ import {
 } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { calculateAge, formatDateTime } from "@/lib/utils/formatters";
+
+function yesNo(value: boolean | undefined): string | undefined {
+  return value === undefined ? undefined : value ? "Yes" : "No";
+}
+
+function DetailGroup({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: Array<[label: string, value: string | undefined]>;
+}) {
+  const filled = rows.filter(([, value]) => value?.trim());
+  return (
+    <div>
+      <p className="font-bold text-[#14265B]">{title}</p>
+      {filled.length === 0 ? (
+        <p className="mt-1 text-[#64748B]">Not provided.</p>
+      ) : (
+        <dl className="mt-1 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+          {filled.map(([label, value]) => (
+            <div key={label}>
+              <dt className="inline font-semibold">{label}: </dt>
+              <dd className="inline">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
 
 /** The applicant joins the class of the course they applied for. */
 const COURSE_CLASS = "course";
@@ -54,6 +86,7 @@ export default function ManagerApplicationDetailPage() {
     "accepted" | "waitlisted" | "rejected" | null
   >(null);
   const [cohortId, setCohortId] = React.useState(COURSE_CLASS);
+  const [revealing, setRevealing] = React.useState(false);
   const [enrollConfirmOpen, setEnrollConfirmOpen] = React.useState(false);
 
   const programCohorts = scope.cohorts.filter((c) =>
@@ -83,6 +116,27 @@ export default function ManagerApplicationDetailPage() {
   const prog = scope.programs.find((p) => p.id === application.programId);
   const age = calculateAge(application.personal.dateOfBirth);
   const isMinor = age !== null && age < 18;
+  const { education, experience } = application;
+  const guardian = application.personal.guardian;
+
+  const handleReveal = async () => {
+    if (!user) return;
+    setRevealing(true);
+    try {
+      await auditService.recordMinorReveal({
+        userId: user.id,
+        target: { applicationId: application.id },
+        description: `Manager revealed minor DOB/phone on ${application.reference}`,
+      });
+      setRevealedMinor(true);
+      toast.info("Details shown. This view has been recorded.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not record this access, so the details stay hidden. Please try again.");
+    } finally {
+      setRevealing(false);
+    }
+  };
+
   const canDecide = ["submitted", "under_review", "waitlisted"].includes(
     application.status
   );
@@ -141,22 +195,60 @@ export default function ManagerApplicationDetailPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      if (!user) return;
-                      setRevealedMinor(true);
-                      auditService.log({
-                        userId: user.id,
-                        action: "reveal_minor_data",
-                        module: "applications",
-                        description: `Manager revealed minor DOB/phone on ${application.reference}`,
-                        status: "success",
-                      });
-                    }}
+                    disabled={revealing}
+                    onClick={handleReveal}
                   >
                     <Eye className="h-3.5 w-3.5" />
                     <span>Reveal minor details (audited)</span>
                   </Button>
                 )}
+
+                {(isMinor || guardian) && (
+                  <div className="flex items-start gap-2 rounded-[8px] bg-[#FDEEE3] p-3 text-[#14265B]">
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-[#D9702A]" />
+                    <div className="space-y-1">
+                      <p>
+                        <strong>Guardian:</strong>{" "}
+                        {guardian?.guardianName || "Not provided"}
+                        {guardian?.relationship ? ` (${guardian.relationship})` : ""}
+                      </p>
+                      <p>
+                        <strong>Guardian phone:</strong>{" "}
+                        {isMinor && !revealedMinor
+                          ? "Hidden (Minor)"
+                          : guardian?.guardianPhone || "Not provided"}
+                      </p>
+                      <p>
+                        <strong>Consent:</strong>{" "}
+                        {guardian?.consentGiven ? "Received" : "Missing"}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <DetailGroup
+                  title="Education"
+                  rows={[
+                    ["Current level", education?.currentLevel],
+                    ["School or institution", education?.institution],
+                    ["Year or level", education?.yearOrLevel],
+                    ["Field of study", education?.fieldOfStudy],
+                    ["Highest qualification", education?.highestQualification],
+                  ]}
+                />
+                <DetailGroup
+                  title="Experience"
+                  rows={[
+                    ["Leadership roles", experience?.leadershipRoles],
+                    ["Volunteering", experience?.volunteering],
+                    ["Skills", experience?.skills?.join(", ")],
+                    ["Coding experience", experience?.codingExperience],
+                    ["Has a device", yesNo(experience?.hasDeviceAccess)],
+                    ["Has internet access", yesNo(experience?.hasInternetAccess)],
+                    ["Preferred way to learn", experience?.preferredMode?.replace("_", " ")],
+                    ["Heard about us from", experience?.heardFrom],
+                  ]}
+                />
 
                 <p>
                   <strong>Why opportunity:</strong>{" "}
@@ -190,7 +282,7 @@ export default function ManagerApplicationDetailPage() {
                       className="rounded-[8px] border border-[#E5E7EB] bg-[#F5F6FA] p-3"
                     >
                       <p className="font-bold text-[#14265B]">
-                        {n.authorRole.replace(/_/g, " ")} · {formatDateTime(n.createdAt)}
+                        {getRoleDefinition(n.authorRole)?.label ?? n.authorRole} · {formatDateTime(n.createdAt)}
                       </p>
                       <p className="mt-1">{n.note}</p>
                     </div>
@@ -267,6 +359,7 @@ export default function ManagerApplicationDetailPage() {
                   <PrimaryButton
                     size="sm"
                     className="w-full"
+                    disabled={!cohortId}
                     onClick={() => setEnrollConfirmOpen(true)}
                   >
                     Add to Class

@@ -186,7 +186,7 @@ export default function CoordinatorSessionsPage() {
   );
 
   React.useEffect(() => {
-    void syncWorkspace(false);
+    void syncWorkspace(true);
   }, [syncWorkspace]);
 
   React.useEffect(() => {

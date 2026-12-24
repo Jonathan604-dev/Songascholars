@@ -21,7 +21,7 @@ import {
 import { hashPassword, verifyPassword } from "../utils/password.js";
 import { calculateAgeYears } from "../validators/auth.validator.js";
 import { createCourseCohort, findCourseCohort } from "./course-cohort.js";
-import { cacheService, forgetSignIns } from "./cache.service.js";
+import { cacheService, invalidateUserSessionCache } from "./cache.service.js";
 import { notifyUsers } from "./notifications.service.js";
 import { realtimeService } from "./realtime.service.js";
 
@@ -536,7 +536,41 @@ export async function submitApplication(
       [user.id, app.id]
     );
 
-    return updated.rows[0];
+    // Tell the program's manager and coordinators there is something to review
+    const reviewers = await tx.query<{ id: string; role: string }>(
+      `
+        SELECT DISTINCT u.id, u.role
+        FROM program_staff_assignments psa
+        INNER JOIN users u ON u.id = psa.user_id
+        WHERE psa.program_id = $1
+          AND u.status = 'active'
+          AND u.role IN ('manager', 'coordinator')
+      `,
+      [app.program_id]
+    );
+    const resubmitted = app.status === "information_required";
+    const reference = String(updated.rows[0]?.reference ?? "");
+    for (const reviewer of reviewers.rows) {
+      await tx.query(
+        `
+          INSERT INTO notifications (user_id, title, body, category, link)
+          VALUES ($1, $2, $3, 'Application', $4)
+        `,
+        [
+          reviewer.id,
+          resubmitted ? "Application updated" : "New application received",
+          resubmitted
+            ? `Application ${reference} was sent back with the information you asked for.`
+            : `Application ${reference} is waiting for your review.`,
+          `/${reviewer.role}/applications/${app.id}`,
+        ]
+      );
+    }
+
+    return {
+      row: updated.rows[0],
+      reviewerIds: reviewers.rows.map((r) => r.id),
+    };
   });
 
   realtimeService.broadcastInvalidation({
@@ -546,8 +580,76 @@ export async function submitApplication(
     ids: [app.id],
     domainEvent: SOCKET_EVENTS.APPLICATION_UPDATED,
   });
+  if (submitted.reviewerIds.length > 0) {
+    realtimeService.broadcastInvalidation({
+      rooms: submitted.reviewerIds.map((id) => `user:${id}`),
+      entity: "notifications",
+      scope: "user",
+      ids: submitted.reviewerIds,
+    });
+  }
 
-  return submitted;
+  return submitted.row;
+}
+
+/**
+ * Records that a reviewer opened a minor's hidden contact details. The screen
+ * only shows the details once this has been saved.
+ */
+export async function recordMinorDataReveal(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  input: { applicationId?: string; participantId?: string }
+) {
+  const { query } = getDeps();
+  let targetId: string;
+  let module: string;
+
+  if (input.applicationId) {
+    const res = await query<{ program_id: string }>(
+      "SELECT id, program_id FROM applications WHERE id = $1",
+      [input.applicationId]
+    );
+    const app = res.rows[0];
+    if (!app) throw new NotFoundError("Application not found");
+    assertReviewerProgramScope(user, scope, app.program_id);
+    targetId = input.applicationId;
+    module = "applications";
+  } else {
+    const participantId = String(input.participantId);
+    const res = await query<{ program_id: string }>(
+      `
+        SELECT DISTINCT pa.program_id
+        FROM enrollments e
+        INNER JOIN cohorts c ON c.id = e.cohort_id
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        WHERE e.participant_id = $1
+      `,
+      [participantId]
+    );
+    if (res.rows.length === 0) throw new NotFoundError("Participant not found");
+    const seesAll =
+      scope === "all" || user.role === "admin" || user.role === "super_admin";
+    if (
+      !seesAll &&
+      !res.rows.some((r) => user.assignedProgramIds.includes(r.program_id))
+    ) {
+      throw new ForbiddenError(
+        "You are not assigned to a program this participant is in"
+      );
+    }
+    targetId = participantId;
+    module = "participants";
+  }
+
+  await query(
+    `
+      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+      VALUES ($1, 'reveal_minor_data', $2, $3, 'Viewed the date of birth and phone number of a minor', 'success')
+    `,
+    [user.id, module, targetId]
+  );
+  return { recorded: true };
 }
 
 export async function withdrawApplication(
@@ -728,7 +830,7 @@ export async function recommendApplication(
     assertTransitionAllowed(app.status, nextStatus);
   }
 
-  await transaction(async (tx) => {
+  const managerIds = await transaction(async (tx) => {
     await tx.query(
       `
         UPDATE applications
@@ -767,7 +869,34 @@ export async function recommendApplication(
       `,
       [user.id, app.id, `Set recommendation=${input.recommendation}`]
     );
+
+    const alerted = await tx.query<{ user_id: string }>(
+      `
+        INSERT INTO notifications (user_id, title, body, category, link)
+        SELECT u.id, $2, $3, 'Application', $4
+        FROM program_staff_assignments psa
+        INNER JOIN users u ON u.id = psa.user_id
+        WHERE psa.program_id = $1 AND u.role = 'manager' AND u.status = 'active' AND u.id <> $5
+        RETURNING user_id
+      `,
+      [
+        app.program_id,
+        "A coordinator sent a recommendation",
+        `They recommend to ${input.recommendation} this applicant: ${input.reason.slice(0, 200)}`,
+        `/manager/applications/${app.id}`,
+        user.id,
+      ]
+    );
+    return alerted.rows.map((r) => r.user_id);
   });
+
+  if (managerIds.length > 0) {
+    realtimeService.emitToRooms(
+      managerIds.map((id) => `user:${id}`),
+      SOCKET_EVENTS.NOTIFICATION_NEW,
+      { category: "Application", applicationId: app.id }
+    );
+  }
 
   realtimeService.broadcastInvalidation({
     rooms: [`program:${app.program_id}`, "role:manager", "role:admin"],
@@ -791,8 +920,9 @@ export async function applyApplicationDecision(
 ) {
   const { query, transaction } = getDeps();
 
-  // Enforce platform_settings.coordinators_can_approve_applications flag
-  if (user.role === "coordinator") {
+  // Coordinators can move an application along; the final answer needs the platform setting
+  const isFinalDecision = ["accepted", "rejected", "waitlisted"].includes(input.status);
+  if (user.role === "coordinator" && isFinalDecision) {
     const settingsRes = await query<{
       coordinators_can_approve_applications: boolean;
     }>(
@@ -802,7 +932,7 @@ export async function applyApplicationDecision(
       settingsRes.rows[0]?.coordinators_can_approve_applications === true;
     if (!allowed) {
       throw new ForbiddenError(
-        "Coordinators are not permitted to make final application decisions under current platform settings"
+        "Only a manager can make the final decision. Open the application and send your recommendation instead."
       );
     }
   }
@@ -1004,7 +1134,7 @@ export async function enrollAcceptedApplicant(
     };
   });
   // The applicant may have become a participant.
-  forgetSignIns();
+  invalidateUserSessionCache(result.applicantId);
 
   realtimeService.joinCohortRoom(result.applicantId, result.cohortId);
   realtimeService.broadcastInvalidation({
@@ -1161,10 +1291,11 @@ export async function requestAccountDeletion(userId: string) {
 
 export async function changeOwnPassword(
   userId: string,
+  currentSessionId: string,
   currentPassword: string,
   newPassword: string
 ) {
-  const { query } = getDeps();
+  const { query, transaction } = getDeps();
   const res = await query<{ id: string; password_hash: string }>(
     "SELECT id, password_hash FROM users WHERE id = $1",
     [userId]
@@ -1178,17 +1309,25 @@ export async function changeOwnPassword(
   }
 
   const nextHash = await hashPassword(newPassword);
-  await query(
-    "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2",
-    [nextHash, userId]
-  );
-  await query(
-    `
-      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-      VALUES ($1, 'password_changed', 'auth', $2, 'User updated own account password', 'success')
-    `,
-    [userId, userId]
-  );
+  await transaction(async (tx) => {
+    await tx.query(
+      "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2",
+      [nextHash, userId]
+    );
+    // Sign out every other device; the session making this change stays signed in.
+    await tx.query(
+      "UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
+      [userId, currentSessionId]
+    );
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, 'password_changed', 'auth', $2, 'User changed own password; other sessions revoked', 'success')
+      `,
+      [userId, userId]
+    );
+  });
+  invalidateUserSessionCache(userId);
 
   return { ok: true };
 }
@@ -1430,4 +1569,90 @@ export async function markAllNotificationsRead(userId: string) {
     [userId]
   );
   return { markedAllRead: true };
+}
+
+const DEACTIVATION_SUBJECT = "Account deactivation request";
+
+/**
+ * Records a request to deactivate the signed-in account in the administrators'
+ * message inbox and alerts them. An administrator makes the actual change.
+ */
+export async function requestAccountDeactivation(user: AuthenticatedRequestUser) {
+  const { query, transaction } = getDeps();
+  const userRes = await query<{ first_name: string; last_name: string; phone: string | null }>(
+    "SELECT first_name, last_name, phone FROM users WHERE id = $1",
+    [user.id]
+  );
+  const person = userRes.rows[0];
+  if (!person) throw new NotFoundError("Account not found");
+  const fullName = `${person.first_name} ${person.last_name}`;
+
+  const result = await transaction(async (tx) => {
+    // Lock the account row so two quick clicks cannot record two requests
+    await tx.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [user.id]);
+    const open = await tx.query<{ id: string }>(
+      `
+        SELECT id FROM contact_messages
+        WHERE email = $1 AND subject = $2 AND topic = 'Support' AND status = 'new'
+          AND created_at > NOW() - INTERVAL '1 day'
+        LIMIT 1
+      `,
+      [user.email, DEACTIVATION_SUBJECT]
+    );
+    if (open.rows[0]) return { requestId: open.rows[0].id, adminIds: [] as string[] };
+
+    const saved = await tx.query<{ id: string }>(
+      `
+        INSERT INTO contact_messages (name, email, phone, subject, message, topic, status)
+        VALUES ($1, $2, $3, $4, $5, 'Support', 'new')
+        RETURNING id
+      `,
+      [
+        fullName,
+        user.email,
+        person.phone,
+        DEACTIVATION_SUBJECT,
+        `${fullName} (${user.email}) asked for their account to be deactivated. To do this, open Users, find the account and choose Deactivate.`,
+      ]
+    );
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, 'deactivation_requested', 'users', $2, 'Asked for their account to be deactivated', 'success')
+      `,
+      [user.id, user.id]
+    );
+    const admins = await tx.query<{ id: string; role: string }>(
+      `
+        SELECT id, role FROM users
+        WHERE role IN ('admin', 'super_admin') AND status = 'active' AND id <> $1
+      `,
+      [user.id]
+    );
+    for (const admin of admins.rows) {
+      await tx.query(
+        `
+          INSERT INTO notifications (user_id, title, body, category, link)
+          VALUES ($1, $2, $3, 'System', $4)
+        `,
+        [
+          admin.id,
+          DEACTIVATION_SUBJECT,
+          `${fullName} (${user.email}) asked for their account to be deactivated.`,
+          admin.role === "super_admin" ? "/super-admin/users" : "/admin/users",
+        ]
+      );
+    }
+    return { requestId: saved.rows[0]?.id, adminIds: admins.rows.map((a) => a.id) };
+  });
+
+  if (result.adminIds.length > 0) {
+    realtimeService.broadcastInvalidation({
+      rooms: result.adminIds.map((id) => `user:${id}`),
+      entity: "notifications",
+      scope: "user",
+      ids: result.adminIds,
+    });
+  }
+  return { requestId: result.requestId, status: "requested" as const };
 }

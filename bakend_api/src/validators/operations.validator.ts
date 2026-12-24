@@ -1,5 +1,6 @@
 // Phase 8: Strict Zod schemas for Program Operations, CMS, Finance & Girls' Scrunchies.
 import { z } from "zod";
+import { passwordSchema } from "./auth.validator.js";
 import { uuidSchema } from "./common.validator.js";
 
 // --- 1. Program Operations ---
@@ -22,6 +23,23 @@ export const createProgramBodySchema = z
   .strict();
 
 export const updateProgramBodySchema = createProgramBodySchema.partial().strict();
+
+export const createActivityBodySchema = z
+  .object({
+    programId: uuidSchema,
+    name: z.string().trim().min(3).max(200),
+    description: z.string().trim().min(5).max(4000),
+    type: z.enum([
+      "bootcamp",
+      "school_sessions",
+      "course",
+      "training",
+      "social_enterprise",
+    ]),
+    status: z.enum(["active", "planned"]).default("planned"),
+    plannedYear: z.number().int().min(2025).max(2035).nullable().optional(),
+  })
+  .strict();
 
 export const updateActivityStatusBodySchema = z
   .object({
@@ -53,7 +71,7 @@ export const createCoordinatorMentorBodySchema = z
     email: z.string().trim().email().max(255),
     phone: z.union([z.literal(""), z.string().trim().min(7).max(40)]).optional(),
     country: z.string().trim().min(2).max(100).default("Rwanda"),
-    password: z.string().min(8).max(200),
+    password: passwordSchema,
     cohortId: uuidSchema.optional(),
   })
   .strict();

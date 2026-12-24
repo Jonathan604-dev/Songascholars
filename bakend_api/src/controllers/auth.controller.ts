@@ -212,7 +212,7 @@ export async function logoutController(
   try {
     const authReq = req as AuthenticatedRequest;
     if (authReq.user) {
-      await logoutSession(authReq.user.sessionId);
+      await logoutSession(authReq.user.id, authReq.user.sessionId);
     }
     clearSessionCookies(res);
     res.json({ message: "Signed out successfully" });

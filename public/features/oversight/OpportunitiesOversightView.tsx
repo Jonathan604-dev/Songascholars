@@ -32,7 +32,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cmsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { formatDate } from "@/lib/utils/formatters";
+import { formatDate, kigaliEndOfDayIso, toKigaliDateInput } from "@/lib/utils/formatters";
 import type { Opportunity, RoleKey } from "@/types";
 
 const DEFAULT_ELIGIBILITY =
@@ -131,7 +131,7 @@ export function OpportunitiesOversightView({
     setStatus(opp.status);
     setMode(opp.mode);
     setLocation(opp.location);
-    setDeadline(opp.deadline.slice(0, 10));
+    setDeadline(toKigaliDateInput(opp.deadline));
     setStartDate(opp.startDate ? opp.startDate.slice(0, 10) : "");
     setAgeMin(String(opp.ageMin));
     setAgeMax(String(opp.ageMax));
@@ -177,7 +177,7 @@ export function OpportunitiesOversightView({
           status,
           mode,
           location: location.trim() || "Kigali, Rwanda",
-          deadline: `${deadline}T23:59:59Z`,
+          deadline: kigaliEndOfDayIso(deadline),
           startDate: startDate ? `${startDate}T09:00:00Z` : undefined,
           summary: summary.trim(),
           coverImage: coverImage || DEFAULT_COVER_FLYER,

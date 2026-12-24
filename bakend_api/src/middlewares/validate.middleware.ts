@@ -17,6 +17,30 @@ function ensureStrict(schema: ZodTypeAny): ZodTypeAny {
   return schema;
 }
 
+/**
+ * Turns schema errors into a sentence people can act on, for example
+ * "Please check: Meeting link (Invalid url)". Full details stay in `details`.
+ */
+function describeErrors(errors: Record<string, unknown>): string {
+  const problems = Object.values(errors).flatMap((e) => {
+    const { fieldErrors = {}, formErrors = [] } = e as {
+      fieldErrors?: Record<string, string[] | undefined>;
+      formErrors?: string[];
+    };
+    return [
+      ...Object.entries(fieldErrors).map(([field, messages]) => {
+        const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+        const label = words.charAt(0).toUpperCase() + words.slice(1);
+        return `${label} (${messages?.[0] ?? "invalid"})`;
+      }),
+      ...formErrors,
+    ];
+  });
+  return problems.length > 0
+    ? `Please check: ${problems.slice(0, 3).join(", ")}`
+    : "Some of the information sent is not valid";
+}
+
 export function validateRequest(schemas: {
   body?: ZodTypeAny;
   query?: ZodTypeAny;
@@ -60,7 +84,7 @@ export function validateRequest(schemas: {
     }
 
     if (Object.keys(errors).length > 0) {
-      next(new ValidationError("Request validation failed", errors));
+      next(new ValidationError(describeErrors(errors), errors));
       return;
     }
 

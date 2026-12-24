@@ -54,3 +54,14 @@ export const SIGN_IN_CACHE_PREFIX = "auth:session:";
 export function forgetSignIns(): void {
   cacheService.invalidatePrefix(SIGN_IN_CACHE_PREFIX);
 }
+
+export function sessionCacheKey(userId: string, sessionId: string): string {
+  return `${SIGN_IN_CACHE_PREFIX}${userId}:${sessionId}`;
+}
+
+/** Call after revoking a user's sessions or changing their role, status, or assignments. */
+export function invalidateUserSessionCache(userId: string): void {
+  cacheService.invalidatePrefix(`${SIGN_IN_CACHE_PREFIX}${userId}:`);
+  // The workspace is built from the same program assignments
+  cacheService.invalidatePrefix(`coordinator:workspace:${userId}:`);
+}

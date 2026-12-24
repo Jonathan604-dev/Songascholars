@@ -66,6 +66,10 @@ export const createUserBodySchema = z
   })
   .strict();
 
+export const staffProgramParamsSchema = z
+  .object({ id: uuidSchema, programId: uuidSchema })
+  .strict();
+
 export const updateUserBodySchema = z
   .object({
     firstName: z.string().trim().min(2).max(120).optional(),

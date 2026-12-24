@@ -131,7 +131,7 @@ export default function CoordinatorCertificatesPage() {
   );
 
   React.useEffect(() => {
-    void loadQueue(false);
+    void loadQueue(true);
   }, [loadQueue]);
 
   // Silent background Socket.IO real-time sync

@@ -109,17 +109,19 @@ export default function ManagerParticipantsPage() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => {
+            onClick={async () => {
               if (!user) return;
-              setRevealedIds((prev) => new Set(prev).add(r.id));
-              auditService.log({
-                userId: user.id,
-                action: "reveal_minor_data",
-                module: "participants",
-                description: `Manager revealed minor DOB/phone for ${r.fullName}`,
-                status: "success",
-              });
-              toast.info("Minor details revealed and logged.");
+              try {
+                await auditService.recordMinorReveal({
+                  userId: user.id,
+                  target: { participantId: r.id },
+                  description: `Manager revealed minor DOB/phone for ${r.fullName}`,
+                });
+                setRevealedIds((prev) => new Set(prev).add(r.id));
+                toast.info("Details shown. This view has been recorded.");
+              } catch (err) {
+                toast.error(err instanceof Error && err.message ? err.message : "Could not record this access, so the details stay hidden. Please try again.");
+              }
             }}
           >
             <Eye className="h-3.5 w-3.5" />

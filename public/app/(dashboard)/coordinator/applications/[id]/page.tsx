@@ -114,17 +114,19 @@ export default function CoordinatorApplicationDetailPage() {
     programId: application.programId,
   });
 
-  const handleRevealMinor = () => {
+  const handleRevealMinor = async () => {
     if (!user) return;
-    setRevealedMinor(true);
-    auditService.log({
-      userId: user.id,
-      action: "reveal_minor_data",
-      module: "applications",
-      description: `Coordinator revealed minor DOB/phone on ${application.reference}`,
-      status: "success",
-    });
-    toast.info("Minor details revealed and logged in audit trail.");
+    try {
+      await auditService.recordMinorReveal({
+        userId: user.id,
+        target: { applicationId: application.id },
+        description: `Coordinator revealed minor DOB/phone on ${application.reference}`,
+      });
+      setRevealedMinor(true);
+      toast.info("Details shown. This view has been recorded.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not record this access, so the details stay hidden. Please try again.");
+    }
   };
 
   const handleRecommend = async (e: React.FormEvent) => {
@@ -144,7 +146,7 @@ export default function CoordinatorApplicationDetailPage() {
       await syncWorkspaceAfterMutation();
       setRecommendReason("");
       toast.success(
-        `Recommended "${recommendation}" and saved.`
+        "Your recommendation was sent to the manager."
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save recommendation.");
@@ -304,9 +306,13 @@ export default function CoordinatorApplicationDetailPage() {
                 <div className="space-y-2 text-xs text-[#1E293B]">
                   <p>
                     <strong className="text-[#14265B]">Education:</strong>{" "}
-                    {application.education.currentLevel} at{" "}
-                    {application.education.institution} (
-                    {application.education.yearOrLevel})
+                    {[
+                      application.education.currentLevel,
+                      application.education.institution,
+                      application.education.yearOrLevel,
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || "Not given"}
                   </p>
                   <p>
                     <strong className="text-[#14265B]">Why opportunity:</strong>{" "}

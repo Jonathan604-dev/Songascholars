@@ -147,7 +147,7 @@ export default function CoordinatorAnnouncementsPage() {
   );
 
   React.useEffect(() => {
-    void syncWorkspace(false);
+    void syncWorkspace(true);
   }, [syncWorkspace]);
 
   React.useEffect(() => {

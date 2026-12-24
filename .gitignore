@@ -24,3 +24,6 @@ bakend_api/.env*.local
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Stray root-level Next.js output
+.next/

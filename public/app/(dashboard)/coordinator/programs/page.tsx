@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Archive,
@@ -135,6 +135,8 @@ function CoursesSkeleton() {
 
 export default function CoordinatorCoursesPage() {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const scope = React.useMemo(
@@ -277,7 +279,7 @@ export default function CoordinatorCoursesPage() {
   );
 
   React.useEffect(() => {
-    void syncAll(false);
+    void syncAll(true);
   }, [syncAll]);
 
   React.useEffect(() => {
@@ -303,11 +305,14 @@ export default function CoordinatorCoursesPage() {
       setTargetProgram(primaryProgram);
       setEditingCourse(null);
       setCourseModalOpen(true);
+      // Forget the shortcut, or the window opens again by itself once it is closed
+      router.replace(pathname, { scroll: false });
     } else if (tabParam === "curriculum" && scope.cohorts.length > 0 && !chaptersCohort) {
       setChaptersCohort({
         id: scope.cohorts[0].id,
         name: scope.cohorts[0].name,
       });
+      router.replace(pathname, { scroll: false });
     }
   }, [searchParams, primaryProgram, scope.cohorts]);
 
@@ -755,7 +760,7 @@ export default function CoordinatorCoursesPage() {
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <PlayCircle className="h-3.5 w-3.5 text-[#EF863E]" />
-                              {lessonCount} lessons
+                              {lessonCount} {lessonCount === 1 ? "lesson" : "lessons"}
                             </span>
                             {estHours > 0 && (
                               <span className="inline-flex items-center gap-1">
@@ -923,7 +928,7 @@ export default function CoordinatorCoursesPage() {
                                 {c.participantIds.length} / {c.capacity} enrolled
                                 ({pct}%)
                               </span>
-                              <span>{c.mentorIds.length} mentors</span>
+                              <span>{c.mentorIds.length} {c.mentorIds.length === 1 ? "mentor" : "mentors"}</span>
                             </p>
                             <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
                               <div
@@ -935,7 +940,7 @@ export default function CoordinatorCoursesPage() {
                           <div className="flex items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2.5">
                             <span className="inline-flex items-center gap-1 font-semibold text-[#14265B]">
                               <PlayCircle className="h-3.5 w-3.5 text-[#EF863E]" />
-                              {lessonsCount} chapter lessons
+                              {lessonsCount} {lessonsCount === 1 ? "lesson" : "lessons"}
                             </span>
                             <PrimaryButton
                               type="button"

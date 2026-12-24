@@ -21,6 +21,7 @@ import {
   verifyPassword,
 } from "../utils/password.js";
 import { calculateAgeYears } from "../validators/auth.validator.js";
+import { invalidateUserSessionCache } from "./cache.service.js";
 
 export interface SafeUserProfile {
   id: string;
@@ -325,7 +326,9 @@ export async function loginWithPassword(input: {
 
   const validPassword = await verifyPassword(user.password_hash, input.password);
   if (!validPassword) {
-    const nextAttempts = user.failed_login_attempts + 1;
+    // Reaching here with locked_until set means the lockout expired: start a fresh count.
+    const previousAttempts = user.locked_until ? 0 : user.failed_login_attempts;
+    const nextAttempts = previousAttempts + 1;
     const shouldLock = nextAttempts >= maxAttempts;
     const lockedUntil = shouldLock
       ? new Date(Date.now() + lockoutMinutes * 60 * 1000).toISOString()
@@ -473,6 +476,7 @@ export async function rotateRefreshSession(input: {
     });
     forgetSignIns();
 
+    invalidateUserSessionCache(session.user_id);
     throw new UnauthorizedError("Session invalidated due to token reuse detection");
   }
 
@@ -527,6 +531,8 @@ export async function rotateRefreshSession(input: {
   });
   forgetSignIns();
 
+  invalidateUserSessionCache(user.id);
+
   const accessToken = signAccessToken({
     sub: user.id,
     role: user.role,
@@ -544,13 +550,16 @@ export async function rotateRefreshSession(input: {
   };
 }
 
-export async function logoutSession(sessionId: string): Promise<void> {
+export async function logoutSession(
+  userId: string,
+  sessionId: string
+): Promise<void> {
   const deps = getDeps();
   await deps.query(
     "UPDATE user_sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL",
     [sessionId]
   );
-  forgetSignIns();
+  invalidateUserSessionCache(userId);
 }
 
 export async function logoutAllSessions(userId: string): Promise<void> {
@@ -559,7 +568,7 @@ export async function logoutAllSessions(userId: string): Promise<void> {
     "UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL",
     [userId]
   );
-  forgetSignIns();
+  invalidateUserSessionCache(userId);
 }
 
 export async function requestPasswordReset(email: string): Promise<{
@@ -600,7 +609,7 @@ export async function resetPasswordWithToken(input: {
   const nextPasswordHash = await hashPassword(input.newPassword);
   const deps = getDeps();
 
-  await deps.transaction(async (tx) => {
+  const userId = await deps.transaction(async (tx) => {
     const tokenRes = await tx.query<{
       id: string;
       user_id: string;
@@ -650,8 +659,9 @@ export async function resetPasswordWithToken(input: {
       `,
       [tokenRow.user_id]
     );
+    return tokenRow.user_id;
   });
-  forgetSignIns();
+  invalidateUserSessionCache(userId);
 }
 
 export async function changeOwnPassword(input: {
@@ -704,7 +714,7 @@ export async function changeOwnPassword(input: {
       [user.id, input.ipAddress ?? null, input.userAgent ?? null]
     );
   });
-  forgetSignIns();
+  invalidateUserSessionCache(user.id);
 }
 
 export async function getAuthenticatedProfile(userId: string): Promise<{

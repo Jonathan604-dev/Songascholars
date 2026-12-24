@@ -137,6 +137,13 @@ export const liveApplicationsApi = {
       userScope: userId,
       skipCache: true,
     }),
+  /** Saves an audit record before a minor's hidden details are shown. */
+  recordMinorDataAccess: (target: { applicationId: string } | { participantId: string }) =>
+    apiFetch<{ recorded: boolean }>("/applications/minor-data-access", {
+      method: "POST",
+      entity: "audit",
+      body: target,
+    }),
   createDraft: (opportunityId: string) =>
     apiFetch<{ id: string; reference: string; status: string }>("/applications", {
       method: "POST",
@@ -1024,6 +1031,10 @@ export const liveCoordinatorApi = {
 };
 
 export const liveProfileApi = {
+  requestDeactivation: () =>
+    apiFetch<{ requestId: string; status: "requested" }>("/users/me/deactivation-request", {
+      method: "POST",
+    }),
   getProfile: () =>
     apiFetch<{
       id: string;

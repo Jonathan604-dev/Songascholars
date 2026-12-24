@@ -55,6 +55,7 @@ import { LearningTodayCards } from "@/features/coordinators/LearningTodayCards";
 import { useCoordinatorOverview } from "@/features/coordinators/useCoordinatorOverview";
 import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { usePermission } from "@/lib/permissions/use-permission";
 
 function CoordinatorDashboardSkeleton() {
   return (
@@ -124,6 +125,7 @@ function CoordinatorDashboardSkeleton() {
 export default function CoordinatorDashboardPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
+  const { can } = usePermission();
   const {
     data,
     isLoading,
@@ -334,7 +336,7 @@ export default function CoordinatorDashboardPage() {
                       {stats?.totalCohorts ?? 0}
                     </p>
                     <p className="text-xs font-medium text-[#065F46]/80 dark:text-slate-400">
-                      {stats?.activeCohorts ?? 0} active · {stats?.assignedMentorsCount ?? 0} mentors
+                      {stats?.activeCohorts ?? 0} active · {stats?.assignedMentorsCount ?? 0} {stats?.assignedMentorsCount === 1 ? "mentor" : "mentors"}
                     </p>
                   </div>
                   <span className="flex h-10 w-10 max-sm:hidden sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#047857] text-white">
@@ -566,6 +568,8 @@ export default function CoordinatorDashboardPage() {
                                 Start Review
                               </Button>
                             )}
+                            {can("applications:approve") && (
+                              <>
                             <Button
                               type="button"
                               size="sm"
@@ -590,11 +594,13 @@ export default function CoordinatorDashboardPage() {
                             >
                               Waitlist
                             </Button>
+                              </>
+                            )}
                             <Link
                               href={`${portalBase}/applications/${app.id}`}
                               className="ml-auto text-xs font-bold text-[#14265B] hover:text-[#C26227]"
                             >
-                              Inspect →
+                              Review →
                             </Link>
                           </div>
                         </li>
@@ -662,7 +668,7 @@ export default function CoordinatorDashboardPage() {
                               <span>
                                 {c.enrolledCount} / {c.capacity} participants ({pct}%)
                               </span>
-                              <span>{c.mentorCount} mentors</span>
+                              <span>{c.mentorCount} {c.mentorCount === 1 ? "mentor" : "mentors"}</span>
                             </div>
                             <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
                               <div

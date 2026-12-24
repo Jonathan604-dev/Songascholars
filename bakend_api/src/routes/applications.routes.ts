@@ -2,6 +2,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import {
   addReviewNoteController,
+  minorDataAccessController,
   createApplicationController,
   decisionApplicationController,
   enrollApplicationController,
@@ -23,6 +24,7 @@ import { validateRequest } from "../middlewares/validate.middleware.js";
 import { ForbiddenError, UnauthorizedError } from "../utils/errors.js";
 import {
   addReviewNoteBodySchema,
+  minorDataAccessBodySchema,
   createApplicationBodySchema,
   decisionApplicationBodySchema,
   enrollApplicationBodySchema,
@@ -83,6 +85,13 @@ applicationsRoutes.get(
   authorizeReviewerAction,
   validateRequest({ query: listApplicationsQuerySchema }),
   listApplicationsReviewController
+);
+
+applicationsRoutes.post(
+  "/minor-data-access",
+  authorizeReviewerAction,
+  validateRequest({ body: minorDataAccessBodySchema }),
+  minorDataAccessController
 );
 
 applicationsRoutes.get(

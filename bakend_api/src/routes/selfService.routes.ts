@@ -9,6 +9,7 @@ import {
   markAllNotificationsReadController,
   markNotificationReadController,
   requestAccountDeletionController,
+  requestDeactivationController,
   updateOwnProfileController,
   updateOwnSettingsController,
 } from "../controllers/applications.controller.js";
@@ -46,6 +47,7 @@ usersSelfServiceRoutes.post(
   changeOwnPasswordController
 );
 usersSelfServiceRoutes.post("/me/deletion-request", requestAccountDeletionController);
+usersSelfServiceRoutes.post("/me/deactivation-request", requestDeactivationController);
 usersSelfServiceRoutes.get("/me/settings", getOwnSettingsController);
 usersSelfServiceRoutes.patch(
   "/me/settings",

@@ -286,7 +286,7 @@ export function LessonResourcesManager({
 
   return (
     <div className="space-y-4">
-      {/* Upload File to Neon S3 */}
+      {/* Upload File */}
       <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

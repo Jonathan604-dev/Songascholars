@@ -241,8 +241,8 @@ export default function CoordinatorMentorsPage() {
 
   const handleAddMentor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firstName.trim() || !lastName.trim() || !email.trim() || password.length < 8) {
-      toast.error("Please enter name, email, and a password of at least 8 characters.");
+    if (!firstName.trim() || !lastName.trim() || !email.trim() || password.length < 10) {
+      toast.error("Please enter name, email, and a password of at least 10 characters.");
       return;
     }
     setSavingMentor(true);
@@ -471,11 +471,11 @@ export default function CoordinatorMentorsPage() {
                         </div>
                         <div className="flex flex-col items-end gap-1 shrink-0">
                           <Badge variant="orange" className="tabular-nums">
-                            {mentor.participantLoad} participants
+                            {mentor.participantLoad} {mentor.participantLoad === 1 ? "participant" : "participants"}
                           </Badge>
                           <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
                             <Calendar className="h-3 w-3 text-[#14265B]" />
-                            {mentor.sessionsCount} sessions
+                            {mentor.sessionsCount} {mentor.sessionsCount === 1 ? "session" : "sessions"}
                           </span>
                         </div>
                       </CardHeader>
@@ -690,7 +690,7 @@ export default function CoordinatorMentorsPage() {
                   showStrengthMeter
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
+                  placeholder="Minimum 10 characters"
                 />
               </FormField>
 

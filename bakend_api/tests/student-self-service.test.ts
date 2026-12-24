@@ -123,11 +123,11 @@ describe("changing a live class", () => {
   }
 
   it("tells learners about a new time, but not about a new link or a past class", async () => {
-    expect(await change({ startTime: "14:00" }, { start_time: "14:00", end_time: "15:00" })).toEqual([
+    expect(await change({ startTime: "14:00", endTime: "15:00" }, { start_time: "14:00", end_time: "15:00" })).toEqual([
       "Class moved: Budget | New time: 2030-01-01, 14:00 to 15:00.",
     ]);
     expect(await change({ meetingLink: "https://meet.test/b" }, {})).toEqual([]);
-    expect(await change({ startTime: "14:00" }, { start_time: "14:00", to_come: false })).toEqual([]);
+    expect(await change({ startTime: "14:00", endTime: "15:00" }, { start_time: "14:00", to_come: false })).toEqual([]);
     expect(await change({ status: "cancelled" }, { status: "cancelled", to_come: false })).toEqual([
       "Class cancelled: Budget | This class will not take place.",
     ]);

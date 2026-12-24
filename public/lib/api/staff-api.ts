@@ -58,6 +58,8 @@ export const liveStaffApi = {
   createUser: (body: Body) => send("/admin/users", "POST", "users", body),
   updateUser: (id: string, body: Body) => send(`/admin/users/${id}`, "PATCH", "users", body),
   listStaff: (userId: string) => get("/admin/staff", "users", userId),
+  setStaffProgram: (staffId: string, programId: string, assign: boolean) =>
+    send(`/admin/staff/${staffId}/programs/${programId}`, assign ? "PUT" : "DELETE", "users"),
   getRoleMatrix: (userId: string) => get("/admin/roles/matrix", "permissions", userId),
   updateRoleMatrix: (entries: unknown[]) =>
     send("/admin/roles/matrix", "PUT", "permissions", { entries }),
@@ -69,6 +71,7 @@ export const liveStaffApi = {
   // --- Programs (manager / admin) ---
   createProgram: (body: Body) => send("/programs", "POST", "programs", body),
   updateProgram: (id: string, body: Body) => send(`/programs/${id}`, "PATCH", "programs", body),
+  createActivity: (body: Body) => send("/programs/activities", "POST", "programs", body),
   createCohort: (body: Body) => send("/programs/cohorts", "POST", "programs", body),
   updateActivityStatus: (id: string, body: Body) =>
     send(`/programs/activities/${id}/status`, "PATCH", "programs", body),
