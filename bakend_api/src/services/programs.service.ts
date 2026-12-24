@@ -17,6 +17,11 @@ import {
 } from "../utils/errors.js";
 import { hashPassword } from "../utils/password.js";
 import { cacheService } from "./cache.service.js";
+import {
+  COURSE_COHORT_ORDER_SQL,
+  QUIZ_IN_PROGRESS,
+  cohortCourseIdSql,
+} from "./course-rules.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface ProgramsServiceDeps {
@@ -717,7 +722,10 @@ export async function getCoordinatorCoursesSummary(
                   WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${process.env.BACKEND_PUBLIC_URL || "http://localhost:4000"}/api/v1/public/media/' || m.id::text || '/image'
                   ELSE m.url
                 END AS cover_image_url,
-                p.name AS program_name, pa.name AS activity_name
+                p.name AS program_name, pa.name AS activity_name,
+                (SELECT c.id FROM cohorts c
+                 WHERE ${cohortCourseIdSql("c")} = o.id
+                 ORDER BY ${COURSE_COHORT_ORDER_SQL} LIMIT 1) AS cohort_id
          FROM opportunities o
          INNER JOIN programs p ON p.id = o.program_id
          LEFT JOIN program_activities pa ON pa.id = o.activity_id
@@ -734,18 +742,18 @@ export async function getCoordinatorCoursesSummary(
         [programIds]
       ),
       query<{
-        activity_id: string;
+        course_id: string | null;
         enrolled_count: number;
         avg_progress: number | null;
       }>(
-        `SELECT c.activity_id,
+        `SELECT ${cohortCourseIdSql("c")} AS course_id,
                 COUNT(e.id)::int AS enrolled_count,
                 AVG(e.progress_percent)::float AS avg_progress
          FROM cohorts c
          INNER JOIN program_activities pa ON pa.id = c.activity_id
          LEFT JOIN enrollments e ON e.cohort_id = c.id
          WHERE pa.program_id = ANY($1::uuid[])
-         GROUP BY c.activity_id`,
+         GROUP BY 1`,
         [programIds]
       ),
       query<{ assignments_count: number; quizzes_count: number }>(
@@ -765,9 +773,9 @@ export async function getCoordinatorCoursesSummary(
   const appsByOpp = new Map(
     appsCountRes.rows.map((r) => [r.opportunity_id, Number(r.count)])
   );
-  const enrollByAct = new Map(
+  const enrollByCourse = new Map(
     enrollStatsRes.rows.map((r) => [
-      r.activity_id,
+      String(r.course_id),
       {
         enrolled: Number(r.enrolled_count ?? 0),
         avgProgress: Math.round(Number(r.avg_progress ?? 0)),
@@ -780,7 +788,7 @@ export async function getCoordinatorCoursesSummary(
     const publishStatus = String(
       o.publish_status || (o.status === "draft" ? "draft" : "published")
     );
-    const actStats = enrollByAct.get(String(o.activity_id)) ?? {
+    const actStats = enrollByCourse.get(String(o.id)) ?? {
       enrolled: 0,
       avgProgress: 0,
     };
@@ -793,6 +801,7 @@ export async function getCoordinatorCoursesSummary(
       programName: String(o.program_name ?? ""),
       activityId: String(o.activity_id),
       activityName: String(o.activity_name ?? ""),
+      cohortId: o.cohort_id ? String(o.cohort_id) : null,
       category: String(o.category),
       summary: String(o.summary),
       description: String(o.description),
@@ -2308,26 +2317,18 @@ export async function getCourseStructurePreview(
   const programId = String(course.program_id);
   assertProgramAccess(user, scope, programId);
 
-  // Resolve primary linked cohort (by activity_id or program_id)
+  // Resolve the cohort that delivers this course (same rule learners get)
   const cohortRes = await query<Record<string, unknown>>(
     `
       SELECT c.id, c.name, c.status::text AS status, c.start_date, c.end_date,
         (SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id) AS enrolled_count,
         COALESCE(ARRAY(SELECT cm.mentor_id::text FROM cohort_mentors cm WHERE cm.cohort_id = c.id), '{}') AS mentor_ids
       FROM cohorts c
-      INNER JOIN program_activities pa ON pa.id = c.activity_id
-      WHERE c.opportunity_id = $3::uuid
-         OR (
-           c.opportunity_id IS NULL
-           AND (
-             ($1::uuid IS NOT NULL AND c.activity_id = $1::uuid)
-             OR ($1::uuid IS NULL AND pa.program_id = $2::uuid)
-           )
-         )
-      ORDER BY (c.opportunity_id = $3::uuid) DESC NULLS LAST, c.start_date DESC
+      WHERE ${cohortCourseIdSql("c")} = $1::uuid
+      ORDER BY ${COURSE_COHORT_ORDER_SQL}
       LIMIT 1
     `,
-    [course.activity_id ?? null, programId, courseId]
+    [courseId]
   );
   const cohort = cohortRes.rows[0] ?? null;
   const cohortId = cohort ? String(cohort.id) : null;
@@ -2785,6 +2786,7 @@ export async function getCoordinatorCourseAnalytics(
         FROM quiz_attempts qa
         INNER JOIN course_quizzes q ON q.id = qa.quiz_id
         WHERE q.cohort_id = ANY($1::uuid[])
+          AND qa.grading_status <> '${QUIZ_IN_PROGRESS}'
           AND ($2::timestamptz IS NULL OR qa.submitted_at >= $2::timestamptz)
           AND ($3::timestamptz IS NULL OR qa.submitted_at <= ($3::timestamptz + INTERVAL '1 day'))
       `,

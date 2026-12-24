@@ -273,6 +273,10 @@ export interface StudentQuizItem {
   maxAttempts?: number;
   timeLimitMinutes?: number | null;
   allowAnswerReview?: boolean;
+  availability?: "not_open" | "open" | "closed";
+  availableFrom?: string | null;
+  inProgress?: boolean;
+  canStart?: boolean;
   questionCount: number;
   questions: StudentQuizQuestion[];
   latestAttempt: {
@@ -282,6 +286,9 @@ export interface StudentQuizItem {
     percentage?: number;
     passed: boolean;
     gradingStatus?: string;
+    resultsReleased?: boolean;
+    answersReleased?: boolean;
+    correctByQuestion?: Record<string, boolean>;
     feedback?: string | null;
     answers: Record<string, unknown>;
     submittedAt: string;

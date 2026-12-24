@@ -47,7 +47,11 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { StudentQuizDialog } from "@/features/student/StudentQuizDialog";
+import {
+  StudentQuizDialog,
+  quizActionLabel,
+  quizUnavailableLabel,
+} from "@/features/student/StudentQuizDialog";
 import {
   useStudentWorkspace,
   type StudentAssignmentItem,
@@ -1222,7 +1226,7 @@ export default function CourseClassroomPage() {
                               <p className="text-[11px] text-slate-500">
                                 {q.questionCount} questions · Pass {q.passingScore}%
                               </p>
-                              {q.latestAttempt && (
+                              {q.latestAttempt && q.latestAttempt.resultsReleased !== false && (
                                 <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                                   Latest: {q.latestAttempt.score}/{q.latestAttempt.maxScore}{" "}
                                   ({q.latestAttempt.passed ? "Passed" : "Not Passed"})
@@ -1239,19 +1243,20 @@ export default function CourseClassroomPage() {
                                     }}
                                     className="h-7 flex-1 text-xs"
                                   >
-                                    View Grade &amp; Answers
+                                    View Result
                                   </SecondaryButton>
                                 )}
                                 <PrimaryButton
                                   type="button"
                                   size="sm"
+                                  disabled={!quizActionLabel(q)}
                                   onClick={() => {
                                     setQuizDialogMode("take");
                                     setActiveQuiz(q);
                                   }}
                                   className="h-7 flex-1 text-xs"
                                 >
-                                  {q.latestAttempt ? "Retake Quiz" : "Take Quiz"}
+                                  {quizActionLabel(q) ?? quizUnavailableLabel(q)}
                                 </PrimaryButton>
                               </div>
                             </div>

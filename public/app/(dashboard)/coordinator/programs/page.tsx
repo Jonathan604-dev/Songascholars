@@ -715,7 +715,7 @@ export default function CoordinatorCoursesPage() {
                   const levelLabel = String(meta.level ?? "beginner");
                   const estHours = Number(meta.estimatedHours ?? 0);
                   const matchedCohort = scope.cohorts.find(
-                    (c) => c.activityId === course.activityId
+                    (c) => c.id === course.cohortId
                   );
                   const lessonCount = matchedCohort
                     ? courseLessons.filter((l) => l.cohortId === matchedCohort.id)

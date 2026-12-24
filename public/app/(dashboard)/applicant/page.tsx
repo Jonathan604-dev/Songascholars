@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Award,
@@ -18,7 +17,6 @@ import {
   Trophy,
   Video,
 } from "lucide-react";
-import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
@@ -29,10 +27,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useStudentWorkspace,
-  type StudentCatalogCourse,
 } from "@/features/student/useStudentWorkspace";
-import { liveLearningApi } from "@/lib/api/live-services";
-import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import { enrollLabel, useCourseEnrollment } from "@/features/student/useCourseEnrollment";
 import { formatDate } from "@/lib/utils/formatters";
 
 function StudentDashboardSkeleton() {
@@ -74,9 +70,7 @@ function formatDatePill(dateStr: string): { month: string; day: string } {
 }
 
 export default function ApplicantDashboardPage() {
-  const router = useRouter();
   const { user, data, loading, error, reload } = useStudentWorkspace();
-  const [enrollingId, setEnrollingId] = React.useState<string | null>(null);
 
   const enrolledCourses = data?.enrolledCourses ?? [];
   const catalogCourses = data?.catalogCourses ?? [];
@@ -94,26 +88,12 @@ export default function ApplicantDashboardPage() {
     [catalogCourses, enrolledCohortIds]
   );
 
-  const handleStartStudying = async (course: StudentCatalogCourse) => {
-    if (course.cohortId && enrolledCohortIds.has(course.cohortId)) {
-      router.push(`/applicant/my-courses/${course.cohortId}`);
-      return;
-    }
-    setEnrollingId(course.id);
-    try {
-      const res = await liveLearningApi.enrollInCourse(course.id);
-      await invalidateEntityCache("learning");
-      await reload(true);
-      toast.success(`You are enrolled in "${res.cohortName}". Starting classroom...`);
-      router.push(`/applicant/my-courses/${res.cohortId}`);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not start this course."
-      );
-    } finally {
-      setEnrollingId(null);
-    }
-  };
+  const {
+    startCourse: handleStartStudying,
+    enrollingId,
+    confirmationDialog,
+  } = useCourseEnrollment(enrolledCohortIds, reload);
+
   const materials = data?.materials ?? [];
   const sessions = data?.sessions ?? [];
   const attendanceRecords = data?.attendanceRecords ?? [];
@@ -673,7 +653,7 @@ export default function ApplicantDashboardPage() {
                                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#EF863E] disabled:opacity-60"
                                 >
                                   <PlayCircle className="h-3.5 w-3.5" />
-                                  <span>{isBusy ? "Starting..." : "Start Studying"}</span>
+                                  <span>{isBusy ? "Starting..." : enrollLabel(course)}</span>
                                 </button>
                               </div>
                             </div>
@@ -767,6 +747,7 @@ export default function ApplicantDashboardPage() {
             </div>
           </div>
         )}
+        {confirmationDialog}
       </DashboardShell>
     </DashboardRouteGuard>
   );

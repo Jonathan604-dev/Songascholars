@@ -75,6 +75,7 @@ export interface ManagedCourseRecord {
   programName: string;
   activityId: string;
   activityName: string;
+  cohortId?: string | null;
   category: string;
   summary: string;
   description: string;

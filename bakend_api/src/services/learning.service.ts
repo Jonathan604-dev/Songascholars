@@ -13,6 +13,20 @@ import {
   ValidationError,
 } from "../utils/errors.js";
 import { cacheService } from "./cache.service.js";
+import {
+  COURSE_COHORT_ORDER_SQL,
+  QUIZ_IN_PROGRESS,
+  assertCanSelfEnroll,
+  assertSeatAvailable,
+  cohortCourseIdSql,
+  effectiveMaxAttempts,
+  gradeQuizQuestion,
+  isAttemptExpired,
+  quizRelease,
+  quizWindow,
+  toLearnerQuestion,
+  type EnrollableCourse,
+} from "./course-rules.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface LearningServiceDeps {
@@ -2642,9 +2656,7 @@ export async function evaluateCourseCompletionRules(
              (
                SELECT o.course_meta_json
                FROM opportunities o
-               WHERE o.activity_id = c.activity_id OR o.program_id = pa.program_id
-               ORDER BY (o.activity_id = c.activity_id) DESC, o.updated_at DESC
-               LIMIT 1
+               WHERE o.id = ${cohortCourseIdSql("c")}
              ) AS course_meta_json
       FROM cohorts c
       INNER JOIN program_activities pa ON pa.id = c.activity_id
@@ -2696,6 +2708,7 @@ export async function evaluateCourseCompletionRules(
             SELECT MAX(qa.percentage)
             FROM quiz_attempts qa
             WHERE qa.quiz_id = q.id AND qa.participant_id = $2
+              AND qa.grading_status <> '${QUIZ_IN_PROGRESS}'
           )))::int AS avg_pct
         FROM course_quizzes q
         WHERE q.cohort_id = $1
@@ -3272,14 +3285,13 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
               (
                 SELECT c.id
                 FROM cohorts c
-                INNER JOIN program_activities pa ON pa.id = c.activity_id
-                WHERE pa.program_id = o.program_id
-                  AND (c.opportunity_id IS NULL OR c.opportunity_id = o.id)
+                WHERE ${cohortCourseIdSql("c")} = o.id
                 ORDER BY
-                  CASE WHEN c.opportunity_id = o.id THEN 0 ELSE 1 END ASC,
-                  CASE WHEN o.activity_id IS NOT NULL AND c.activity_id = o.activity_id THEN 0 ELSE 1 END ASC,
-                  CASE WHEN LOWER(c.name) = LOWER(o.title) THEN 0 ELSE 1 END ASC,
-                  c.created_at DESC
+                  EXISTS (
+                    SELECT 1 FROM enrollments me
+                    WHERE me.cohort_id = c.id AND me.participant_id = $1
+                  ) DESC,
+                  ${COURSE_COHORT_ORDER_SQL}
                 LIMIT 1
               ) AS cohort_id
        FROM opportunities o
@@ -3288,7 +3300,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
        WHERE o.status != 'draft'
          AND COALESCE(o.publish_status, 'published') = 'published'
        ORDER BY o.deadline ASC NULLS LAST, o.created_at DESC
-       LIMIT 100`
+       LIMIT 100`,
+      [user.id]
     ),
     query<Record<string, unknown>>(
       `SELECT a.id, a.reference, a.opportunity_id, a.program_id, a.status::text AS status,
@@ -3414,7 +3427,10 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       ? query<Record<string, unknown>>(
           `SELECT q.id, q.cohort_id, q.chapter_id, q.lesson_id, q.title, q.description, q.questions_json,
                   q.passing_score, q.max_attempts, q.time_limit_minutes,
-                  q.show_results_immediately, q.allow_answer_review, q.created_at, c.name AS cohort_name
+                  q.show_results_immediately, q.allow_answer_review, q.created_at, c.name AS cohort_name,
+                  q.available_from, q.available_until,
+                  (SELECT o.course_meta_json FROM opportunities o
+                   WHERE o.id = ${cohortCourseIdSql("c")}) AS course_meta_json
            FROM course_quizzes q
            INNER JOIN cohorts c ON c.id = q.cohort_id
            WHERE q.cohort_id = ANY($1::uuid[])
@@ -3424,7 +3440,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
     query<Record<string, unknown>>(
       `SELECT id, quiz_id, answers_json, score, max_score, percentage, passed,
-              grading_status, feedback, submitted_at
+              grading_status, feedback, submitted_at,
+              EXTRACT(EPOCH FROM (NOW() - submitted_at))::float AS elapsed_seconds
        FROM quiz_attempts
        WHERE participant_id = $1
        ORDER BY submitted_at DESC`,
@@ -3743,10 +3760,34 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     const rawQs = Array.isArray(q.questions_json)
       ? (q.questions_json as QuizQuestion[])
       : [];
-    const attempts = attemptsByQuiz.get(String(q.id)) ?? [];
+    const allAttempts = attemptsByQuiz.get(String(q.id)) ?? [];
+    const timeLimitMinutes = q.time_limit_minutes ? Number(q.time_limit_minutes) : null;
+    const attempts = allAttempts.filter((a) => a.grading_status !== QUIZ_IN_PROGRESS);
+    const inProgress = allAttempts.some(
+      (a) =>
+        a.grading_status === QUIZ_IN_PROGRESS &&
+        !isAttemptExpired(Number(a.elapsed_seconds ?? 0), timeLimitMinutes)
+    );
+    // An attempt whose time ran out still counts as used.
+    const attemptsCount = allAttempts.length - (inProgress ? 1 : 0);
     const latest = attempts[0] ?? null;
-    const allowReview = q.allow_answer_review !== false;
-    const canRevealAnswers = Boolean(latest) && allowReview;
+    const maxAttempts = effectiveMaxAttempts(
+      q.max_attempts,
+      q.course_meta_json as Record<string, unknown> | null
+    );
+    const availability = quizWindow(q.available_from, q.available_until);
+    const release = quizRelease({
+      usedAttempts: attemptsCount,
+      maxAttempts,
+      window: availability,
+      showResultsImmediately: q.show_results_immediately !== false,
+      allowAnswerReview: q.allow_answer_review !== false,
+      gradingStatus: latest ? String(latest.grading_status) : null,
+    });
+    // Timed or not-yet-open quizzes reveal their questions only when started.
+    const showQuestions =
+      Boolean(latest) || (!timeLimitMinutes && availability === "open");
+    const latestAnswers = (latest?.answers_json as Record<string, unknown>) ?? {};
 
     return {
       id: String(q.id),
@@ -3757,59 +3798,52 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       title: String(q.title),
       description: q.description ? String(q.description) : "",
       passingScore: Number(q.passing_score ?? 70),
-      maxAttempts: Number(q.max_attempts ?? 3),
-      timeLimitMinutes:
-        q.time_limit_minutes !== null && q.time_limit_minutes !== undefined
-          ? Number(q.time_limit_minutes)
-          : null,
-      allowAnswerReview: allowReview,
+      maxAttempts,
+      timeLimitMinutes,
+      allowAnswerReview: q.allow_answer_review !== false,
+      availability,
+      availableFrom: q.available_from
+        ? new Date(q.available_from as string | Date).toISOString()
+        : null,
+      inProgress,
+      canStart: inProgress || (availability === "open" && attemptsCount < maxAttempts),
       questionCount: rawQs.length,
-      questions: rawQs.map((item) => {
-        const qType = item.type ?? "multiple_choice";
-        const pairs = item.matchingPairs ?? [];
-        const matchingLeft = pairs.map((p) => p.left);
-        const matchingRightOptions = [...pairs.map((p) => p.right)].sort();
-        return {
-          id: item.id,
-          type: qType,
-          prompt: item.prompt,
-          options: item.options ?? [],
-          marks: Number(item.marks ?? 1),
-          ...(qType === "matching" ? { matchingLeft, matchingRightOptions } : {}),
-          // SECURITY: Never send answer keys before the learner submits an attempt
-          ...(canRevealAnswers
-            ? {
-                correctIndex: item.correctIndex ?? null,
-                correctIndices: item.correctIndices ?? null,
-                acceptedAnswers: item.acceptedAnswers ?? null,
-                matchingPairs: item.matchingPairs ?? null,
-                explanation: item.explanation ?? null,
-              }
-            : {}),
-        };
-      }),
+      questions: showQuestions
+        ? rawQs.map((item) => toLearnerQuestion(item, release.showAnswers))
+        : [],
       latestAttempt: latest
         ? {
             id: String(latest.id),
-            score: Number(latest.score ?? 0),
+            resultsReleased: release.showResults,
+            answersReleased: release.showAnswers,
+            score: release.showResults ? Number(latest.score ?? 0) : 0,
             maxScore: Number(latest.max_score ?? rawQs.length),
-            percentage:
-              Number(latest.percentage ?? 0) > 0
-                ? Number(latest.percentage)
-                : Number(latest.max_score ?? 0) > 0
-                ? Math.round(
-                    (Number(latest.score ?? 0) / Number(latest.max_score ?? 1)) *
-                      100
-                  )
-                : 0,
-            passed: Boolean(latest.passed),
+            percentage: !release.showResults
+              ? 0
+              : Number(latest.percentage ?? 0) > 0
+              ? Number(latest.percentage)
+              : Number(latest.max_score ?? 0) > 0
+              ? Math.round(
+                  (Number(latest.score ?? 0) / Number(latest.max_score ?? 1)) * 100
+                )
+              : 0,
+            passed: release.showResults && Boolean(latest.passed),
             gradingStatus: String(latest.grading_status ?? "auto_graded"),
-            feedback: latest.feedback ? String(latest.feedback) : null,
-            answers: (latest.answers_json as Record<string, unknown>) ?? {},
+            feedback:
+              release.showResults && latest.feedback ? String(latest.feedback) : null,
+            answers: latestAnswers,
+            correctByQuestion: release.showResults
+              ? Object.fromEntries(
+                  rawQs.map((item) => [
+                    item.id,
+                    gradeQuizQuestion(item, latestAnswers[item.id]).correct,
+                  ])
+                )
+              : {},
             submittedAt: String(latest.submitted_at),
           }
         : null,
-      attemptsCount: attempts.length,
+      attemptsCount,
     };
   });
 
@@ -4267,6 +4301,13 @@ export async function listQuizzes(
   user: AuthenticatedRequestUser,
   cohortId?: string
 ) {
+  // This list carries the answer key, so it is for staff only. Learners use the workspace.
+  if (user.role === "applicant" || user.role === "participant") {
+    throw new ForbiddenError("Quiz management is available to staff only");
+  }
+  if (!cohortId && user.role !== "admin" && user.role !== "super_admin") {
+    throw new ValidationError("cohortId is required");
+  }
   const { query } = getDeps();
   if (cohortId) {
     await assertCohortAccess(user, cohortId);
@@ -4275,7 +4316,7 @@ export async function listQuizzes(
     ? await query<Record<string, unknown>>(
         `
           SELECT q.*,
-            (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
+            (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.grading_status <> '${QUIZ_IN_PROGRESS}') AS attempt_count
           FROM course_quizzes q
           WHERE q.cohort_id = $1
           ORDER BY q.created_at ASC
@@ -4285,7 +4326,7 @@ export async function listQuizzes(
     : await query<Record<string, unknown>>(
         `
           SELECT q.*,
-            (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
+            (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.grading_status <> '${QUIZ_IN_PROGRESS}') AS attempt_count
           FROM course_quizzes q
           ORDER BY q.created_at DESC
           LIMIT 100
@@ -4469,7 +4510,7 @@ export async function updateQuiz(
       SET ${sets.join(", ")}
       WHERE id = $${params.length}
       RETURNING *,
-        (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = course_quizzes.id) AS attempt_count
+        (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = course_quizzes.id AND qa.grading_status <> '${QUIZ_IN_PROGRESS}') AS attempt_count
     `,
     params
   );
@@ -4536,7 +4577,7 @@ export async function listQuizResults(
              u.email AS learner_email
       FROM quiz_attempts qa
       INNER JOIN users u ON u.id = qa.participant_id
-      WHERE qa.quiz_id = $1
+      WHERE qa.quiz_id = $1 AND qa.grading_status <> '${QUIZ_IN_PROGRESS}'
       ORDER BY qa.submitted_at DESC
     `,
     [quiz.id]
@@ -4591,7 +4632,7 @@ export async function gradeQuizAttempt(
       SELECT qa.id, qa.quiz_id, q.cohort_id, qa.participant_id, qa.max_score, q.passing_score
       FROM quiz_attempts qa
       INNER JOIN course_quizzes q ON q.id = qa.quiz_id
-      WHERE qa.id = $1
+      WHERE qa.id = $1 AND qa.grading_status <> '${QUIZ_IN_PROGRESS}'
     `,
     [attemptId]
   );
@@ -4630,135 +4671,205 @@ export async function gradeQuizAttempt(
   return updated.rows[0];
 }
 
+interface QuizForAttempt extends Record<string, unknown> {
+  id: string;
+  cohort_id: string;
+  questions_json: QuizQuestion[];
+  passing_score: number;
+  max_attempts: number;
+  time_limit_minutes: number | null;
+  available_from: string | Date | null;
+  available_until: string | Date | null;
+  show_results_immediately: boolean | null;
+  allow_answer_review: boolean | null;
+  course_meta_json: Record<string, unknown> | null;
+}
+
+async function loadQuizForAttempt(
+  user: AuthenticatedRequestUser,
+  quizId: string
+): Promise<QuizForAttempt> {
+  const { query } = getDeps();
+  const res = await query<QuizForAttempt>(
+    `
+      SELECT q.id, q.cohort_id, q.questions_json, q.passing_score, q.max_attempts,
+             q.time_limit_minutes, q.available_from, q.available_until,
+             q.show_results_immediately, q.allow_answer_review,
+             (SELECT o.course_meta_json FROM opportunities o
+              WHERE o.id = ${cohortCourseIdSql("c")}) AS course_meta_json
+      FROM course_quizzes q
+      INNER JOIN cohorts c ON c.id = q.cohort_id
+      WHERE q.id = $1
+    `,
+    [quizId]
+  );
+  const quiz = res.rows[0];
+  if (!quiz) throw new NotFoundError("Quiz not found");
+  await assertCohortAccess(user, quiz.cohort_id);
+  return quiz;
+}
+
+/** Serialises one learner's requests for one quiz, then returns their attempts so far. */
+async function lockQuizAttempts(tx: QueryExecutor, quizId: string, userId: string) {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`quiz:${quizId}:${userId}`]);
+  const res = await tx.query<{
+    id: string;
+    attempt_number: number;
+    grading_status: string;
+    elapsed_seconds: number;
+  }>(
+    `
+      SELECT id, attempt_number, grading_status,
+             EXTRACT(EPOCH FROM (NOW() - submitted_at))::float AS elapsed_seconds
+      FROM quiz_attempts
+      WHERE quiz_id = $1 AND participant_id = $2
+    `,
+    [quizId, userId]
+  );
+  return {
+    total: res.rows.length,
+    inProgress: res.rows.find((r) => r.grading_status === QUIZ_IN_PROGRESS) ?? null,
+  };
+}
+
+function quizStartProblem(quiz: QuizForAttempt, usedAttempts: number): string | null {
+  const availability = quizWindow(quiz.available_from, quiz.available_until);
+  if (availability === "not_open") return "This quiz is not open yet";
+  if (availability === "closed") return "This quiz is closed";
+  const maxAttempts = effectiveMaxAttempts(quiz.max_attempts, quiz.course_meta_json);
+  if (usedAttempts >= maxAttempts) {
+    return `Maximum attempts (${maxAttempts}) reached for this quiz`;
+  }
+  return null;
+}
+
+const quizQuestions = (quiz: QuizForAttempt): QuizQuestion[] =>
+  Array.isArray(quiz.questions_json) ? quiz.questions_json : [];
+
+const CLOSE_EXPIRED_ATTEMPT_SQL =
+  "UPDATE quiz_attempts SET grading_status = 'auto_graded' WHERE id = $1";
+
+/**
+ * Starts (or resumes) an attempt. For timed quizzes the start time is stored, so
+ * reloading the page does not restart the clock and an abandoned attempt is used up.
+ */
+export async function startQuizAttempt(user: AuthenticatedRequestUser, quizId: string) {
+  const { transaction } = getDeps();
+  const quiz = await loadQuizForAttempt(user, quizId);
+  const questions = quizQuestions(quiz);
+  const limitSeconds = Number(quiz.time_limit_minutes ?? 0) * 60;
+
+  const outcome = await transaction(async (tx) => {
+    const { total, inProgress } = await lockQuizAttempts(tx, quiz.id, user.id);
+    if (inProgress) {
+      const elapsed = Number(inProgress.elapsed_seconds);
+      if (!isAttemptExpired(elapsed, quiz.time_limit_minutes)) {
+        return { problem: null, elapsed };
+      }
+      await tx.query(CLOSE_EXPIRED_ATTEMPT_SQL, [inProgress.id]);
+    }
+    const problem = quizStartProblem(quiz, total);
+    if (!problem && limitSeconds > 0) {
+      const maxScore = Math.max(1, Math.round(computeQuizTotalMarks(questions)));
+      await tx.query(
+        `
+          INSERT INTO quiz_attempts (
+            quiz_id, participant_id, attempt_number, answers_json,
+            score, max_score, percentage, passed, grading_status
+          )
+          VALUES ($1, $2, $3, '{}'::jsonb, 0, $4, 0, FALSE, $5)
+        `,
+        [quiz.id, user.id, total + 1, maxScore, QUIZ_IN_PROGRESS]
+      );
+    }
+    return { problem, elapsed: 0 };
+  });
+
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${user.id}`],
+    entity: "learning",
+    scope: "user",
+  });
+  if (outcome.problem) throw new ValidationError(outcome.problem);
+
+  return {
+    secondsRemaining:
+      limitSeconds > 0 ? Math.max(0, Math.round(limitSeconds - outcome.elapsed)) : null,
+    questions: questions.map((q) => toLearnerQuestion(q, false)),
+  };
+}
+
 export async function attemptQuiz(
   user: AuthenticatedRequestUser,
   quizId: string,
   answers: Record<string, unknown>
 ) {
-  const { query } = getDeps();
+  const { transaction } = getDeps();
+  const quiz = await loadQuizForAttempt(user, quizId);
 
-  const qRes = await query<{
-    id: string;
-    cohort_id: string;
-    questions_json: QuizQuestion[];
-    passing_score: number;
-    max_attempts: number;
-  }>(
-    "SELECT id, cohort_id, questions_json, passing_score, max_attempts FROM course_quizzes WHERE id = $1",
-    [quizId]
-  );
-  const quiz = qRes.rows[0];
-  if (!quiz) throw new NotFoundError("Quiz not found");
-  await assertCohortAccess(user, quiz.cohort_id);
-
-  const priorRes = await query<{ count: number }>(
-    "SELECT COUNT(*)::int AS count FROM quiz_attempts WHERE quiz_id = $1 AND participant_id = $2",
-    [quiz.id, user.id]
-  );
-  const priorAttempts = priorRes.rows[0]?.count ?? 0;
-  const maxAttempts = Number(quiz.max_attempts ?? 3);
-  if (priorAttempts >= maxAttempts) {
-    throw new ValidationError(
-      `Maximum attempts (${maxAttempts}) reached for this quiz`
-    );
-  }
-
-  const questions = Array.isArray(quiz.questions_json) ? quiz.questions_json : [];
-  let maxScore = 0;
-  let score = 0;
-  let needsManualGrading = false;
-
-  const review = questions.map((q) => {
-    const qType = q.type ?? "multiple_choice";
+  const graded = quizQuestions(quiz).map((q) => {
     const marks = Number(q.marks ?? 1);
-    maxScore += marks;
-    const rawAns = answers[q.id];
-    let correct = false;
-
-    if (qType === "multiple_choice" || qType === "true_false") {
-      correct = typeof rawAns === "number" && rawAns === q.correctIndex;
-    } else if (qType === "multi_select") {
-      const expected = [...(q.correctIndices ?? [])].sort((a, b) => a - b);
-      const selected = Array.isArray(rawAns)
-        ? [...rawAns.map((n) => Number(n))].sort((a, b) => a - b)
-        : [];
-      correct =
-        expected.length > 0 &&
-        expected.length === selected.length &&
-        expected.every((v, i) => v === selected[i]);
-    } else if (qType === "fill_blank") {
-      const text = typeof rawAns === "string" ? rawAns.trim().toLowerCase() : "";
-      const accepted = (q.acceptedAnswers ?? []).map((a) => a.trim().toLowerCase());
-      correct = text.length > 0 && accepted.includes(text);
-    } else if (qType === "short_answer") {
-      const accepted = (q.acceptedAnswers ?? []).map((a) => a.trim().toLowerCase());
-      if (accepted.length > 0) {
-        const text = typeof rawAns === "string" ? rawAns.trim().toLowerCase() : "";
-        correct = text.length > 0 && accepted.includes(text);
-      } else {
-        needsManualGrading = true;
-      }
-    } else if (qType === "matching") {
-      const pairs = q.matchingPairs ?? [];
-      const submittedMap =
-        rawAns && typeof rawAns === "object"
-          ? (rawAns as Record<string, string>)
-          : {};
-      correct =
-        pairs.length > 0 &&
-        pairs.every(
-          (p) =>
-            (submittedMap[p.left] ?? "").trim().toLowerCase() ===
-            p.right.trim().toLowerCase()
-        );
-    }
-
-    if (correct) score += marks;
-
-    return {
-      questionId: q.id,
-      type: qType,
-      prompt: q.prompt,
-      options: q.options ?? [],
-      selectedAnswer: rawAns ?? null,
-      correctIndex: q.correctIndex ?? null,
-      correctIndices: q.correctIndices ?? null,
-      acceptedAnswers: q.acceptedAnswers ?? null,
-      matchingPairs: q.matchingPairs ?? null,
-      correct,
-      marksAwarded: correct ? marks : 0,
-      maxMarks: marks,
-      explanation: q.explanation ?? null,
-    };
+    const { correct, needsManual } = gradeQuizQuestion(q, answers[q.id]);
+    return { q, marks, correct, needsManual };
   });
-
-  const roundedScore = Math.round(score);
-  const roundedMax = Math.max(1, Math.round(maxScore));
+  const roundedScore = Math.round(
+    graded.reduce((sum, g) => sum + (g.correct ? g.marks : 0), 0)
+  );
+  const roundedMax = Math.max(
+    1,
+    Math.round(graded.reduce((sum, g) => sum + g.marks, 0))
+  );
   const pct = Math.round((roundedScore / roundedMax) * 100);
+  const needsManualGrading = graded.some((g) => g.needsManual);
   const passed = !needsManualGrading && pct >= Number(quiz.passing_score ?? 70);
   const gradingStatus = needsManualGrading ? "pending_manual" : "auto_graded";
 
-  const saved = await query(
-    `
-      INSERT INTO quiz_attempts (
-        quiz_id, participant_id, attempt_number, answers_json,
-        score, max_score, percentage, passed, grading_status
-      )
-      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)
-      RETURNING *
-    `,
-    [
-      quiz.id,
-      user.id,
-      priorAttempts + 1,
+  const outcome = await transaction(async (tx) => {
+    const { total, inProgress } = await lockQuizAttempts(tx, quiz.id, user.id);
+    const values = [
       JSON.stringify(answers),
       roundedScore,
       roundedMax,
       pct,
       passed,
       gradingStatus,
-    ]
-  );
+    ];
+
+    if (inProgress) {
+      if (isAttemptExpired(Number(inProgress.elapsed_seconds), quiz.time_limit_minutes)) {
+        await tx.query(CLOSE_EXPIRED_ATTEMPT_SQL, [inProgress.id]);
+        return { problem: "Time is up. This attempt was closed without a score." };
+      }
+      await tx.query(
+        `
+          UPDATE quiz_attempts
+          SET answers_json = $1::jsonb, score = $2, max_score = $3, percentage = $4,
+              passed = $5, grading_status = $6, submitted_at = NOW()
+          WHERE id = $7
+        `,
+        [...values, inProgress.id]
+      );
+      return { problem: null, used: total, attemptId: inProgress.id };
+    }
+
+    const problem = quizStartProblem(quiz, total);
+    if (problem) return { problem };
+    if (Number(quiz.time_limit_minutes ?? 0) > 0) {
+      return { problem: "This quiz is timed. Please start it before submitting answers." };
+    }
+    const saved = await tx.query<{ id: string }>(
+      `
+        INSERT INTO quiz_attempts (
+          answers_json, score, max_score, percentage, passed, grading_status,
+          quiz_id, participant_id, attempt_number
+        )
+        VALUES ($1::jsonb, $2, $3, $4, $5, $6, $7, $8, $9)
+        RETURNING id
+      `,
+      [...values, quiz.id, user.id, total + 1]
+    );
+    return { problem: null, used: total + 1, attemptId: saved.rows[0]?.id };
+  });
 
   realtimeService.broadcastInvalidation({
     rooms: [`user:${user.id}`, `cohort:${quiz.cohort_id}`],
@@ -4766,15 +4877,36 @@ export async function attemptQuiz(
     scope: "cohort",
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
+  if (outcome.problem) throw new ValidationError(outcome.problem);
+
+  const release = quizRelease({
+    usedAttempts: Number(outcome.used ?? 1),
+    maxAttempts: effectiveMaxAttempts(quiz.max_attempts, quiz.course_meta_json),
+    window: quizWindow(quiz.available_from, quiz.available_until),
+    showResultsImmediately: quiz.show_results_immediately !== false,
+    allowAnswerReview: quiz.allow_answer_review !== false,
+    gradingStatus,
+  });
 
   return {
-    attempt: saved.rows[0],
-    score: roundedScore,
-    maxScore: roundedMax,
-    percent: pct,
-    passed,
+    attemptId: outcome.attemptId ?? null,
+    resultsReleased: release.showResults,
+    answersReleased: release.showAnswers,
     gradingStatus,
-    review,
+    maxScore: roundedMax,
+    score: release.showResults ? roundedScore : 0,
+    percent: release.showResults ? pct : 0,
+    passed: release.showResults && passed,
+    review: release.showResults
+      ? graded.map(({ q, marks, correct }) => ({
+          ...toLearnerQuestion(q, release.showAnswers),
+          questionId: q.id,
+          selectedAnswer: answers[q.id] ?? null,
+          correct,
+          marksAwarded: correct ? marks : 0,
+          maxMarks: marks,
+        }))
+      : [],
   };
 }
 
@@ -4890,7 +5022,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
                  q.questions_json, q.created_at,
                  c.name AS cohort_name,
                  cc.title AS chapter_title,
-                 (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count,
+                 (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.grading_status <> '${QUIZ_IN_PROGRESS}') AS attempt_count,
                  (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.grading_status = 'pending_manual') AS pending_manual_count
           FROM course_quizzes q
           INNER JOIN cohorts c ON c.id = q.cohort_id
@@ -4973,6 +5105,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
           INNER JOIN cohorts c ON c.id = q.cohort_id
           INNER JOIN users u ON u.id = qa.participant_id
           WHERE q.cohort_id = ANY($1::uuid[])
+            AND qa.grading_status <> '${QUIZ_IN_PROGRESS}'
           ORDER BY
             CASE WHEN qa.grading_status = 'pending_manual' THEN 0 ELSE 1 END ASC,
             qa.submitted_at DESC
@@ -5157,102 +5290,134 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
  */
 export async function enrollInCatalogCourse(
   user: AuthenticatedRequestUser,
-  opportunityId: string
+  opportunityId: string,
+  confirmEligibility = false
 ) {
-  const { query } = getDeps();
-
-  const oppRes = await query<{
-    id: string;
-    title: string;
-    program_id: string;
-    activity_id: string | null;
-    location: string | null;
-    program_name: string;
-  }>(
-    `
-      SELECT o.id, o.title, o.program_id, o.activity_id, o.location, p.name AS program_name
-      FROM opportunities o
-      INNER JOIN programs p ON p.id = o.program_id
-      WHERE o.id = $1
-        AND o.status != 'draft'
-        AND COALESCE(o.publish_status, 'published') = 'published'
-    `,
-    [opportunityId]
-  );
-
-  const opp = oppRes.rows[0];
-  if (!opp) {
-    throw new NotFoundError("Published course not found");
+  if (user.role !== "applicant" && user.role !== "participant") {
+    throw new ForbiddenError("Only learners can enrol in courses");
   }
+  const { transaction } = getDeps();
 
-  // Resolve the best matching cohort for this course
-  const cohortRes = await query<{ id: string; name: string }>(
-    `
-      SELECT c.id, c.name
-      FROM cohorts c
-      INNER JOIN program_activities pa ON pa.id = c.activity_id
-      WHERE pa.program_id = $1
-        AND (c.opportunity_id IS NULL OR c.opportunity_id = $4::uuid)
-      ORDER BY
-        CASE WHEN c.opportunity_id = $4::uuid THEN 0 ELSE 1 END ASC,
-        CASE WHEN $2::uuid IS NOT NULL AND c.activity_id = $2::uuid THEN 0 ELSE 1 END ASC,
-        CASE WHEN LOWER(c.name) = LOWER($3) THEN 0 ELSE 1 END ASC,
-        c.created_at DESC
-      LIMIT 1
-    `,
-    [opp.program_id, opp.activity_id, opp.title, opp.id]
-  );
-
-  let cohortId = cohortRes.rows[0]?.id ?? null;
-  let cohortName = cohortRes.rows[0]?.name ?? opp.title;
-
-  if (!cohortId) {
-    let activityId = opp.activity_id;
-    if (!activityId) {
-      const actRes = await query<{ id: string }>(
-        "SELECT id FROM program_activities WHERE program_id = $1 ORDER BY created_at ASC LIMIT 1",
-        [opp.program_id]
-      );
-      if (actRes.rows[0]?.id) {
-        activityId = actRes.rows[0].id;
-      } else {
-        const createdAct = await query<{ id: string }>(
-          `
-            INSERT INTO program_activities (program_id, name, type, description, status)
-            VALUES ($1, $2, 'course', $3, 'active')
-            RETURNING id
-          `,
-          [opp.program_id, opp.title, `Self-paced course activity for ${opp.title}`]
-        );
-        activityId = createdAct.rows[0]!.id;
+  const result = await transaction(async (tx) => {
+    // Locking the course row keeps the seat count correct under simultaneous enrolments.
+    const oppRes = await tx.query<
+      EnrollableCourse & {
+        id: string;
+        title: string;
+        program_id: string;
+        activity_id: string;
+        location: string | null;
+        program_name: string;
       }
+    >(
+      `
+        SELECT o.id, o.title, o.program_id, o.activity_id, o.location,
+               o.status::text AS status, o.opens_at, o.deadline, o.age_min, o.age_max,
+               o.gender_focus::text AS gender_focus, o.course_meta_json,
+               p.name AS program_name
+        FROM opportunities o
+        INNER JOIN programs p ON p.id = o.program_id
+        WHERE o.id = $1
+          AND o.status != 'draft'
+          AND COALESCE(o.publish_status, 'published') = 'published'
+        FOR UPDATE OF o
+      `,
+      [opportunityId]
+    );
+    const opp = oppRes.rows[0];
+    if (!opp) throw new NotFoundError("Published course not found");
+
+    const cohortRes = await tx.query<{
+      id: string;
+      name: string;
+      capacity: number;
+      active_count: number;
+      enrolled: boolean;
+    }>(
+      `
+        SELECT c.id, c.name, c.capacity,
+               (SELECT COUNT(*)::int FROM enrollments e
+                WHERE e.cohort_id = c.id AND e.status = 'active') AS active_count,
+               EXISTS (
+                 SELECT 1 FROM enrollments me
+                 WHERE me.cohort_id = c.id AND me.participant_id = $2
+               ) AS enrolled
+        FROM cohorts c
+        WHERE ${cohortCourseIdSql("c")} = $1::uuid
+        ORDER BY enrolled DESC, ${COURSE_COHORT_ORDER_SQL}
+        LIMIT 1
+      `,
+      [opp.id, user.id]
+    );
+    let cohort = cohortRes.rows[0] ?? null;
+    if (cohort?.enrolled) {
+      return { cohortId: cohort.id, cohortName: cohort.name, programName: opp.program_name };
     }
 
-    const createdCohort = await query<{ id: string; name: string }>(
+    const learnerRes = await tx.query<{
+      date_of_birth: string | null;
+      declared_gender: string | null;
+    }>(
       `
-        INSERT INTO cohorts (activity_id, name, start_date, end_date, location, capacity, status, opportunity_id)
-        VALUES ($1, $2, CURRENT_DATE, CURRENT_DATE + INTERVAL '180 days', $3, 500, 'in_progress', $4)
-        RETURNING id, name
+        SELECT u.date_of_birth::text AS date_of_birth,
+               (SELECT a.personal_info->>'gender' FROM applications a
+                WHERE a.applicant_id = u.id AND a.personal_info->>'gender' IS NOT NULL
+                ORDER BY a.updated_at DESC LIMIT 1) AS declared_gender
+        FROM users u
+        WHERE u.id = $1
       `,
-      [activityId, opp.title, opp.location || "Online / Kigali", opp.id]
+      [user.id]
     );
-    cohortId = createdCohort.rows[0]!.id;
-    cohortName = createdCohort.rows[0]!.name;
-  }
+    assertCanSelfEnroll(
+      opp,
+      {
+        dateOfBirth: learnerRes.rows[0]?.date_of_birth ?? null,
+        declaredGender: learnerRes.rows[0]?.declared_gender ?? null,
+      },
+      confirmEligibility
+    );
 
-  await query(
-    `
-      INSERT INTO enrollments (cohort_id, participant_id, status, progress_percent)
-      VALUES ($1, $2, 'active', 0)
-      ON CONFLICT (cohort_id, participant_id) DO NOTHING
-    `,
-    [cohortId, user.id]
-  );
+    if (cohort) {
+      assertSeatAvailable(
+        opp.course_meta_json,
+        Number(cohort.capacity),
+        Number(cohort.active_count)
+      );
+    } else {
+      // The course has no classroom yet, so give it its own instead of sharing one.
+      const maxLearners = Number(opp.course_meta_json?.maxLearners ?? 0);
+      const created = await tx.query<{ id: string; name: string }>(
+        `
+          INSERT INTO cohorts (activity_id, name, start_date, end_date, location, capacity, status, opportunity_id)
+          VALUES ($1, $2, CURRENT_DATE, CURRENT_DATE + INTERVAL '180 days', $3, $4, 'in_progress', $5)
+          RETURNING id, name
+        `,
+        [
+          opp.activity_id,
+          opp.title,
+          opp.location || "Online / Kigali",
+          maxLearners > 0 ? maxLearners : 500,
+          opp.id,
+        ]
+      );
+      cohort = { ...created.rows[0]!, capacity: 0, active_count: 0, enrolled: false };
+    }
+
+    await tx.query(
+      `
+        INSERT INTO enrollments (cohort_id, participant_id, status, progress_percent)
+        VALUES ($1, $2, 'active', 0)
+        ON CONFLICT (cohort_id, participant_id) DO NOTHING
+      `,
+      [cohort.id, user.id]
+    );
+    return { cohortId: cohort.id, cohortName: cohort.name, programName: opp.program_name };
+  });
 
   realtimeService.broadcastInvalidation({
     rooms: [
       `user:${user.id}`,
-      `cohort:${cohortId}`,
+      `cohort:${result.cohortId}`,
       "role:coordinator",
       "role:manager",
     ],
@@ -5261,10 +5426,5 @@ export async function enrollInCatalogCourse(
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
 
-  return {
-    enrolled: true,
-    cohortId,
-    cohortName,
-    programName: opp.program_name,
-  };
+  return { enrolled: true, ...result };
 }

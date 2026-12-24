@@ -46,6 +46,8 @@ export interface QuizReviewEntry {
 }
 
 export interface QuizGradeResult {
+  resultsReleased: boolean;
+  answersReleased: boolean;
   score: number;
   maxScore: number;
   percent: number;
@@ -122,41 +124,12 @@ function buildReviewFromLatestAttempt(quiz: StudentQuizItem): QuizGradeResult | 
   const latest = quiz.latestAttempt;
   if (!latest) return null;
 
-  const review: QuizReviewEntry[] = quiz.questions.map((q: StudentQuizQuestion) => {
+  const resultsReleased = latest.resultsReleased !== false;
+  const review: QuizReviewEntry[] = (resultsReleased ? quiz.questions : []).map((q: StudentQuizQuestion) => {
     const qType = q.type ?? "multiple_choice";
     const rawAns = latest.answers?.[q.id] ?? null;
     const maxMarks = Number(q.marks ?? 1);
-    let correct = false;
-
-    if (qType === "multiple_choice" || qType === "true_false") {
-      correct = typeof rawAns === "number" && rawAns === q.correctIndex;
-    } else if (qType === "multi_select") {
-      const expected = [...(q.correctIndices ?? [])].sort((a, b) => a - b);
-      const selected = Array.isArray(rawAns)
-        ? [...rawAns.map((n) => Number(n))].sort((a, b) => a - b)
-        : [];
-      correct =
-        expected.length > 0 &&
-        expected.length === selected.length &&
-        expected.every((v, i) => v === selected[i]);
-    } else if (qType === "fill_blank" || qType === "short_answer") {
-      const accepted = (q.acceptedAnswers ?? []).map((a) => a.trim().toLowerCase());
-      const text = typeof rawAns === "string" ? rawAns.trim().toLowerCase() : "";
-      correct = accepted.length > 0 && text.length > 0 && accepted.includes(text);
-    } else if (qType === "matching") {
-      const pairs = q.matchingPairs ?? [];
-      const submittedMap =
-        rawAns && typeof rawAns === "object"
-          ? (rawAns as Record<string, string>)
-          : {};
-      correct =
-        pairs.length > 0 &&
-        pairs.every(
-          (p) =>
-            (submittedMap[p.left] ?? "").trim().toLowerCase() ===
-            p.right.trim().toLowerCase()
-        );
-    }
+    const correct = Boolean(latest.correctByQuestion?.[q.id]);
 
     return {
       questionId: q.id,
@@ -180,6 +153,8 @@ function buildReviewFromLatestAttempt(quiz: StudentQuizItem): QuizGradeResult | 
     (latest.maxScore > 0 ? Math.round((latest.score / latest.maxScore) * 100) : 0);
 
   return {
+    resultsReleased,
+    answersReleased: Boolean(latest.answersReleased),
     score: latest.score,
     maxScore: latest.maxScore,
     percent,
@@ -188,6 +163,27 @@ function buildReviewFromLatestAttempt(quiz: StudentQuizItem): QuizGradeResult | 
     feedback: latest.feedback ?? null,
     review,
   };
+}
+
+function formatClock(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
+/** Label for the button that opens a quiz, or null when it cannot be taken now. */
+export function quizActionLabel(quiz: StudentQuizItem): string | null {
+  if (quiz.inProgress) return "Resume Quiz";
+  if (quiz.canStart === false) return null;
+  return quiz.latestAttempt ? "Retake Quiz" : "Take Quiz";
+}
+
+export function quizUnavailableLabel(quiz: StudentQuizItem): string {
+  if (quiz.availability === "not_open") {
+    return quiz.availableFrom
+      ? `Opens ${new Date(quiz.availableFrom).toLocaleString()}`
+      : "Not open yet";
+  }
+  return quiz.availability === "closed" ? "Quiz closed" : "No attempts left";
 }
 
 export function StudentQuizDialog({
@@ -201,7 +197,22 @@ export function StudentQuizDialog({
   const [submitting, setSubmitting] = React.useState(false);
   const [gradeResult, setGradeResult] = React.useState<QuizGradeResult | null>(null);
 
+  // Questions of timed quizzes arrive only once the learner starts the clock.
+  const [started, setStarted] = React.useState<{
+    questions: StudentQuizQuestion[];
+    endsAt: number | null;
+  } | null>(null);
+  const [starting, setStarting] = React.useState(false);
+  const [secondsLeft, setSecondsLeft] = React.useState<number | null>(null);
+  const [submittedHere, setSubmittedHere] = React.useState(0);
+
+  const needsStart = Boolean(quiz?.timeLimitMinutes) && !started;
+  const questions = started?.questions ?? quiz?.questions ?? [];
+
   React.useEffect(() => {
+    setStarted(null);
+    setSecondsLeft(null);
+    setSubmittedHere(0);
     if (!quiz) return;
     setAnswers({});
     if (initialMode === "review" && quiz.latestAttempt) {
@@ -213,14 +224,34 @@ export function StudentQuizDialog({
     }
   }, [quiz?.id, initialMode]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStart = async () => {
     if (!quiz) return;
+    setStarting(true);
+    try {
+      const res = await liveLearningApi.startQuiz(quiz.id);
+      setSecondsLeft(res.secondsRemaining);
+      setStarted({
+        questions: res.questions,
+        endsAt:
+          res.secondsRemaining === null
+            ? null
+            : Date.now() + res.secondsRemaining * 1000,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not start quiz.");
+      await onSubmitted();
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const submitAnswers = async () => {
+    if (!quiz || submitting) return;
     setSubmitting(true);
     try {
       const res = await liveLearningApi.attemptQuiz(quiz.id, answers);
       const mappedReview: QuizReviewEntry[] = (res.review ?? []).map((r) => {
-        const qMeta = quiz.questions.find((q) => q.id === r.questionId);
+        const qMeta = questions.find((q) => q.id === r.questionId);
         return {
           questionId: r.questionId,
           type: r.type ?? qMeta?.type ?? "multiple_choice",
@@ -238,7 +269,13 @@ export function StudentQuizDialog({
         };
       });
 
+      const resultsReleased = res.resultsReleased !== false;
+      setStarted(null);
+      setSecondsLeft(null);
+      setSubmittedHere((n) => n + 1);
       setGradeResult({
+        resultsReleased,
+        answersReleased: Boolean(res.answersReleased),
         score: res.score,
         maxScore: res.maxScore,
         percent: res.percent,
@@ -249,11 +286,13 @@ export function StudentQuizDialog({
       setMode("review");
 
       toast.success(
-        res.gradingStatus === "pending_manual"
+        !resultsReleased
+          ? "Quiz submitted. Your results will be released later."
+          : res.gradingStatus === "pending_manual"
           ? `Quiz submitted! Auto-graded portion: ${res.score}/${res.maxScore}. Short answers pending instructor review.`
           : res.passed
           ? `Quiz passed! Score: ${res.score}/${res.maxScore} (${res.percent}%).`
-          : `Quiz graded: ${res.score}/${res.maxScore} (${res.percent}%). Review your answers below.`
+          : `Quiz graded: ${res.score}/${res.maxScore} (${res.percent}%).`
       );
       await onSubmitted();
     } catch (err) {
@@ -265,9 +304,35 @@ export function StudentQuizDialog({
     }
   };
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitAnswers();
+  };
+
+  // Tick the countdown and submit whatever is filled in when it reaches zero.
+  const submitRef = React.useRef(submitAnswers);
+  React.useEffect(() => {
+    submitRef.current = submitAnswers;
+  });
+  const endsAt = started?.endsAt ?? null;
+  React.useEffect(() => {
+    if (endsAt === null) return;
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left === 0) {
+        clearInterval(timer);
+        void submitRef.current();
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [endsAt]);
+
   const canRetake =
     quiz !== null &&
-    (quiz.maxAttempts === undefined || quiz.attemptsCount < quiz.maxAttempts);
+    (quiz.availability ?? "open") === "open" &&
+    (quiz.maxAttempts === undefined ||
+      quiz.attemptsCount + submittedHere < quiz.maxAttempts);
 
   return (
     <Dialog
@@ -284,14 +349,53 @@ export function StudentQuizDialog({
           </DialogTitle>
           <DialogDescription>
             {mode === "take"
-              ? `Passing score: ${quiz?.passingScore ?? 70}% · Submit to receive your automatic grade and answer review.`
-              : `Automatic Grade & Answer Review · Passing score: ${quiz?.passingScore ?? 70}%`}
+              ? `Passing score: ${quiz?.passingScore ?? 70}%`
+              : `Quiz result · Passing score: ${quiz?.passingScore ?? 70}%`}
           </DialogDescription>
         </DialogHeader>
 
-        {quiz && mode === "take" && (
+        {quiz && mode === "take" && needsStart && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-[#14265B] dark:border-amber-800 dark:bg-amber-950/30 dark:text-slate-100">
+              <Clock className="h-5 w-5 shrink-0 text-amber-600" />
+              <p>
+                {quiz.inProgress
+                  ? "This attempt has already started and the clock is still running."
+                  : `You have ${quiz.timeLimitMinutes} minutes for ${quiz.questionCount} questions. The clock keeps running if you close this window, and starting uses one attempt.`}
+              </p>
+            </div>
+            <DialogFooter>
+              <SecondaryButton type="button" onClick={onClose}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton
+                type="button"
+                disabled={starting}
+                onClick={() => void handleStart()}
+              >
+                {starting ? "Starting..." : quiz.inProgress ? "Resume Quiz" : "Start Quiz"}
+              </PrimaryButton>
+            </DialogFooter>
+          </div>
+        )}
+
+        {quiz && mode === "take" && !needsStart && (
           <form onSubmit={handleSubmit} className="space-y-4">
-            {quiz.questions.map((q, idx) => {
+            {secondsLeft !== null && (
+              <div
+                role="timer"
+                className={cn(
+                  "sticky top-0 z-10 flex items-center justify-center gap-2 rounded-lg border bg-white py-2 text-sm font-bold dark:bg-slate-950",
+                  secondsLeft <= 60
+                    ? "border-red-300 text-red-700 dark:text-red-300"
+                    : "border-slate-200 text-[#14265B] dark:border-slate-700 dark:text-slate-100"
+                )}
+              >
+                <Clock className="h-4 w-4" />
+                <span>Time left: {formatClock(secondsLeft)}</span>
+              </div>
+            )}
+            {questions.map((q, idx) => {
               const qType = q.type ?? "multiple_choice";
               return (
                 <div
@@ -453,7 +557,7 @@ export function StudentQuizDialog({
                 Cancel
               </SecondaryButton>
               <PrimaryButton type="submit" disabled={submitting}>
-                {submitting ? "Grading..." : "Submit & See Grade"}
+                {submitting ? "Submitting..." : "Submit Quiz"}
               </PrimaryButton>
             </DialogFooter>
           </form>
@@ -461,7 +565,24 @@ export function StudentQuizDialog({
 
         {quiz && mode === "review" && gradeResult && (
           <div className="space-y-4">
+            {!gradeResult.resultsReleased && (
+              <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-[#14265B] dark:border-amber-800 dark:bg-amber-950/30 dark:text-slate-100">
+                <Clock className="h-5 w-5 shrink-0 text-amber-600" />
+                <p>
+                  Your answers are submitted. Results are released when the quiz closes or
+                  you have no attempts left.
+                </p>
+              </div>
+            )}
+            {gradeResult.resultsReleased &&
+              !gradeResult.answersReleased &&
+              quiz.allowAnswerReview !== false && (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Correct answers appear when the quiz closes or you have no attempts left.
+                </p>
+              )}
             {/* Automatic Grade Summary Banner */}
+            {gradeResult.resultsReleased && (
             <div
               className={cn(
                 "rounded-xl border p-4 flex flex-wrap items-center justify-between gap-4",
@@ -508,6 +629,7 @@ export function StudentQuizDialog({
                 </span>
               </div>
             </div>
+            )}
 
             {gradeResult.feedback && (
               <div className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30 p-3 text-xs text-blue-900 dark:text-blue-200">
@@ -572,6 +694,7 @@ export function StudentQuizDialog({
                       </p>
                     </div>
 
+                    {gradeResult.answersReleased && (
                     <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-950 p-2.5">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                         Correct Answer
@@ -580,6 +703,7 @@ export function StudentQuizDialog({
                         {formatCorrectDisplay(entry)}
                       </p>
                     </div>
+                    )}
                   </div>
 
                   {entry.explanation && (

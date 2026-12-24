@@ -26,7 +26,11 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { StudentQuizDialog } from "@/features/student/StudentQuizDialog";
+import {
+  StudentQuizDialog,
+  quizActionLabel,
+  quizUnavailableLabel,
+} from "@/features/student/StudentQuizDialog";
 import {
   useStudentWorkspace,
   type StudentAssignmentItem,
@@ -272,7 +276,7 @@ export default function ApplicantAssignmentsPage() {
                             {q.questionCount} questions
                           </Badge>
                           <Badge variant="outline">{q.cohortName}</Badge>
-                          {q.latestAttempt && (
+                          {q.latestAttempt && q.latestAttempt.resultsReleased !== false && (
                             <Badge variant="default">
                               Last Score: {q.latestAttempt.score}/
                               {q.latestAttempt.maxScore} (
@@ -298,17 +302,18 @@ export default function ApplicantAssignmentsPage() {
                               setActiveQuiz(q);
                             }}
                           >
-                            View Grade &amp; Answers
+                            View Result
                           </SecondaryButton>
                         )}
                         <PrimaryButton
                           size="sm"
+                          disabled={!quizActionLabel(q)}
                           onClick={() => {
                             setQuizDialogMode("take");
                             setActiveQuiz(q);
                           }}
                         >
-                          {q.latestAttempt ? "Retake Quiz" : "Take Quiz"}
+                          {quizActionLabel(q) ?? quizUnavailableLabel(q)}
                         </PrimaryButton>
                       </div>
                     </div>

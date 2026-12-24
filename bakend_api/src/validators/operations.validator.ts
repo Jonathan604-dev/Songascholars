@@ -132,6 +132,7 @@ export const createOpportunityBodySchema = z
         requireAllLessons: z.boolean().default(true),
         requireQuizzes: z.boolean().default(true),
         requireAssignments: z.boolean().default(true),
+        requireModuleGate: z.boolean().default(false),
         minOverallScore: z.number().int().min(0).max(100).default(70),
       })
       .strict()

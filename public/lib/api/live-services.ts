@@ -1,4 +1,5 @@
 // Phase 10: Live backend API service adapters wired to apiFetch + IndexedDB SWR cache + Socket.IO hygiene.
+import type { StudentQuizQuestion } from "@/features/student/useStudentWorkspace";
 import { apiFetch } from "./client";
 import { clearPrivateIndexedDbCache } from "../cache/idb-cache";
 import {
@@ -276,7 +277,7 @@ export const liveLearningApi = {
       userScope: userId,
       skipCache,
     }),
-  enrollInCourse: (opportunityId: string) =>
+  enrollInCourse: (opportunityId: string, confirmEligibility = false) =>
     apiFetch<{
       enrolled: boolean;
       cohortId: string;
@@ -285,6 +286,7 @@ export const liveLearningApi = {
     }>(`/learning/courses/${opportunityId}/enroll`, {
       method: "POST",
       entity: "learning",
+      body: { confirmEligibility },
     }),
   completeMaterial: (materialId: string) =>
     apiFetch<{ materialId: string; completed: boolean; progressPercent: number }>(
@@ -300,8 +302,15 @@ export const liveLearningApi = {
       entity: "learning",
       body: { textResponse },
     }),
+  startQuiz: (quizId: string) =>
+    apiFetch<{ secondsRemaining: number | null; questions: StudentQuizQuestion[] }>(
+      `/learning/quizzes/${quizId}/start`,
+      { method: "POST", entity: "learning" }
+    ),
   attemptQuiz: (quizId: string, answers: Record<string, unknown>) =>
     apiFetch<{
+      resultsReleased?: boolean;
+      answersReleased?: boolean;
       score: number;
       maxScore: number;
       percent: number;

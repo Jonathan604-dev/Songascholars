@@ -48,6 +48,7 @@ import {
   reorderChaptersController,
   reorderMaterialsController,
   saveLessonNoteController,
+  startQuizController,
   sendDirectMessageController,
   submitAssignmentController,
   submitFeedbackController,
@@ -314,6 +315,11 @@ learningRoutes.get(
   authorize("assessments", "view"),
   validateRequest({ params: uuidParamSchema }),
   listQuizResultsController
+);
+learningRoutes.post(
+  "/quizzes/:id/start",
+  validateRequest({ params: uuidParamSchema }),
+  startQuizController
 );
 learningRoutes.post(
   "/quizzes/:id/attempt",

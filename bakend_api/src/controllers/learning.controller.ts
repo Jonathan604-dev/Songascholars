@@ -5,6 +5,7 @@ import {
   approveAndIssueLearnerCertificate,
   approveCertificate,
   attemptQuiz,
+  startQuizAttempt,
   completeMaterial,
   createAnnouncement,
   createAssessment,
@@ -614,6 +615,14 @@ export async function createQuizController(req: Request, res: Response, next: Ne
   }
 }
 
+export async function startQuizController(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await startQuizAttempt(requireUser(req), String(req.params.id)));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function attemptQuizController(req: Request, res: Response, next: NextFunction) {
   try {
     const result = await attemptQuiz(
@@ -692,7 +701,8 @@ export async function enrollInCatalogCourseController(
   try {
     const result = await enrollInCatalogCourse(
       requireUser(req),
-      String(req.params.id)
+      String(req.params.id),
+      req.body?.confirmEligibility === true
     );
     res.status(201).json(result);
   } catch (err) {
