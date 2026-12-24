@@ -338,8 +338,8 @@ export default function CoordinatorEventsPage() {
 
       toast.success(
         editing
-          ? "Event updated in database."
-          : "Event created and published to database."
+          ? "Event updated."
+          : "Event created and published."
       );
       setOpen(false);
     } catch (err) {
@@ -691,8 +691,8 @@ export default function CoordinatorEventsPage() {
                 {editing ? "Edit Program Event" : "Create New Program Event"}
               </DialogTitle>
               <DialogDescription>
-                Fill in all event details below. Upcoming events are saved to the database
-                and displayed immediately on the public /events page.
+                Fill in all event details below. Upcoming events show
+                on the public events page right away.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSave} className="space-y-4">
@@ -928,7 +928,7 @@ export default function CoordinatorEventsPage() {
           onOpenChange={(isOpen) => !isOpen && setDeleteTarget(null)}
           variant="destructive"
           title={`Delete "${deleteTarget?.title}"?`}
-          description="This permanently removes the event and its registrations from the database."
+          description="This permanently removes the event and its registrations."
           confirmLabel="Delete event"
           onConfirm={handleDelete}
         />

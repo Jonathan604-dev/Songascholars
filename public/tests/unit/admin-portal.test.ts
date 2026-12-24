@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { adminService, cmsService, contentService, operationsService } from "@/lib/services";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 11 administrator portal & governance restrictions", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore.getState().switchDemoRole("admin", "usr_demo_admin");
   });
 

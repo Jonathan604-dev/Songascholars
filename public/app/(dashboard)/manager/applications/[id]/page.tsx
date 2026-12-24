@@ -269,7 +269,7 @@ export default function ManagerApplicationDetailPage() {
           onOpenChange={(open) => !open && setPendingDecision(null)}
           variant={pendingDecision === "rejected" ? "destructive" : "default"}
           title={`Confirm "${pendingDecision}" for ${application.reference}?`}
-          description="This records the decision in the history timeline and sends a simulated notification to the applicant."
+          description="This records the decision in the history timeline and notifies the applicant."
           confirmLabel="Confirm Decision"
           onConfirm={async () => {
             if (!pendingDecision) return;

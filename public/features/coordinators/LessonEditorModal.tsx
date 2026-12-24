@@ -274,7 +274,7 @@ export function LessonEditorModal({
       setMediaId(presigned.recordId);
       if (finalUrl) setUrl(finalUrl);
       setUploadProgress(100);
-      toast.success("Video uploaded to Neon S3 storage.");
+      toast.success("Video uploaded.");
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -373,7 +373,7 @@ export function LessonEditorModal({
             : {}),
         })) as { id?: string } | null;
         savedLessonId = created?.id ? String(created.id) : null;
-        toast.success(`Session "${trimmedTitle}" saved to database.`);
+        toast.success(`Session "${trimmedTitle}" saved.`);
       }
 
       await invalidateEntityCache("learning");
@@ -418,7 +418,7 @@ export function LessonEditorModal({
             {chapter ? ` — ${chapter.title}` : ""}
           </DialogTitle>
           <DialogDescription>
-            Build video, text, PDF, slides, practical, or mixed-content lessons with live video preview and Neon S3 streaming storage.
+            Build video, text, PDF, slides, practical or mixed lessons, with a video preview.
           </DialogDescription>
         </DialogHeader>
 
@@ -550,10 +550,10 @@ export function LessonEditorModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-                      Upload Video File to Neon S3 (MP4, WebM, OGG — max 250 MB)
+                      Upload a video file (MP4, WebM, OGG — max 250 MB)
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Videos stream directly from object storage and are never stored as blobs in PostgreSQL.
+                      Students can watch the video in the lesson after it is uploaded.
                     </p>
                   </div>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#EF863E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C26227]">
@@ -580,7 +580,7 @@ export function LessonEditorModal({
 
               <FormField
                 id="lesson-url"
-                label="Video / Resource URL (YouTube, Vimeo, S3 MP4, PDF, or Slides link)"
+                label="Video / Resource URL (YouTube, Vimeo, MP4, PDF, or Slides link)"
               >
                 <Input
                   id="lesson-url"
@@ -737,7 +737,7 @@ export function LessonEditorModal({
                   Save this lesson first to attach downloadable files
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Once created, open the lesson&rsquo;s Files tab to upload PDFs, slides, DOCX, code, images, or ZIP resources to Neon S3.
+                  Once created, open the lesson&rsquo;s Files tab to upload PDFs, slides, DOCX, code, images, or ZIP files.
                 </p>
               </div>
             )}

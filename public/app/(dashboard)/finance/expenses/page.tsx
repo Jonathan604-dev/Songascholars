@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { EXPENSE_CATEGORIES } from "@/features/finance/finance-selectors";
+import { siteConfig } from "@/lib/config/site.config";
 import { financeService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
@@ -263,7 +264,7 @@ export default function FinanceExpensesPage() {
             columns={columns}
             compact={state.compactTables}
             emptyTitle="No expense records match"
-            emptyDescription="Adjust filters or log a new demonstration expense."
+            emptyDescription="Adjust filters or log a new expense."
           />
 
           <Dialog open={open} onOpenChange={setOpen}>
@@ -271,8 +272,7 @@ export default function FinanceExpensesPage() {
               <DialogHeader>
                 <DialogTitle>Record Expense</DialogTitle>
                 <DialogDescription>
-                  Assign an expense to a Songa program with simulated receipt
-                  metadata.
+                  Record an expense for a Songa program.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleSave} className="space-y-4">
@@ -350,9 +350,9 @@ export default function FinanceExpensesPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="pending">Pending – demo</SelectItem>
+                        <SelectItem value="pending">Pending</SelectItem>
                         <SelectItem value="approved">
-                          Approved – demo
+                          Approved
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -369,15 +369,17 @@ export default function FinanceExpensesPage() {
                   />
                 </FormField>
 
-                <FormField id="exp-file" label="Simulated Receipt Attachment">
-                  <FileUploadSimulated
-                    ownerId={user?.id ?? "usr_demo_finance"}
-                    category="Receipt"
-                    documents={attachments}
-                    onChange={setAttachments}
-                    maxFiles={2}
-                  />
-                </FormField>
+                {siteConfig.demoMode && (
+                  <FormField id="exp-file" label="Receipt">
+                    <FileUploadSimulated
+                      ownerId={user?.id ?? "usr_demo_finance"}
+                      category="Receipt"
+                      documents={attachments}
+                      onChange={setAttachments}
+                      maxFiles={2}
+                    />
+                  </FormField>
+                )}
 
                 <div className="flex justify-end gap-3 pt-2">
                   <SecondaryButton

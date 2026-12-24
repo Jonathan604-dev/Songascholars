@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { buildOrganizationJsonLd, buildPublicMetadata } from "@/lib/seo/metadata";
 
 describe("Phase 14 SEO, sitemap, robots, and JSON-LD integrity", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("generates public metadata with canonical, Open Graph, and Twitter cards", () => {
     const meta = buildPublicMetadata({
       title: "About Us",
@@ -25,13 +27,17 @@ describe("Phase 14 SEO, sitemap, robots, and JSON-LD integrity", () => {
     expect("sameAs" in jsonLd).toBe(false);
   });
 
-  it("builds sitemap with static routes and published content slugs, and robots disallows portals", () => {
-    const entries = sitemap();
+  it("builds sitemap with static routes and published content slugs, and robots disallows portals", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => Response.json({ items: [{ slug: `one-${url.split("/").pop()}` }] }))
+    );
+    const entries = await sitemap();
     const urls = entries.map((e) => e.url);
     expect(urls.some((u) => u.endsWith("/about"))).toBe(true);
-    expect(urls.some((u) => u.includes("/opportunities/"))).toBe(true);
-    expect(urls.some((u) => u.includes("/events/"))).toBe(true);
-    expect(urls.some((u) => u.includes("/news/"))).toBe(true);
+    expect(urls.some((u) => u.endsWith("/opportunities/one-opportunities"))).toBe(true);
+    expect(urls.some((u) => u.endsWith("/events/one-events"))).toBe(true);
+    expect(urls.some((u) => u.endsWith("/news/one-news"))).toBe(true);
 
     const robotsConfig = robots();
     const firstRule = Array.isArray(robotsConfig.rules)
@@ -44,5 +50,12 @@ describe("Phase 14 SEO, sitemap, robots, and JSON-LD integrity", () => {
     expect(disallow).toContain("/super-admin/");
     expect(disallow).toContain("/login");
     expect(robotsConfig.sitemap).toContain("/sitemap.xml");
+  });
+
+  it("still lists the fixed pages when the server cannot be reached", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
+    const urls = (await sitemap()).map((e) => e.url);
+    expect(urls.some((u) => u.endsWith("/about"))).toBe(true);
+    expect(urls.some((u) => u.includes("/events/"))).toBe(false);
   });
 });

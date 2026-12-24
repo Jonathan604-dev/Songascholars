@@ -109,6 +109,10 @@ function ContactPageContent() {
       toast.success(
         `Your message has been sent to Songa Scholars Foundation. For urgent enquiries, email ${brandConfig.email}.`
       );
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Could not send this. Please try again."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -243,7 +247,7 @@ function ContactPageContent() {
                 </div>
 
                 <PrimaryButton type="submit" loading={submitting}>
-                  Submit Message (Simulated)
+                  Send message
                 </PrimaryButton>
               </form>
             )}

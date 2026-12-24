@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { cmsService } from "@/lib/services";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 9 content editor portal & safeguarding CMS workflows", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore
       .getState()
       .switchDemoRole("content_editor", "usr_demo_content");

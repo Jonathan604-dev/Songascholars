@@ -91,7 +91,11 @@ export default function EventDetailPage() {
       setPhone("");
       setConsent(false);
       toast.success(
-        "Event registration saved here (simulated – no confirmation email sent)."
+        "You are registered for this event."
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Could not send this. Please try again."
       );
     } finally {
       setSubmitting(false);
@@ -215,11 +219,11 @@ export default function EventDetailPage() {
                 ) : registered ? (
                   <div className="space-y-3 rounded-[10px] bg-[#DCFCE7] p-4 text-sm text-[#15803D]">
                     <p className="font-bold">
-                      Registration simulated here!
+                      You are registered.
                     </p>
                     <p className="text-xs text-[#1E293B]">
-                      This demonstration platform does not send emails. To reach
-                      Songa directly today, email{" "}
+                      We do not send a confirmation email. If you have a
+                      question, email{" "}
                       <a
                         href={`mailto:${brandConfig.email}`}
                         className="font-bold underline"
@@ -232,8 +236,8 @@ export default function EventDetailPage() {
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                     <p className="rounded-[8px] bg-[#FDEEE3] p-3 text-xs text-[#14265B]">
-                      this form stores your registration locally
-                      and does not send an email. To contact Songa today, email{" "}
+                      We save your place when you register, but we do not send
+                      a confirmation email. If you have a question, email{" "}
                       <strong>{brandConfig.email}</strong>.
                     </p>
                     <FormField
@@ -283,7 +287,7 @@ export default function EventDetailPage() {
                           htmlFor="evt-consent"
                           className="text-xs text-[#1E293B] cursor-pointer"
                         >
-                          I confirm my details for this simulated registration.
+                          I confirm that my details are correct.
                         </label>
                       </div>
                       {errors.consent && (
@@ -297,7 +301,7 @@ export default function EventDetailPage() {
                       loading={submitting}
                       className="w-full"
                     >
-                      Register (Simulated)
+                      Register
                     </PrimaryButton>
                   </form>
                 )}

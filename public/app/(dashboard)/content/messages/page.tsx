@@ -119,7 +119,7 @@ export default function ContentMessagesPage() {
       const mergedNotes = markReplied
         ? [
             internalNotes.trim(),
-            `[Simulated reply recorded ${new Date().toISOString()}]: ${replyDraft.trim()}`,
+            `[Reply ${new Date().toISOString()}]: ${replyDraft.trim()}`,
           ]
             .filter(Boolean)
             .join("\n\n")
@@ -137,7 +137,7 @@ export default function ContentMessagesPage() {
 
       toast.success(
         markReplied
-          ? "Message marked as replied locally inbox (no email sent automatically)."
+          ? "Marked as replied. This does not send an email."
           : "Inquiry status and internal notes updated."
       );
       setSelected(null);
@@ -335,9 +335,9 @@ export default function ContentMessagesPage() {
                   </FormField>
 
                   <FormField
-                    label="Simulated Reply Draft"
+                    label="Your reply (saved as a note)"
                     id="msg-reply"
-                    hint={`Simulated replies update status only. To send an actual email, use your mail client via ${brandConfig.email}.`}
+                    hint={`This does not send an email. Send it from ${brandConfig.email}.`}
                   >
                     <Textarea
                       id="msg-reply"
@@ -369,7 +369,7 @@ export default function ContentMessagesPage() {
                         disabled={saving}
                         onClick={() => handleSaveChanges(true)}
                       >
-                        {saving ? "Saving..." : "Save Simulated Reply"}
+                        {saving ? "Saving..." : "Mark as replied"}
                       </PrimaryButton>
                     </div>
                   </div>

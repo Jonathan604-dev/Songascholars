@@ -100,7 +100,7 @@ export default function ManagerParticipantsPage() {
         if (revealedIds.has(r.id)) {
           return (
             <span className="text-xs">
-              {r.phone ?? "—"} · DOB: {r.dob}
+              {r.phone ?? "—"} · DOB: {r.dob ?? "not given"}
             </span>
           );
         }

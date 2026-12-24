@@ -209,7 +209,7 @@ export function useCoordinatorOverview(userId: string | undefined) {
         const msg =
           err instanceof Error
             ? err.message
-            : "Could not load live coordinator data from the database.";
+            : "Could not load your home page. Please try again.";
         setError(msg);
       } finally {
         setIsLoading(false);
@@ -286,7 +286,7 @@ export function useCoordinatorOverview(userId: string | undefined) {
     }) => {
       await liveCoordinatorApi.createCohort(payload);
       await invalidateEntityCache("programs");
-      toast.success(`Cohort "${payload.name}" saved to database.`);
+      toast.success(`Cohort "${payload.name}" saved.`);
       await fetchOverview({ forceFresh: true, silent: true });
     },
     [fetchOverview]

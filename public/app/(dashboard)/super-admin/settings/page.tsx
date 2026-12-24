@@ -65,7 +65,7 @@ export default function SuperAdminSystemSettingsPage() {
         actor.id
       );
       toast.success(
-        "Demonstration settings saved locally – no server configuration was changed."
+        "Settings saved."
       );
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
@@ -80,7 +80,7 @@ export default function SuperAdminSystemSettingsPage() {
         <div className="max-w-3xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/50 bg-[#FDEEE3] p-4 text-xs text-[#14265B]">
             <strong>
-              Demonstration settings – no server configuration is changed.
+              These settings apply to the whole platform.
             </strong>
           </div>
 
@@ -188,7 +188,7 @@ export default function SuperAdminSystemSettingsPage() {
             </Card>
 
             <PrimaryButton type="submit" disabled={saving}>
-              {saving ? "Saving..." : "Save Demonstration Settings"}
+              {saving ? "Saving..." : "Save settings"}
             </PrimaryButton>
           </form>
         </div>

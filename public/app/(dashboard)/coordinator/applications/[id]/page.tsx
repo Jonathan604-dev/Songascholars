@@ -134,7 +134,7 @@ export default function CoordinatorApplicationDetailPage() {
       await syncWorkspaceAfterMutation();
       setRecommendReason("");
       toast.success(
-        `Recommended "${recommendation}" and saved to database.`
+        `Recommended "${recommendation}" and saved.`
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save recommendation.");
@@ -179,7 +179,7 @@ export default function CoordinatorApplicationDetailPage() {
       );
       await syncWorkspaceAfterMutation();
       setNoteText("");
-      toast.success("Review note saved to database.");
+      toast.success("Review note saved.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save note.");
     } finally {
@@ -456,7 +456,7 @@ export default function CoordinatorApplicationDetailPage() {
                                   "Decision recorded by coordinator"
                                 );
                                 await syncWorkspaceAfterMutation();
-                                toast.success(`Application marked ${st} in database.`);
+                                toast.success(`Application marked ${st}.`);
                               } catch (err) {
                                 toast.error(
                                   err instanceof Error
@@ -495,7 +495,7 @@ export default function CoordinatorApplicationDetailPage() {
                       rows={3}
                       value={infoMessage}
                       onChange={(e) => setInfoMessage(e.target.value)}
-                      placeholder="Message sent to applicant locally..."
+                      placeholder="Message to the applicant..."
                     />
                     <SecondaryButton
                       type="submit"
@@ -560,7 +560,7 @@ export default function CoordinatorApplicationDetailPage() {
             try {
               await liveApplicationsApi.enroll(application.id, enrollCohortId);
               await syncWorkspaceAfterMutation();
-              toast.success("Applicant enrolled and transitioned to Participant in database.");
+              toast.success("Applicant enrolled. They are now a participant.");
             } catch (err) {
               toast.error(err instanceof Error ? err.message : "Could not enroll applicant.");
             }

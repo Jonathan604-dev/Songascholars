@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { LiveClassButton } from "@/features/live-classes/LiveClassButton";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
 import { learningService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -228,6 +229,7 @@ export default function MentorSessionsPage() {
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2 shrink-0">
+                        {s.status !== "cancelled" && <LiveClassButton session={s} />}
                         <Button
                           type="button"
                           variant="outline"

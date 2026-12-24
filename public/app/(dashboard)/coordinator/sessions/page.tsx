@@ -43,6 +43,12 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
+import {
+  BookingFields,
+  NO_BOOKING,
+  parseSeats,
+} from "@/features/live-classes/BookingFields";
+import { LiveClassButton } from "@/features/live-classes/LiveClassButton";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
@@ -112,6 +118,7 @@ export default function CoordinatorSessionsPage() {
   const [endTime, setEndTime] = React.useState("16:30");
   const [location, setLocation] = React.useState("Kigali Learning Center");
   const [meetingLink, setMeetingLink] = React.useState("");
+  const [booking, setBooking] = React.useState(NO_BOOKING);
   const [saving, setSaving] = React.useState(false);
 
   // Reschedule modal
@@ -267,6 +274,12 @@ export default function CoordinatorSessionsPage() {
       }
     }
 
+    const seats = parseSeats(booking.seats);
+    if (booking.bookingOpen && seats === undefined) {
+      toast.error("Places must be a whole number from 1.");
+      return;
+    }
+
     setSaving(true);
     try {
       await liveCoordinatorApi.createSession({
@@ -278,6 +291,7 @@ export default function CoordinatorSessionsPage() {
         location: location.trim() || "Kigali Learning Center",
         ...(trimmedLink ? { meetingLink: trimmedLink } : {}),
         ...(trainerId ? { trainerId } : {}),
+        ...(booking.bookingOpen ? { booking: { seats } } : {}),
       });
       await invalidateEntityCache("learning");
       await invalidateEntityCache("programs");
@@ -285,8 +299,9 @@ export default function CoordinatorSessionsPage() {
 
       setTitle("");
       setMeetingLink("");
+      setBooking(NO_BOOKING);
       setFormOpen(false);
-      toast.success("Training session scheduled and saved to database.");
+      toast.success("Training session scheduled.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not schedule session.");
     } finally {
@@ -622,6 +637,7 @@ export default function CoordinatorSessionsPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
+                          {s.status !== "cancelled" && <LiveClassButton session={s} />}
                           {(s.status === "scheduled" ||
                             s.status === "rescheduled") && (
                             <>
@@ -772,6 +788,7 @@ export default function CoordinatorSessionsPage() {
                   onChange={(e) => setMeetingLink(e.target.value)}
                 />
               </FormField>
+              <BookingFields idPrefix="cs" value={booking} onChange={setBooking} />
               <div className="flex justify-end gap-2 pt-2">
                 <SecondaryButton
                   type="button"

@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { parseAndValidateBackupJson } from "@/features/oversight/backup-schema";
 import { adminService } from "@/lib/services";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 12 super administrator governance & backup validation", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore
       .getState()
       .switchDemoRole("super_admin", "usr_demo_super_admin");

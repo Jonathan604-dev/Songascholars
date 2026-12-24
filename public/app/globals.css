@@ -61,6 +61,26 @@ html.dark .bg-\[\#F1F5F9\] {
   background-color: #0f172a !important;
 }
 
+/* Pale orange boxes: navy text turns light in dark mode, so the box must turn dark */
+html.dark .bg-\[\#FDEEE3\],
+html.dark .bg-\[\#FFF3EB\],
+html.dark .bg-\[\#FFF7ED\],
+html.dark .bg-\[\#FFF7F0\],
+html.dark .bg-\[\#FFF4EB\] {
+  background-color: #3a2618 !important;
+}
+
+html.dark [class*="bg-[#FDEEE3]"].text-\[\#C26227\],
+html.dark [class*="bg-[#FFF"].text-\[\#C26227\],
+html.dark [class*="bg-[#FDEEE3]"].text-\[\#D9702A\] {
+  color: #f5a56b;
+}
+
+/* A navy switch that is on would disappear on the dark page */
+html.dark [role="switch"][data-state="checked"] {
+  background-color: #ef863e;
+}
+
 html.dark .border-\[\#E5E7EB\],
 html.dark .border-\[\#E2E8F0\],
 html.dark .border-\[\#CBD5E1\] {

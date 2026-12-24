@@ -7,6 +7,8 @@ import {
   updateEvaluationController,
   createOpportunityController,
   createProgramController,
+  deleteCourseController,
+  duplicateCourseController,
   generateCourseAiDraftController,
   extractSyllabusTextController,
   getCoordinatorCourseAnalyticsController,
@@ -98,6 +100,19 @@ programsRoutes.patch(
     body: updateCoursePublishStatusBodySchema,
   }),
   updateCoursePublishStatusController
+);
+programsRoutes.post(
+  "/courses/:id/duplicate",
+  authorize("opportunities", "create"),
+  validateRequest({ params: uuidParamSchema }),
+  duplicateCourseController
+);
+// "edit" lets coordinators remove their own drafts; the service limits everyone else.
+programsRoutes.delete(
+  "/courses/:id",
+  authorize("opportunities", "edit"),
+  validateRequest({ params: uuidParamSchema }),
+  deleteCourseController
 );
 programsRoutes.get(
   "/coordinator/mentors",

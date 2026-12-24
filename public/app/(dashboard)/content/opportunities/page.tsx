@@ -91,7 +91,7 @@ export default function ContentOpportunitiesPage() {
       activities.find((a) => a.programId === programId)?.id ?? "act_bootcamp";
     setSaving(true);
     try {
-      await cmsService.saveOpportunity(
+      const saved = await cmsService.saveOpportunity(
         {
           id: editing?.id,
           slug: editing?.slug,
@@ -116,7 +116,11 @@ export default function ContentOpportunitiesPage() {
         },
         user.id
       );
-      toast.success("Opportunity updated in public catalog.");
+      toast.success(
+        saved.status === "draft" && status !== "draft"
+          ? "Saved and sent for review. It appears on the website once a manager or administrator approves it."
+          : "Opportunity updated in public catalog."
+      );
       setOpen(false);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");

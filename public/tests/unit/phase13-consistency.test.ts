@@ -10,10 +10,11 @@ import {
 } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { buildCsvContent } from "@/lib/utils/csv";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 13 shared features & cross-portal state consistency", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore.getState().switchDemoRole("admin", "usr_demo_admin");
   });
 

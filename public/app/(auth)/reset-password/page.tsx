@@ -9,9 +9,11 @@ import { FormField } from "@/components/forms/FormField";
 import { PasswordInput } from "@/components/auth/PasswordStrengthInput";
 import { siteConfig } from "@/lib/config/site.config";
 import { authService } from "@/lib/services";
+import { usePageReady } from "@/lib/use-page-ready";
 import { passwordSchema } from "@/lib/validations";
 
 function ResetPasswordContent() {
+  const pageReady = usePageReady();
   const router = useRouter();
   const searchParams = useSearchParams();
   const email = searchParams.get("email") ?? "";
@@ -104,7 +106,12 @@ function ResetPasswordContent() {
           />
         </FormField>
 
-        <PrimaryButton type="submit" loading={submitting} className="w-full">
+        <PrimaryButton
+          type="submit"
+          loading={submitting}
+          disabled={!pageReady}
+          className="w-full"
+        >
           Update Password
         </PrimaryButton>
       </form>

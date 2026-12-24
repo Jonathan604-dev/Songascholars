@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { siteConfig } from "@/lib/config/site.config";
 import { cmsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatBytes, formatDate } from "@/lib/utils/formatters";
@@ -102,7 +103,7 @@ export default function ContentMediaLibraryPage() {
     });
   }, [categoryFilter, mediaItems, query]);
 
-  const handleSimulatedFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setFileName(file.name);
@@ -111,7 +112,7 @@ export default function ContentMediaLibraryPage() {
       setAlt(file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "));
     }
     toast.info(
-      "Simulated local file selected — file metadata added without uploading to a server."
+      "File selected."
     );
   };
 
@@ -166,10 +167,12 @@ export default function ContentMediaLibraryPage() {
           <p className="text-sm text-[#64748B]">
             Manage approved photos, branding assets, accessibility alt text, and source attributions.
           </p>
-          <PrimaryButton type="button" onClick={() => setUploadOpen(true)}>
-            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Upload Media
-          </PrimaryButton>
+          {siteConfig.demoMode && (
+            <PrimaryButton type="button" onClick={() => setUploadOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Upload Media
+            </PrimaryButton>
+          )}
         </div>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -226,7 +229,7 @@ export default function ContentMediaLibraryPage() {
                 No matching media assets
               </p>
               <p className="mt-1 text-sm text-[#64748B]">
-                Try clearing your filter or upload a simulated media asset.
+                Try clearing your filter. Images you upload to articles, events and courses show here.
               </p>
             </CardContent>
           </Card>
@@ -349,7 +352,7 @@ export default function ContentMediaLibraryPage() {
         <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
           <DialogContent className="max-w-lg">
             <DialogHeader>
-              <DialogTitle>Simulated Media Upload</DialogTitle>
+              <DialogTitle>Add media</DialogTitle>
               <DialogDescription>
                 Register an image asset in the local Media Library. Alt
                 text is required for accessibility.
@@ -364,7 +367,7 @@ export default function ContentMediaLibraryPage() {
                   id="med-file-picker"
                   type="file"
                   accept="image/*"
-                  onChange={handleSimulatedFilePick}
+                  onChange={handleFilePick}
                 />
               </FormField>
 

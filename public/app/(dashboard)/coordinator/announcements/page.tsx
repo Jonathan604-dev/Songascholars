@@ -244,7 +244,7 @@ export default function CoordinatorAnnouncementsPage() {
 
       setTitle("");
       setBody("");
-      toast.success("Announcement published to database.");
+      toast.success("Announcement published.");
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not publish announcement."

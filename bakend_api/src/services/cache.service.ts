@@ -44,3 +44,13 @@ class MemoryCacheService {
 }
 
 export const cacheService = new MemoryCacheService();
+
+export const SIGN_IN_CACHE_PREFIX = "auth:session:";
+
+/**
+ * Makes the next request of everyone check the database again. Call it after a sign-out or a
+ * change of role, status or programs has been saved, so old access stops at once.
+ */
+export function forgetSignIns(): void {
+  cacheService.invalidatePrefix(SIGN_IN_CACHE_PREFIX);
+}

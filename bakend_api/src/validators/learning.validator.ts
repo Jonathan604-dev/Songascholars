@@ -1,6 +1,7 @@
 // Phase 7: Strict Zod schemas for cohort learning delivery (Participant & Mentor portals).
 import { z } from "zod";
 import { uuidSchema } from "./common.validator.js";
+import { seatsSchema } from "./live-class.validator.js";
 
 export const cohortIdParamSchema = z
   .object({
@@ -18,6 +19,7 @@ export const createSessionBodySchema = z
     location: z.string().trim().max(200).optional(),
     meetingLink: z.string().trim().url().max(500).optional(),
     trainerId: uuidSchema.optional(),
+    booking: z.object({ seats: seatsSchema }).strict().optional(),
   })
   .strict();
 
@@ -428,4 +430,12 @@ export const sendDirectMessageBodySchema = z
     subject: z.string().trim().min(2).max(240),
     body: z.string().trim().min(2).max(4000),
   })
+  .strict();
+
+export const weeklyGoalBodySchema = z
+  .object({ lessonsPerWeek: z.number().int().min(1).max(20) })
+  .strict();
+
+export const followUpNoteBodySchema = z
+  .object({ programId: uuidSchema, note: z.string().trim().min(3).max(1000) })
   .strict();

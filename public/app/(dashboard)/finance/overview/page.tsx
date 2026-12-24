@@ -117,7 +117,7 @@ export default function FinanceOverviewPage() {
             <StatCard
               label="Net Position"
               value={formatRwf(totals.availableBalance)}
-              trend="Fictional demonstration data"
+              trend="Amounts in RWF"
             />
             <StatCard
               label="Transactions"

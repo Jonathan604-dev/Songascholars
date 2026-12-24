@@ -49,7 +49,7 @@ export default function ParticipantCertificatesPage() {
           {scope.certificates.length === 0 ? (
             <EmptyState
               title="No certificates issued yet"
-              description="Approved or issued demonstration certificates for your cohorts will appear here."
+              description="Approved or issued certificates for your cohorts will appear here."
             />
           ) : (
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">

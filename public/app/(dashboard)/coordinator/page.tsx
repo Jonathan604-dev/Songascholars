@@ -21,18 +21,9 @@ import {
   Users,
   WifiOff,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Tooltip as ChartTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { ChartCard } from "@/components/dashboard/ChartCard";
 import { StatCard } from "@/components/dashboard/StatCard";
 import {
   QuickActions,
@@ -60,6 +51,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LearningTodayCards } from "@/features/coordinators/LearningTodayCards";
 import { useCoordinatorOverview } from "@/features/coordinators/useCoordinatorOverview";
 import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -112,16 +104,8 @@ function CoordinatorDashboardSkeleton() {
         ))}
       </div>
 
-      {/* Charts + queue skeleton */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <Skeleton className="h-5 w-44" />
-          </CardHeader>
-          <CardContent>
-            <Skeleton className="h-64 w-full rounded-[10px]" />
-          </CardContent>
-        </Card>
+      {/* Applications skeleton */}
+      <div>
         <Card>
           <CardHeader>
             <Skeleton className="h-5 w-44" />
@@ -297,6 +281,8 @@ export default function CoordinatorDashboardPage() {
                 </div>
               </div>
             </div>
+
+            <LearningTodayCards portalBase={portalBase} />
 
             {/* Primary Real-Data KPIs — Rich Mixed Brand Color Cards */}
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -520,22 +506,8 @@ export default function CoordinatorDashboardPage() {
               ]}
             />
 
-            {/* Applications Funnel Chart + Live Actionable Review Queue */}
-            <div className="grid gap-6 lg:grid-cols-2">
-              <ChartCard
-                title="Applications by Status"
-                description="Live database distribution across your assigned program intake."
-                isEmpty={(stats?.totalApplications ?? 0) === 0}
-              >
-                <BarChart data={data?.applicationsByStatus ?? []}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                  <XAxis dataKey="status" stroke="#64748B" fontSize={11} />
-                  <YAxis stroke="#64748B" fontSize={12} allowDecimals={false} />
-                  <ChartTooltip />
-                  <Bar dataKey="count" fill="#14265B" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ChartCard>
-
+            {/* Applications waiting for a decision */}
+            <div>
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
                   <div>
@@ -543,7 +515,7 @@ export default function CoordinatorDashboardPage() {
                       Pending Review Queue
                     </CardTitle>
                     <p className="text-xs text-[#64748B]">
-                      Live applications awaiting coordinator action
+                      Applications waiting for your decision
                     </p>
                   </div>
                   <SecondaryButton size="sm" asChild>
@@ -553,7 +525,7 @@ export default function CoordinatorDashboardPage() {
                 <CardContent>
                   {!data?.pendingApplications.length ? (
                     <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-6 text-center text-sm text-[#64748B]">
-                      No pending applications in the database right now.
+                      No applications are waiting right now.
                     </div>
                   ) : (
                     <ul className="space-y-3">
@@ -642,7 +614,7 @@ export default function CoordinatorDashboardPage() {
                       Cohorts Capacity &amp; Mentors
                     </CardTitle>
                     <p className="text-xs text-[#64748B]">
-                      Real enrollment vs capacity across assigned program cohorts
+                      Students enrolled and places in each cohort
                     </p>
                   </div>
                   <Button
@@ -661,7 +633,7 @@ export default function CoordinatorDashboardPage() {
                   {!data?.cohorts.length ? (
                     <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-6 text-center text-sm text-[#64748B]">
                       No cohorts created yet. Click <strong>Add Cohort</strong> to
-                      create your first live cohort.
+                      create your first one.
                     </div>
                   ) : (
                     <ul className="space-y-2.5">
@@ -713,7 +685,7 @@ export default function CoordinatorDashboardPage() {
                       Program Activities &amp; Opportunities
                     </CardTitle>
                     <p className="text-xs text-[#64748B]">
-                      Live tracks and open intake listings from Neon PostgreSQL
+                      Activities and open opportunities in your program
                     </p>
                   </div>
                   <SecondaryButton size="sm" asChild>
@@ -794,8 +766,7 @@ export default function CoordinatorDashboardPage() {
                     <span>Create New Cohort</span>
                   </DialogTitle>
                   <DialogDescription>
-                    Saves directly to Neon PostgreSQL and broadcasts a real-time
-                    Socket.IO update.
+                    Add a group of students for one of your activities.
                   </DialogDescription>
                 </DialogHeader>
 

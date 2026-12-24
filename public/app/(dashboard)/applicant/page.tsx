@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   useStudentWorkspace,
 } from "@/features/student/useStudentWorkspace";
+import { WeeklyGoalCard } from "@/features/student/WeeklyGoalCard";
 import { enrollLabel, useCourseEnrollment } from "@/features/student/useCourseEnrollment";
 import { formatDate } from "@/lib/utils/formatters";
 
@@ -326,6 +327,8 @@ export default function ApplicantDashboardPage() {
                 </CardContent>
               </Card>
             </div>
+
+            {enrolledCourses.length > 0 && <WeeklyGoalCard />}
 
             {/* Middle Row: My Learning Progress + Upcoming Sessions */}
             <div className="grid gap-6 lg:grid-cols-12">

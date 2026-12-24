@@ -6,10 +6,11 @@ import {
 } from "@/features/finance/finance-selectors";
 import { financeService } from "@/lib/services";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 10 finance portal & scrunchies business workflows", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore.getState().switchDemoRole("finance", "usr_demo_finance");
   });
 

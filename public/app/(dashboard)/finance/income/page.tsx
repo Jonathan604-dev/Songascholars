@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { INCOME_CATEGORIES } from "@/features/finance/finance-selectors";
+import { siteConfig } from "@/lib/config/site.config";
 import { financeService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
@@ -214,7 +215,7 @@ export default function FinanceIncomePage() {
             columns={columns}
             compact={state.compactTables}
             emptyTitle="No income records match your filters"
-            emptyDescription="Clear filters or record a new demonstration income entry."
+            emptyDescription="Clear filters or record a new income entry."
           />
 
           <Dialog open={open} onOpenChange={setOpen}>
@@ -310,15 +311,17 @@ export default function FinanceIncomePage() {
                   />
                 </FormField>
 
-                <FormField id="inc-file" label="Simulated Receipt Attachment">
-                  <FileUploadSimulated
-                    ownerId={user?.id ?? "usr_demo_finance"}
-                    category="Receipt"
-                    documents={attachments}
-                    onChange={setAttachments}
-                    maxFiles={2}
-                  />
-                </FormField>
+                {siteConfig.demoMode && (
+                  <FormField id="inc-file" label="Receipt">
+                    <FileUploadSimulated
+                      ownerId={user?.id ?? "usr_demo_finance"}
+                      category="Receipt"
+                      documents={attachments}
+                      onChange={setAttachments}
+                      maxFiles={2}
+                    />
+                  </FormField>
+                )}
 
                 <div className="flex justify-end gap-3 pt-2">
                   <SecondaryButton

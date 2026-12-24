@@ -24,6 +24,7 @@ export interface NotificationEvent {
 
 let socketInstance: Socket | null = null;
 const notificationListeners = new Set<(event: NotificationEvent) => void>();
+const staffActivityListeners = new Set<() => void>();
 const cacheInvalidateListeners = new Set<(event: CacheInvalidateEvent) => void>();
 
 export function connectRealtimeSocket(): Socket {
@@ -58,6 +59,11 @@ export function connectRealtimeSocket(): Socket {
     }
   });
 
+  // Something changed in a classroom that this coordinator or manager looks after
+  socketInstance.on("staff:activity", () => {
+    for (const listener of staffActivityListeners) listener();
+  });
+
   // Forward live notifications to mounted dashboard listeners
   socketInstance.on("notification:new", (payload: NotificationEvent) => {
     void invalidateEntityCache("notifications");
@@ -76,7 +82,28 @@ export function connectRealtimeSocket(): Socket {
     void markPortalCacheStale();
   });
 
+  // The server refuses a connection whose sign-in has expired, and the client then
+  // stops trying. Normal page requests renew the sign-in, so try again a little later.
+  const socket = socketInstance;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  socket.on("connect_error", () => {
+    if (socket.active || retry) return;
+    retry = setTimeout(() => {
+      retry = undefined;
+      if (socketInstance === socket && !socket.connected) socket.connect();
+    }, 15_000);
+  });
+
   return socketInstance;
+}
+
+/**
+ * Opens the connection again after signing in. The server decides who receives what when
+ * a connection opens, and the one from the sign-in page belongs to an anonymous visitor.
+ */
+export function reconnectRealtimeSocket(): void {
+  if (socketInstance) socketInstance.disconnect();
+  connectRealtimeSocket();
 }
 
 export async function disconnectAndResetRealtime(): Promise<void> {
@@ -93,6 +120,13 @@ export function subscribeLiveNotifications(
   notificationListeners.add(listener);
   return () => {
     notificationListeners.delete(listener);
+  };
+}
+
+export function subscribeStaffActivity(listener: () => void): () => void {
+  staffActivityListeners.add(listener);
+  return () => {
+    staffActivityListeners.delete(listener);
   };
 }
 

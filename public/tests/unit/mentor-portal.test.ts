@@ -4,10 +4,11 @@ import { learningService } from "@/lib/services";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
 import { getParticipantScope } from "@/features/participants/participant-selectors";
 import { canAccessMinorSensitiveData } from "@/lib/permissions/can";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 6 mentor portal & cross-role consistency", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore.getState().switchDemoRole("mentor", "usr_demo_mentor");
   });
 

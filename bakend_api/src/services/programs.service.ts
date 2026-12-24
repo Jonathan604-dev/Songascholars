@@ -1,6 +1,7 @@
 // Phase 8: Program Operations service (programs, 2027 launch integrity, cohorts, opportunities, evaluations, KPIs).
 import {
   getPool,
+  toExecutor,
   withTransaction,
   type QueryExecutor,
 } from "../config/database.js";
@@ -18,11 +19,26 @@ import {
 import { hashPassword } from "../utils/password.js";
 import { cacheService } from "./cache.service.js";
 import {
+  buildCourseReview,
+  notifyCourseReview,
+  writeCourseAudit,
+} from "./course-review.service.js";
+import { notifyUsers } from "./notifications.service.js";
+import {
   COURSE_COHORT_ORDER_SQL,
   QUIZ_IN_PROGRESS,
+  canPublishCourses,
   cohortCourseIdSql,
+  decideCourseTransition,
+  publishStatusForStatusChange,
+  publishStatusSql,
+  readCourseReview,
+  type CoursePublishStatus,
+  type CourseReview,
+  type CourseReviewEvent,
 } from "./course-rules.js";
 import { realtimeService } from "./realtime.service.js";
+import { toIsoText } from "../utils/dates.js";
 
 export interface ProgramsServiceDeps {
   query: QueryExecutor["query"];
@@ -35,15 +51,15 @@ export function setProgramsServiceDeps(deps: ProgramsServiceDeps | null): void {
   customDeps = deps;
 }
 
-function getDeps(): ProgramsServiceDeps {
+export function getDeps(): ProgramsServiceDeps {
   if (customDeps) return customDeps;
   return {
     query: (text, params) => getPool().query(text, params ? [...params] : undefined),
-    transaction: (fn) => withTransaction((client) => fn(client)),
+    transaction: (fn) => withTransaction((client) => fn(toExecutor(client))),
   };
 }
 
-function assertProgramAccess(
+export function assertProgramAccess(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined,
   programId: string
@@ -52,6 +68,13 @@ function assertProgramAccess(
     return;
   }
   if (!user.assignedProgramIds.includes(programId)) {
+    throw new ForbiddenError("You are not assigned to this program");
+  }
+}
+
+/** Managers publish only in programs they are assigned to, whatever their edit scope. */
+function assertCanPublishInProgram(user: AuthenticatedRequestUser, programId: string): void {
+  if (user.role === "manager" && !user.assignedProgramIds.includes(programId)) {
     throw new ForbiddenError("You are not assigned to this program");
   }
 }
@@ -294,6 +317,19 @@ export async function listOpportunities(
     );
     return res.rows;
   }
+  if (user.role === "applicant" || user.role === "participant" || user.role === "mentor") {
+    // Drafts, courses in review and reviewer comments are for staff only.
+    const res = await query<Record<string, unknown>>(
+      `SELECT * FROM opportunities o
+       WHERE ${publishStatusSql("o")} = 'published' AND o.status <> 'draft'
+       ORDER BY o.created_at DESC LIMIT 200`
+    );
+    return res.rows.map((row) => {
+      const meta = { ...((row.course_meta_json as Record<string, unknown> | null) ?? {}) };
+      delete meta.review;
+      return { ...row, course_meta_json: meta };
+    });
+  }
   const res = await query(
     "SELECT * FROM opportunities ORDER BY created_at DESC LIMIT 200"
   );
@@ -394,8 +430,12 @@ export async function createOpportunity(
   input: Record<string, unknown>
 ) {
   assertProgramAccess(user, scope, String(input.programId));
+  if (typeof input.publishStatus === "string" && input.publishStatus !== "draft") {
+    throw new ValidationError(
+      "Save the course as a draft first, then add its lessons and submit or publish it."
+    );
+  }
   const { query } = getDeps();
-
   const coverMediaId = await resolveCourseCoverMediaId(
     query,
     user.id,
@@ -403,19 +443,23 @@ export async function createOpportunity(
     input.coverMediaId,
     input.coverImageUrl
   );
-  const publishStatus =
-    typeof input.publishStatus === "string"
-      ? input.publishStatus
-      : input.status === "draft"
-        ? "draft"
-        : "published";
-  const effectiveStatus =
-    publishStatus === "draft" || publishStatus === "under_review"
+  const publishStatus: CoursePublishStatus =
+    input.publishStatus === "draft" || input.status === "draft"
       ? "draft"
-      : publishStatus === "unpublished" || publishStatus === "archived"
-        ? "closed"
-        : (input.status ?? "open");
+      : canPublishCourses(user.role)
+        ? "published"
+        : "under_review";
+  if (publishStatus === "published") {
+    assertCanPublishInProgram(user, String(input.programId));
+  }
+  const effectiveStatus =
+    publishStatus === "published" ? (input.status ?? "open") : "draft";
   const courseMeta = buildCourseMetaPatch(input);
+  const review =
+    publishStatus === "under_review"
+      ? await buildCourseReview(query, user, "submitted", null, "")
+      : null;
+  if (review) courseMeta.review = review;
 
   const res = await query<{ id: string }>(
     `
@@ -464,7 +508,15 @@ export async function createOpportunity(
     ids: res.rows[0]?.id ? [res.rows[0].id] : undefined,
     domainEvent: SOCKET_EVENTS.OPPORTUNITY_UPDATED,
   });
-
+  if (review && res.rows[0]) {
+    await notifyCourseReview(
+      query,
+      user,
+      "submitted",
+      { id: res.rows[0].id, title: String(input.title), programId: String(input.programId) },
+      review
+    );
+  }
   return res.rows[0];
 }
 
@@ -482,13 +534,23 @@ export async function updateOpportunity(
     title: string;
     course_meta_json: Record<string, unknown> | null;
     cover_media_id: string | null;
+    publish_status: CoursePublishStatus;
   }>(
-    "SELECT id, program_id, title, course_meta_json, cover_media_id FROM opportunities WHERE id = $1",
+    `SELECT o.id, o.program_id, o.title, o.course_meta_json, o.cover_media_id,
+            ${publishStatusSql("o")} AS publish_status
+     FROM opportunities o WHERE o.id = $1`,
     [opportunityId]
   );
   const opp = existing.rows[0];
   if (!opp) throw new NotFoundError("Opportunity not found");
   assertProgramAccess(user, scope, opp.program_id);
+
+  const currentPublish = opp.publish_status;
+  if (typeof patch.publishStatus === "string" && patch.publishStatus !== currentPublish) {
+    throw new ValidationError(
+      "Use the course's publish, submit for review or archive action to change its status."
+    );
+  }
 
   const coverMediaId = await resolveCourseCoverMediaId(
     query,
@@ -499,24 +561,24 @@ export async function updateOpportunity(
     opp.cover_media_id
   );
   const metaPatch = buildCourseMetaPatch(patch);
-  const mergedMeta =
-    Object.keys(metaPatch).length > 0
-      ? { ...(opp.course_meta_json ?? {}), ...metaPatch }
-      : null;
-
-  let nextStatus = patch.status ?? null;
-  if (!nextStatus && typeof patch.publishStatus === "string") {
-    if (patch.publishStatus === "draft" || patch.publishStatus === "under_review") {
-      nextStatus = "draft";
-    } else if (
-      patch.publishStatus === "unpublished" ||
-      patch.publishStatus === "archived"
-    ) {
-      nextStatus = "closed";
-    } else if (patch.publishStatus === "published") {
-      nextStatus = "open";
+  // Editing details never changes who can see the course; only a new status can.
+  let nextStatus = typeof patch.status === "string" ? patch.status : null;
+  let nextPublish: CoursePublishStatus = currentPublish;
+  let event: CourseReviewEvent | null = null;
+  if (nextStatus) {
+    nextPublish = publishStatusForStatusChange(user.role, currentPublish, nextStatus);
+    if (nextPublish === "under_review") nextStatus = "draft";
+    if (nextPublish !== currentPublish) {
+      if (nextPublish === "published") {
+        assertCanPublishInProgram(user, opp.program_id);
+        event = "approved";
+      } else if (nextPublish === "under_review") event = "submitted";
     }
   }
+  const review: CourseReview | null = event
+    ? await buildCourseReview(query, user, event, readCourseReview(opp.course_meta_json), "")
+    : null;
+  if (review) metaPatch.review = review;
 
   const updated = await query(
     `
@@ -535,7 +597,7 @@ export async function updateOpportunity(
           requirements = COALESCE($12::jsonb, requirements),
           cover_media_id = COALESCE($13, cover_media_id),
           publish_status = COALESCE($14, publish_status),
-          course_meta_json = COALESCE($15::jsonb, course_meta_json),
+          course_meta_json = COALESCE(course_meta_json, '{}'::jsonb) || $15::jsonb,
           eligibility = COALESCE($17::jsonb, eligibility),
           benefits = COALESCE($18::jsonb, benefits),
           gender_focus = COALESCE($19, gender_focus),
@@ -557,8 +619,8 @@ export async function updateOpportunity(
       patch.ageMax ?? null,
       patch.requirements !== undefined ? JSON.stringify(patch.requirements) : null,
       coverMediaId,
-      patch.publishStatus ?? null,
-      mergedMeta ? JSON.stringify(mergedMeta) : null,
+      nextPublish === currentPublish ? null : nextPublish,
+      JSON.stringify(metaPatch),
       opp.id,
       patch.eligibility !== undefined ? JSON.stringify(patch.eligibility) : null,
       patch.benefits !== undefined ? JSON.stringify(patch.benefits) : null,
@@ -575,7 +637,16 @@ export async function updateOpportunity(
     ids: [opp.id],
     domainEvent: SOCKET_EVENTS.OPPORTUNITY_UPDATED,
   });
-
+  if (event && review) {
+    await writeCourseAudit(query, user.id, `course_${event}`, opp.id, `Course ${event}: "${opp.title}"`);
+    await notifyCourseReview(
+      query,
+      user,
+      event,
+      { id: opp.id, title: String(patch.title ?? opp.title), programId: opp.program_id },
+      review
+    );
+  }
   return updated.rows[0];
 }
 
@@ -810,7 +881,7 @@ export async function getCoordinatorCoursesSummary(
       ageMin: Number(o.age_min ?? 15),
       ageMax: Number(o.age_max ?? 35),
       deadline: o.deadline ? String(o.deadline) : "",
-      startDate: o.start_date ? String(o.start_date) : "",
+      startDate: o.start_date ? toIsoText(o.start_date) : "",
       status: String(o.status),
       publishStatus,
       coverImage: o.cover_image_url ? String(o.cover_image_url) : null,
@@ -822,8 +893,8 @@ export async function getCoordinatorCoursesSummary(
       applicationsCount: appsByOpp.get(String(o.id)) ?? 0,
       enrolledLearners: actStats.enrolled,
       averageCompletionPercent: actStats.avgProgress,
-      createdAt: String(o.created_at),
-      updatedAt: String(o.updated_at),
+      createdAt: toIsoText(o.created_at),
+      updatedAt: toIsoText(o.updated_at),
     };
   });
 
@@ -1738,20 +1809,11 @@ export async function toggleCohortMentorAssignment(
        ON CONFLICT DO NOTHING`,
       [cohort.id, mentor.id]
     );
-    await query(
-      `INSERT INTO notifications (user_id, title, body, link_href, is_read)
-       VALUES ($1, $2, $3, '/mentor/programs', FALSE)`,
-      [
-        mentor.id,
-        `Assigned to ${cohort.name}`,
-        `You have been assigned as a mentor/trainer for ${cohort.name}. Open My Programs to view curriculum and learners.`,
-      ]
-    ).catch(() => undefined);
-    realtimeService.broadcastInvalidation({
-      rooms: [`user:${mentor.id}`],
-      entity: "notifications",
-      scope: "user",
-      ids: [mentor.id],
+    await notifyUsers(query, [mentor.id], {
+      title: `Assigned to ${cohort.name}`,
+      body: `You have been assigned as a mentor/trainer for ${cohort.name}. Open My Programs to view curriculum and learners.`,
+      category: "Training",
+      link: "/mentor/programs",
     });
   } else {
     await query(
@@ -2085,6 +2147,31 @@ export async function getCoordinatorWorkspace(
     participantsByCohort.set(cid, arr);
   }
 
+  const staffRes = await query<{
+    user_id: string;
+    program_id: string;
+    assignment_role: string;
+  }>(
+    `SELECT user_id, program_id, assignment_role::text AS assignment_role
+     FROM program_staff_assignments
+     WHERE program_id = ANY($1::uuid[])`,
+    [programIds]
+  );
+  const staffProgramIds = new Map<string, string[]>();
+  const coordinatorsByProgram = new Map<string, string[]>();
+  for (const row of staffRes.rows) {
+    staffProgramIds.set(row.user_id, [
+      ...(staffProgramIds.get(row.user_id) ?? []),
+      row.program_id,
+    ]);
+    if (row.assignment_role === "coordinator") {
+      coordinatorsByProgram.set(row.program_id, [
+        ...(coordinatorsByProgram.get(row.program_id) ?? []),
+        row.user_id,
+      ]);
+    }
+  }
+
   const result = {
     assignedProgramIds: programIds,
     programs: programsRes.rows.map((p) => ({
@@ -2097,6 +2184,10 @@ export async function getCoordinatorWorkspace(
       mission: String(p.mission),
       status: String(p.status),
       managerId: p.manager_id ? String(p.manager_id) : undefined,
+      coordinatorIds: coordinatorsByProgram.get(String(p.id)) ?? [],
+      activityIds: activitiesRes.rows
+        .filter((a) => a.program_id === p.id)
+        .map((a) => String(a.id)),
     })),
     activities: activitiesRes.rows.map((a) => ({
       id: String(a.id),
@@ -2139,8 +2230,8 @@ export async function getCoordinatorWorkspace(
       deadline: o.deadline ? String(o.deadline) : "",
       status: String(o.status),
       featured: false,
-      createdAt: String(o.created_at),
-      updatedAt: String(o.updated_at),
+      createdAt: toIsoText(o.created_at),
+      updatedAt: toIsoText(o.updated_at),
     })),
     applications: applicationsRes.rows.map((a) => ({
       id: String(a.id),
@@ -2156,9 +2247,9 @@ export async function getCoordinatorWorkspace(
       experience: (a.experience_info as Record<string, unknown>) ?? {},
       recommendation: a.recommendation ? String(a.recommendation) : undefined,
       declarationAccepted: Boolean(a.declaration_accepted),
-      submittedAt: a.submitted_at ? String(a.submitted_at) : undefined,
-      createdAt: String(a.created_at),
-      updatedAt: String(a.updated_at),
+      submittedAt: a.submitted_at ? toIsoText(a.submitted_at) : undefined,
+      createdAt: toIsoText(a.created_at),
+      updatedAt: toIsoText(a.updated_at),
       reviewNotes: [],
       statusHistory: [],
     })),
@@ -2168,7 +2259,7 @@ export async function getCoordinatorWorkspace(
       cohortId: String(e.cohort_id),
       status: String(e.status),
       progressPercent: Number(e.progress_percent ?? 0),
-      enrolledAt: String(e.created_at),
+      enrolledAt: toIsoText(e.created_at),
     })),
     trainingSessions: sessionsRes.rows.map((s) => ({
       id: String(s.id),
@@ -2190,7 +2281,7 @@ export async function getCoordinatorWorkspace(
       status: String(ar.status),
       note: ar.note ? String(ar.note) : undefined,
       markedBy: String(ar.marked_by),
-      updatedAt: String(ar.updated_at),
+      updatedAt: toIsoText(ar.updated_at),
     })),
     events: eventsRes.rows.map((ev) => ({
       id: String(ev.id),
@@ -2216,7 +2307,7 @@ export async function getCoordinatorWorkspace(
       name: String(er.name),
       email: String(er.email),
       phone: er.phone ? String(er.phone) : undefined,
-      createdAt: String(er.created_at),
+      createdAt: toIsoText(er.created_at),
     })),
     announcements: announcementsRes.rows.map((an) => ({
       id: String(an.id),
@@ -2226,7 +2317,7 @@ export async function getCoordinatorWorkspace(
       body: String(an.body),
       authorId: String(an.author_id),
       audience: String(an.audience),
-      publishedAt: String(an.published_at),
+      publishedAt: toIsoText(an.published_at),
     })),
     learningMaterials: materialsRes.rows.map((lm) => ({
       id: String(lm.id),
@@ -2239,7 +2330,7 @@ export async function getCoordinatorWorkspace(
       lessonOrder: Number(lm.lesson_order ?? 1),
       description: lm.description ? String(lm.description) : "",
       durationMinutes: lm.duration_minutes ? Number(lm.duration_minutes) : undefined,
-      addedAt: String(lm.added_at),
+      addedAt: toIsoText(lm.added_at),
     })),
     users: usersAndNotifsRes.rows.map((u) => ({
       id: String(u.id),
@@ -2248,12 +2339,13 @@ export async function getCoordinatorWorkspace(
       email: String(u.email),
       phone: u.phone ? String(u.phone) : "",
       country: u.country ? String(u.country) : "Rwanda",
-      dateOfBirth: u.date_of_birth ? String(u.date_of_birth) : "2000-01-01",
+      dateOfBirth: u.date_of_birth ? String(u.date_of_birth) : undefined,
       role: String(u.role),
       status: String(u.status),
       emailVerified: String(u.status) !== "pending_verification",
-      assignedProgramIds: String(u.id) === user.id ? programIds : [],
-      createdAt: String(u.created_at),
+      assignedProgramIds:
+        String(u.id) === user.id ? programIds : staffProgramIds.get(String(u.id)) ?? [],
+      createdAt: toIsoText(u.created_at),
     })),
     notifications: notifsRes.rows.map((n) => ({
       id: String(n.id),
@@ -2263,7 +2355,7 @@ export async function getCoordinatorWorkspace(
       category: String(n.category),
       read: Boolean(n.read_at),
       link: n.link ? String(n.link) : undefined,
-      createdAt: String(n.created_at),
+      createdAt: toIsoText(n.created_at),
     })),
     auditLogs: auditRes.rows.map((l) => ({
       id: String(l.id),
@@ -2273,7 +2365,7 @@ export async function getCoordinatorWorkspace(
       targetId: l.target_id ? String(l.target_id) : undefined,
       description: String(l.description),
       status: String(l.status),
-      timestamp: String(l.created_at),
+      timestamp: toIsoText(l.created_at),
     })),
   };
 
@@ -2298,7 +2390,7 @@ export async function getCourseStructurePreview(
         o.id, o.slug, o.title, o.program_id, o.activity_id, o.category,
         o.summary, o.description, o.location, o.mode::text AS mode,
         o.deadline, o.status::text AS status,
-        COALESCE(o.publish_status, CASE WHEN o.status = 'draft' THEN 'draft' WHEN o.status = 'closed' THEN 'archived' ELSE 'published' END) AS publish_status,
+        ${publishStatusSql("o")} AS publish_status,
         COALESCE(o.course_meta_json, '{}'::jsonb) AS course_meta_json,
         p.name AS program_name,
         pa.name AS activity_name,
@@ -2479,7 +2571,7 @@ export async function getCourseStructurePreview(
     title: String(a.title),
     description: a.description ? String(a.description) : "",
     assignmentType: String(a.assignment_type ?? "written"),
-    dueDate: String(a.due_date ?? ""),
+    dueDate: toIsoText(a.due_date),
     maxScore: Number(a.max_score ?? 100),
     passingScore: Number(a.passing_score ?? 60),
     submissionFormat: String(a.submission_format ?? "both"),
@@ -2540,6 +2632,15 @@ export async function getCourseStructurePreview(
   const titleStr = String(course.title ?? "").trim();
   const descStr = String(course.description ?? course.summary ?? "").trim();
 
+  const usableLessons = lessons.filter(
+    (l) =>
+      l.url || l.content_markdown || l.practical_instructions || Number(l.resource_count ?? 0) > 0
+  ).length;
+  // In-person courses may be taught without online lessons.
+  const curriculumReady =
+    usableLessons > 0 ||
+    (course.mode === "in_person" && (chapters.length > 0 || lessons.length > 0));
+
   const checks = [
     {
       key: "title",
@@ -2558,12 +2659,11 @@ export async function getCourseStructurePreview(
     },
     {
       key: "curriculum",
-      label: "At least 1 chapter or lesson exists",
-      passed: chapters.length > 0 || lessons.length > 0,
-      detail:
-        chapters.length > 0 || lessons.length > 0
-          ? `${chapters.length} chapters · ${lessons.length} lessons`
-          : "Add at least one chapter or lesson in the Curriculum Builder before publishing.",
+      label: "At least 1 lesson has content",
+      passed: curriculumReady,
+      detail: curriculumReady
+        ? `${chapters.length} chapters · ${lessons.length} lessons`
+        : "Add at least one lesson with a video, notes or a file.",
     },
   ];
 
@@ -2583,7 +2683,9 @@ export async function getCourseStructurePreview(
       publishStatus: String(course.publish_status ?? "draft"),
       status: String(course.status ?? "draft"),
       courseMeta: (course.course_meta_json as Record<string, unknown>) ?? {},
+      review: readCourseReview(course.course_meta_json as Record<string, unknown> | null),
     },
+    viewer: { canPublish: canPublishCourses(user.role) },
     cohort: cohort
       ? {
           id: String(cohort.id),
@@ -2617,27 +2719,59 @@ export async function updateCoursePublishStatus(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined,
   courseId: string,
-  publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived"
+  publishStatus: CoursePublishStatus,
+  note = ""
 ) {
   const { query } = getDeps();
 
   const preview = await getCourseStructurePreview(user, scope, courseId);
+  const current = preview.course.publishStatus as CoursePublishStatus;
+  const programId = preview.course.programId;
+  assertCanPublishInProgram(user, programId);
+  if (publishStatus === current) {
+    return {
+      id: courseId,
+      title: preview.course.title,
+      publishStatus: current,
+      status: preview.course.status,
+      preservedEnrollments: preview.totals.enrolledLearners,
+    };
+  }
 
-  if (publishStatus === "published" && !preview.validation.readyToPublish) {
+  const previousReview = preview.course.review;
+  const event = decideCourseTransition({
+    role: user.role,
+    userId: user.id,
+    current,
+    next: publishStatus,
+    submittedById: previousReview?.submittedById ?? null,
+    note,
+  });
+
+  if (
+    (publishStatus === "published" || publishStatus === "under_review") &&
+    !preview.validation.readyToPublish
+  ) {
     const failed = preview.validation.checks
       .filter((c) => !c.passed)
       .map((c) => c.detail)
       .join(" ");
-    throw new ValidationError(`Course is not ready to publish: ${failed}`);
+    throw new ValidationError(
+      `Course is not ready to ${publishStatus === "published" ? "publish" : "submit"}: ${failed}`
+    );
   }
 
   const oppStatus =
     publishStatus === "published"
       ? "open"
       : publishStatus === "draft" || publishStatus === "under_review"
-      ? "draft"
-      : "closed";
+        ? "draft"
+        : "closed";
+  const review = event
+    ? await buildCourseReview(query, user, event, previousReview, note)
+    : null;
 
+  // Matches only if nobody changed the status since it was read above.
   const updated = await query<{
     id: string;
     title: string;
@@ -2645,33 +2779,57 @@ export async function updateCoursePublishStatus(
     status: string;
   }>(
     `
-      UPDATE opportunities
+      UPDATE opportunities o
       SET publish_status = $1,
           status = $2::opportunity_status,
+          course_meta_json = COALESCE(o.course_meta_json, '{}'::jsonb) || $5::jsonb,
           updated_at = NOW()
-      WHERE id = $3
-      RETURNING id, title, publish_status, status::text AS status
+      WHERE o.id = $3 AND ${publishStatusSql("o")} = $4
+      RETURNING o.id, o.title, o.publish_status, o.status::text AS status
     `,
-    [publishStatus, oppStatus, courseId]
+    [publishStatus, oppStatus, courseId, current, JSON.stringify(review ? { review } : {})]
   );
 
   const row = updated.rows[0];
-  if (!row) throw new NotFoundError("Course not found");
+  if (!row) {
+    throw new ConflictError("Someone else just changed this course. Reload it and try again.");
+  }
+  await writeCourseAudit(
+    query,
+    user.id,
+    event ? `course_${event}` : "course_status_changed",
+    courseId,
+    `"${row.title}" moved from ${current} to ${publishStatus}`
+  );
 
   cacheService.invalidatePrefix("programs:");
   cacheService.invalidatePrefix("coordinator:");
+  cacheService.invalidatePrefix("public:");
 
   realtimeService.broadcastInvalidation({
     rooms: [
-      `program:${preview.course.programId}`,
+      "public",
+      `program:${programId}`,
       "role:applicant",
       "role:participant",
+      "role:manager",
+      "role:admin",
+      "role:super_admin",
     ],
     entity: "opportunities",
     scope: "public",
     ids: [courseId],
     domainEvent: SOCKET_EVENTS.OPPORTUNITY_UPDATED,
   });
+  if (event && review) {
+    await notifyCourseReview(
+      query,
+      user,
+      event,
+      { id: courseId, title: row.title, programId },
+      review
+    );
+  }
 
   return {
     id: row.id,

@@ -15,6 +15,7 @@ import {
 } from "@/lib/services";
 import { useDemoStore } from "@/lib/store/demo-store";
 import type { RoleKey } from "@/types";
+import { loadSampleData } from "../fixtures/seed";
 
 function resolveAppRoutePageExists(href: string): boolean {
   const cleanHref = href.split("#")[0] || "/";
@@ -34,7 +35,7 @@ function resolveAppRoutePageExists(href: string): boolean {
 
 describe("Phase 15 QA audit — route links, security hygiene & end-to-end flows", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
   });
 
   it("verifies every public and role dashboard navigation href resolves to a real App Router page", () => {

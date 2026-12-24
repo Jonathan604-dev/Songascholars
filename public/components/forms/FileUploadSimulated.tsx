@@ -73,7 +73,7 @@ export function FileUploadSimulated({
           };
           onChange([...documents, nextDoc]);
           setProgress(null);
-          toast.success(`"${file.name}" uploaded securely to Neon S3.`);
+          toast.success(`"${file.name}" uploaded.`);
         })
         .catch((err) => {
           setProgress(null);
@@ -127,7 +127,9 @@ export function FileUploadSimulated({
         <UploadCloud className="mb-2 h-7 w-7 text-[#14265B]" aria-hidden="true" />
         <p className="text-sm font-bold text-[#14265B]">{label}</p>
         <p className="mt-1 text-xs text-[#64748B]">
-          live mode: only file name, size, and type are stored locally.
+          {IS_DEMO_MODE
+            ? "Demo: only the file name, size and type are kept."
+            : "Only you and the Songa team can open this file."}
         </p>
         <input
           ref={inputRef}
@@ -150,7 +152,7 @@ export function FileUploadSimulated({
 
       {progress !== null && (
         <div className="space-y-1">
-          <span className="text-xs text-[#64748B]">Simulating upload...</span>
+          <span className="text-xs text-[#64748B]">Uploading...</span>
           <Progress value={progress} />
         </div>
       )}
@@ -167,7 +169,8 @@ export function FileUploadSimulated({
                 <div className="min-w-0">
                   <p className="truncate font-bold text-[#14265B]">{doc.name}</p>
                   <p className="text-xs text-[#64748B]">
-                    {formatBytes(doc.sizeBytes)} · {doc.category} · Simulated
+                    {formatBytes(doc.sizeBytes)} · {doc.category}
+                    {IS_DEMO_MODE && " · Simulated"}
                   </p>
                 </div>
               </div>

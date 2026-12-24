@@ -127,7 +127,7 @@ export function MessagesOversightView({
           internalNotes: markReplied
             ? [
                 internalNotes.trim(),
-                `[Simulated reply ${new Date().toISOString()}]: ${replyDraft.trim()}`,
+                `[Reply ${new Date().toISOString()}]: ${replyDraft.trim()}`,
               ]
                 .filter(Boolean)
                 .join("\n\n")
@@ -137,7 +137,7 @@ export function MessagesOversightView({
       );
       toast.success(
         markReplied
-          ? "Simulated reply logged (no email sent automatically)."
+          ? "Marked as replied. This does not send an email."
           : "Inquiry status updated."
       );
       setSelected(null);
@@ -328,8 +328,8 @@ export function MessagesOversightView({
                     </FormField>
                     <FormField
                       id="ov-msg-reply"
-                      label="Simulated Reply"
-                      hint={`No email is automatically delivered. Use ${brandConfig.email} link to send directly.`}
+                      label="Your reply (saved as a note)"
+                      hint={`This does not send an email. Use the email link below to send it.`}
                     >
                       <Textarea
                         id="ov-msg-reply"
@@ -359,7 +359,7 @@ export function MessagesOversightView({
                           disabled={saving}
                           onClick={() => handleSaveChanges(true)}
                         >
-                          Save Simulated Reply
+                          Mark as replied
                         </PrimaryButton>
                       </div>
                     </div>

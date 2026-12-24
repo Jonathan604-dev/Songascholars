@@ -6,7 +6,6 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
-  ExternalLink,
   List,
   MapPin,
   Search,
@@ -16,7 +15,6 @@ import {
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { CalendarView } from "@/components/shared/CalendarView";
-import { PrimaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -29,11 +27,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StudentClassActions } from "@/features/live-classes/StudentClassActions";
 import { useStudentWorkspace } from "@/features/student/useStudentWorkspace";
 import { formatDate } from "@/lib/utils/formatters";
 
 export default function ApplicantSessionsPage() {
-  const { data, loading } = useStudentWorkspace();
+  const { data, loading, reload } = useStudentWorkspace();
   const [view, setView] = React.useState<"list" | "calendar">("list");
   const [cohortFilter, setCohortFilter] = React.useState("all");
   const [statusFilter, setStatusFilter] = React.useState("all");
@@ -264,18 +263,7 @@ export default function ApplicantSessionsPage() {
                           )}
                         </div>
                       </div>
-                      {s.meetingLink && s.status !== "cancelled" && (
-                        <PrimaryButton size="sm" asChild>
-                          <a
-                            href={s.meetingLink}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            <ExternalLink className="h-4 w-4" />
-                            <span>Join Meeting</span>
-                          </a>
-                        </PrimaryButton>
-                      )}
+                      <StudentClassActions session={s} onChanged={() => reload(true)} />
                     </CardContent>
                   </Card>
                 ))}

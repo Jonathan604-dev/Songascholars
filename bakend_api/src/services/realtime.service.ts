@@ -78,10 +78,23 @@ export function broadcastInvalidation(params: {
     emitToRooms(params.rooms, params.domainEvent, payload);
   }
 
+  // Staff are not in classroom rooms. They get a separate signal, not the invalidation itself,
+  // so pages where staff are typing do not reload each time a student finishes a lesson.
+  const staffRooms = params.rooms
+    .filter((room) => room.startsWith("cohort:"))
+    .map((room) => `staff-${room}`);
+  if (staffRooms.length > 0) emitToRooms(staffRooms, SOCKET_EVENTS.STAFF_ACTIVITY, {});
+
   return payload;
 }
 
+/** Closes the live connections of someone whose account was switched off. */
+export function disconnectUser(userId: string): void {
+  ioInstance?.in(`user:${userId}`).disconnectSockets(true);
+}
+
 export const realtimeService = {
+  disconnectUser,
   setSocketServer,
   setRealtimeObserver,
   emitToRooms,

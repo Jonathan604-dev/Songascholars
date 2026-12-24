@@ -32,6 +32,7 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
       { label: "My Courses", href: "/applicant/my-courses", icon: "BookOpen", section: "Menu" },
       { label: "Browse Courses", href: "/applicant/courses", icon: "Compass", section: "Menu" },
       { label: "Learning Path", href: "/applicant/learning-path", icon: "Route", section: "Menu" },
+      { label: "Practice", href: "/applicant/practice", icon: "MessageSquare", section: "Menu" },
       { label: "Assessments", href: "/applicant/assignments", icon: "ClipboardList", section: "Menu" },
       { label: "Live Sessions", href: "/applicant/sessions", icon: "Calendar", section: "Menu" },
       { label: "My Applications", href: "/applicant/applications", icon: "FileText", section: "Menu" },
@@ -118,6 +119,11 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
       { label: "Assessments & Grading", href: "/coordinator/assessments", icon: "ClipboardCheck", section: "Operations" },
       { label: "Applications", href: "/coordinator/applications", icon: "FileCheck", section: "Operations" },
       { label: "Participants", href: "/coordinator/participants", icon: "Users", section: "Operations" },
+      { label: "Learning Paths", href: "/coordinator/learning-paths", icon: "Route", section: "Operations" },
+      { label: "Question Bank", href: "/coordinator/question-bank", icon: "FolderOpen", section: "Operations" },
+      { label: "Starting Test", href: "/coordinator/starting-test", icon: "Compass", section: "Operations" },
+      { label: "AI Practice", href: "/coordinator/ai-practice", icon: "MessageSquare", section: "Operations" },
+      { label: "Falling Behind", href: "/coordinator/falling-behind", icon: "ListChecks", section: "Monitoring" },
       { label: "Training Sessions", href: "/coordinator/sessions", icon: "Calendar", section: "Operations" },
       { label: "Mentors & Trainers", href: "/coordinator/mentors", icon: "UserCheck", section: "Team" },
       { label: "Events", href: "/coordinator/events", icon: "CalendarDays", section: "Operations" },
@@ -141,6 +147,7 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
     navItems: [
       { label: "Dashboard", href: "/manager", icon: "LayoutDashboard", section: "Overview" },
       { label: "My Programs", href: "/manager/programs", icon: "Layers", section: "Supervision" },
+      { label: "Course Reviews", href: "/manager/course-reviews", icon: "ClipboardCheck", section: "Decisions" },
       { label: "Program Coordinators", href: "/manager/coordinators", icon: "Users", section: "Supervision" },
       { label: "Applications", href: "/manager/applications", icon: "FileCheck", section: "Decisions" },
       { label: "Participants", href: "/manager/participants", icon: "GraduationCap", section: "Supervision" },
@@ -212,6 +219,7 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
       { label: "Role Management", href: "/admin/roles", icon: "Shield", section: "Access" },
       { label: "Staff Management", href: "/admin/staff", icon: "UserCog", section: "Access" },
       { label: "Program Management", href: "/admin/programs", icon: "Layers", section: "Programs" },
+      { label: "Course Reviews", href: "/admin/course-reviews", icon: "ClipboardCheck", section: "Programs" },
       { label: "Applications", href: "/admin/applications", icon: "FileCheck", section: "Programs" },
       { label: "Participants", href: "/admin/participants", icon: "GraduationCap", section: "Programs" },
       { label: "Events", href: "/admin/events", icon: "CalendarDays", section: "Public" },
@@ -238,6 +246,7 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
       { label: "Roles & Permissions", href: "/super-admin/roles", icon: "ShieldAlert", section: "Governance" },
       { label: "Organization Management", href: "/super-admin/organization", icon: "Building2", section: "Governance" },
       { label: "Programs", href: "/super-admin/programs", icon: "Layers", section: "Operations" },
+      { label: "Course Reviews", href: "/super-admin/course-reviews", icon: "ClipboardCheck", section: "Operations" },
       { label: "Applications", href: "/super-admin/applications", icon: "FileCheck", section: "Operations" },
       { label: "Staff & Teams", href: "/super-admin/staff", icon: "UserCog", section: "Operations" },
       { label: "Financial Overview", href: "/super-admin/finance", icon: "Wallet", section: "Oversight" },
@@ -254,6 +263,11 @@ export const ROLES_CONFIG: Record<RoleKey, RoleDefinition> = {
 
 export function getRoleDefinition(role: RoleKey): RoleDefinition {
   return ROLES_CONFIG[role];
+}
+
+/** Same rule the server enforces: everyone else submits courses for review. */
+export function canPublishCourses(role: RoleKey | undefined): boolean {
+  return role === "manager" || role === "admin" || role === "super_admin";
 }
 
 export function getCoordinatorPortalBaseRoute(

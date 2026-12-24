@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 import {
   getPool,
+  toExecutor,
   withTransaction,
   type QueryExecutor,
 } from "../config/database.js";
@@ -16,18 +17,27 @@ import { cacheService } from "./cache.service.js";
 import {
   COURSE_COHORT_ORDER_SQL,
   QUIZ_IN_PROGRESS,
+  accessEndsAt,
   assertCanSelfEnroll,
   assertSeatAvailable,
   cohortCourseIdSql,
+  cohortCourseMetaSql,
   effectiveMaxAttempts,
   gradeQuizQuestion,
+  isAccessExpired,
   isAttemptExpired,
+  lockedLessonIds,
   quizRelease,
   quizWindow,
   toLearnerQuestion,
   type EnrollableCourse,
 } from "./course-rules.js";
+import { pokeClassReminders } from "./class-reminders.service.js";
+import { installed } from "../utils/missing-table.js";
+import { canSeeMeetingLink, loadLearnerClassInfo } from "./live-class-data.js";
+import { listCohortLearnerIds, notifyUsers } from "./notifications.service.js";
 import { realtimeService } from "./realtime.service.js";
+import { toIsoText } from "../utils/dates.js";
 
 export interface LearningServiceDeps {
   query: QueryExecutor["query"];
@@ -40,11 +50,11 @@ export function setLearningServiceDeps(deps: LearningServiceDeps | null): void {
   customDeps = deps;
 }
 
-function getDeps(): LearningServiceDeps {
+export function getDeps(): LearningServiceDeps {
   if (customDeps) return customDeps;
   return {
     query: (text, params) => getPool().query(text, params ? [...params] : undefined),
-    transaction: (fn) => withTransaction((client) => fn(client)),
+    transaction: (fn) => withTransaction((client) => fn(toExecutor(client))),
   };
 }
 
@@ -66,12 +76,25 @@ export async function assertCohortAccess(
   }
 
   if (user.role === "participant" || user.role === "applicant") {
-    const res = await query<{ id: string }>(
-      "SELECT id FROM enrollments WHERE participant_id = $1 AND cohort_id = $2",
+    const res = await query<{
+      id: string;
+      created_at: string | Date;
+      course_meta_json: Record<string, unknown> | null;
+    }>(
+      `
+        SELECT id, created_at,
+               (SELECT ${cohortCourseMetaSql("c")} FROM cohorts c
+                WHERE c.id = enrollments.cohort_id) AS course_meta_json
+        FROM enrollments WHERE participant_id = $1 AND cohort_id = $2
+      `,
       [user.id, cohortId]
     );
-    if (res.rows.length === 0) {
+    const enrollment = res.rows[0];
+    if (!enrollment) {
       throw new ForbiddenError("You are not enrolled in this cohort");
+    }
+    if (isAccessExpired(enrollment.created_at, enrollment.course_meta_json)) {
+      throw new ForbiddenError("Your access to this course has ended");
     }
     return;
   }
@@ -300,7 +323,11 @@ export async function listSessions(
     `,
     [cohortId]
   );
-  return res.rows;
+  if (!isLearner(user)) return res.rows;
+  const info = await loadLearnerClassInfo(query, user.id, res.rows.map((r) => String(r.id)));
+  return res.rows.map((r) =>
+    canSeeMeetingLink(info.get(String(r.id))) ? r : { ...r, meeting_link: null }
+  );
 }
 
 export async function createSession(
@@ -314,12 +341,14 @@ export async function createSession(
     location?: string;
     meetingLink?: string;
     trainerId?: string;
+    /** Present when students must book a place; seats is null for no limit. */
+    booking?: { seats: number | null };
   }
 ) {
   await assertCohortAccess(user, input.cohortId);
-  const { query } = getDeps();
+  const { query, transaction } = getDeps();
 
-  const res = await query<{ id: string }>(
+  const insertSession = (run: QueryExecutor["query"]) => run<{ id: string }>(
     `
       INSERT INTO training_sessions (
         cohort_id, title, date, start_time, end_time, location, meeting_link, trainer_id, status
@@ -338,6 +367,19 @@ export async function createSession(
       input.trainerId ?? user.id,
     ]
   );
+  const { booking } = input;
+  const res = booking
+    ? await installed(transaction(async (tx) => {
+        const created = await insertSession(tx.query);
+        await tx.query(
+          `INSERT INTO live_class_settings (session_id, booking_open, seats, updated_by)
+           VALUES ($1, TRUE, $2, $3)`,
+          [created.rows[0]?.id, booking.seats, user.id]
+        );
+        return created;
+      }))
+    : await insertSession(query);
+  pokeClassReminders();
 
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${input.cohortId}`],
@@ -345,6 +387,14 @@ export async function createSession(
     scope: "cohort",
     ids: res.rows[0]?.id ? [res.rows[0].id] : undefined,
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
+  await notifyUsers(query, await listCohortLearnerIds(query, input.cohortId), {
+    title: `New session: ${input.title}`,
+    body: `${input.date.slice(0, 10)}, ${input.startTime} to ${input.endTime}${
+      booking ? ". Open Live Sessions to book your place." : ""
+    }`,
+    category: "Training",
+    link: "/applicant/sessions",
   });
 
   return res.rows[0];
@@ -365,8 +415,8 @@ export async function updateSession(
   }
 ) {
   const { query } = getDeps();
-  const existingRes = await query<{ id: string; cohort_id: string }>(
-    "SELECT id, cohort_id FROM training_sessions WHERE id = $1",
+  const existingRes = await query<{ id: string; cohort_id: string; title: string }>(
+    "SELECT id, cohort_id, title FROM training_sessions WHERE id = $1",
     [sessionId]
   );
   const session = existingRes.rows[0];
@@ -407,6 +457,7 @@ export async function updateSession(
       session.id,
     ]
   );
+  pokeClassReminders();
 
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${session.cohort_id}`],
@@ -415,6 +466,17 @@ export async function updateSession(
     ids: [session.id],
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
+  if (patch.status === "cancelled" || patch.status === "rescheduled") {
+    const title = patch.title ?? session.title;
+    await notifyUsers(query, await listCohortLearnerIds(query, session.cohort_id), {
+      title: `Session ${patch.status}: ${title}`,
+      body:
+        patch.rescheduleReason?.trim() ||
+        "Open Live Sessions to see the latest details.",
+      category: "Training",
+      link: "/applicant/sessions",
+    });
+  }
 
   return updated.rows[0];
 }
@@ -522,7 +584,24 @@ export async function listMaterials(
     `,
     [cohortId]
   );
-  return res.rows;
+  if (!isLearner(user)) return res.rows;
+
+  const locked = await getLockedLessonIds(query, user.id, cohortId);
+  return res.rows.map((row) =>
+    locked.has(String(row.id))
+      ? {
+          ...row,
+          is_locked: true,
+          url: null,
+          media_id: null,
+          content_markdown: null,
+          video_thumbnail_url: null,
+          video_transcript: null,
+          video_captions_url: null,
+          practical_instructions: null,
+        }
+      : { ...row, is_locked: false }
+  );
 }
 
 export async function createMaterial(
@@ -942,6 +1021,28 @@ async function getOrderedCohortLessonIds(
   return ordered;
 }
 
+function isLearner(user: AuthenticatedRequestUser): boolean {
+  return user.role === "applicant" || user.role === "participant";
+}
+
+export async function getLockedLessonIds(
+  queryFn: QueryExecutor["query"],
+  learnerId: string,
+  cohortId: string
+): Promise<Set<string>> {
+  const [ordered, completedRes] = await Promise.all([
+    getOrderedCohortLessonIds(queryFn, cohortId),
+    queryFn<{ material_id: string }>(
+      "SELECT material_id FROM material_completions WHERE participant_id = $1",
+      [learnerId]
+    ),
+  ]);
+  return lockedLessonIds(
+    ordered.map((l) => l.id),
+    new Set(completedRes.rows.map((r) => r.material_id))
+  );
+}
+
 export async function completeMaterial(
   user: AuthenticatedRequestUser,
   materialId: string
@@ -1026,7 +1127,7 @@ function mapAssignmentRow(row: Record<string, unknown>) {
     description: String(row.description ?? ""),
     instructions: row.instructions ? String(row.instructions) : "",
     assignmentType: String(row.assignment_type ?? "written"),
-    dueDate: String(row.due_date),
+    dueDate: toIsoText(row.due_date),
     maxScore: Number(row.max_score ?? 100),
     passingScore: Number(row.passing_score ?? 60),
     submissionFormat: String(row.submission_format ?? "text_or_file"),
@@ -1043,7 +1144,7 @@ function mapAssignmentRow(row: Record<string, unknown>) {
     gradedCount: Number(row.graded_count ?? 0),
     lateCount: Number(row.late_count ?? 0),
     createdBy: String(row.created_by ?? ""),
-    createdAt: String(row.created_at),
+    createdAt: toIsoText(row.created_at),
   };
 }
 
@@ -1371,7 +1472,7 @@ export async function listAssignmentSubmissions(
     status: String(r.status),
     attemptNumber: Number(r.attempt_number ?? 1),
     isLate: Boolean(r.is_late ?? r.status === "late"),
-    submittedAt: r.submitted_at ? String(r.submitted_at) : null,
+    submittedAt: r.submitted_at ? toIsoText(r.submitted_at) : null,
     textResponse: r.text_response ? String(r.text_response) : "",
     score: r.score !== null && r.score !== undefined ? Number(r.score) : null,
     maxScore: Number(assign.max_score ?? 100),
@@ -1380,7 +1481,7 @@ export async function listAssignmentSubmissions(
     feedbackFileName: r.feedback_file_name ? String(r.feedback_file_name) : null,
     rubricScores: (r.rubric_scores_json as Record<string, number>) ?? {},
     documents: Array.isArray(r.documents) ? r.documents : [],
-    gradedAt: r.graded_at ? String(r.graded_at) : null,
+    gradedAt: r.graded_at ? toIsoText(r.graded_at) : null,
   }));
 }
 
@@ -1487,9 +1588,10 @@ export async function gradeSubmission(
     participant_id: string;
     cohort_id: string;
     max_score: number;
+    title: string;
   }>(
     `
-      SELECT s.id, s.participant_id, a.cohort_id, a.max_score
+      SELECT s.id, s.participant_id, a.cohort_id, a.max_score, a.title
       FROM submissions s
       INNER JOIN assignments a ON a.id = s.assignment_id
       WHERE s.id = $1
@@ -1532,11 +1634,19 @@ export async function gradeSubmission(
     ]
   );
 
-  realtimeService.emitToRooms(
-    [`user:${sub.participant_id}`],
-    SOCKET_EVENTS.NOTIFICATION_NEW,
-    { category: "Training", submissionId: sub.id, score: input.score, status: nextStatus }
-  );
+  if (nextStatus !== "under_review") {
+    const returned = nextStatus === "returned_for_revision";
+    await notifyUsers(query, [sub.participant_id], {
+      title: returned
+        ? `Please revise: ${sub.title}`
+        : `Assignment graded: ${sub.title}`,
+      body: returned
+        ? input.feedback?.trim() || "Your work was returned for changes."
+        : `You scored ${input.score} out of ${Number(sub.max_score)}.`,
+      category: "Training",
+      link: "/applicant/assignments",
+    });
+  }
   realtimeService.broadcastInvalidation({
     rooms: [`user:${sub.participant_id}`, `cohort:${sub.cohort_id}`],
     entity: "learning",
@@ -1653,6 +1763,13 @@ export async function approveCertificate(
   return updated.rows[0];
 }
 
+const CERTIFICATE_ISSUED_NOTICE = {
+  title: "Your certificate is ready",
+  body: "Congratulations! Open Certificates to view and download it.",
+  category: "Certificate",
+  link: "/applicant/certificates",
+};
+
 export async function issueCertificate(
   user: AuthenticatedRequestUser,
   certId: string
@@ -1681,11 +1798,7 @@ export async function issueCertificate(
     [verificationCode, cert.id]
   );
 
-  realtimeService.emitToRooms(
-    [`user:${cert.participant_id}`],
-    SOCKET_EVENTS.NOTIFICATION_NEW,
-    { category: "Training", certificateId: cert.id, verificationCode }
-  );
+  await notifyUsers(query, [cert.participant_id], CERTIFICATE_ISSUED_NOTICE);
 
   return updated.rows[0];
 }
@@ -1826,6 +1939,18 @@ export async function createAnnouncement(
   if (input.cohortId) {
     await assertCohortAccess(user, input.cohortId);
   }
+  const isAdmin = user.role === "admin" || user.role === "super_admin";
+  if (!isAdmin) {
+    if (!input.programId && !input.cohortId) {
+      throw new ValidationError("Choose a program or cohort for this announcement");
+    }
+    if (input.programId && !user.assignedProgramIds.includes(input.programId)) {
+      // Mentors are assigned to cohorts, not programs, so the cohort check above covers them.
+      if (user.role !== "mentor" || !input.cohortId) {
+        throw new ForbiddenError("You are not assigned to this program");
+      }
+    }
+  }
   const { query } = getDeps();
   const res = await query<{ id: string }>(
     `
@@ -1852,6 +1977,30 @@ export async function createAnnouncement(
     scope: "cohort",
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
+
+  const forStaff = input.audience === "staff";
+  const recipients = await query<{ id: string }>(
+    `
+      SELECT DISTINCT ${forStaff ? "m.mentor_id" : "m.participant_id"} AS id
+      FROM ${forStaff ? "cohort_mentors" : "enrollments"} m
+      INNER JOIN cohorts c ON c.id = m.cohort_id
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      WHERE ($1::uuid IS NULL OR c.id = $1::uuid)
+        AND ($2::uuid IS NULL OR pa.program_id = $2::uuid)
+        ${forStaff ? "" : "AND m.status = 'active'"}
+    `,
+    [input.cohortId ?? null, input.programId ?? null]
+  );
+  await notifyUsers(
+    query,
+    recipients.rows.map((r) => r.id),
+    {
+      title: input.title,
+      body: input.body,
+      category: "Announcement",
+      link: forStaff ? "/mentor/notifications" : "/applicant/announcements",
+    }
+  );
 
   return res.rows[0];
 }
@@ -1888,8 +2037,8 @@ export async function listDirectMessages(user: AuthenticatedRequestUser) {
     recipientRole: String(m.recipient_role ?? ""),
     subject: String(m.subject),
     body: String(m.body),
-    readAt: m.read_at ? String(m.read_at) : null,
-    createdAt: String(m.created_at),
+    readAt: m.read_at ? toIsoText(m.read_at) : null,
+    createdAt: toIsoText(m.created_at),
   }));
 }
 
@@ -2122,8 +2271,8 @@ function mapChapterRow(row: Record<string, unknown>) {
       : [],
     chapterOrder: Number(row.chapter_order ?? 1),
     lessonCount: Number(row.lesson_count ?? 0),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: toIsoText(row.created_at),
+    updatedAt: toIsoText(row.updated_at),
   };
 }
 
@@ -2381,7 +2530,7 @@ function mapLessonResourceRow(row: Record<string, unknown>) {
     url: row.url ? String(row.url) : null,
     allowDownload: Boolean(row.allow_download ?? true),
     uploadedBy: row.uploaded_by ? String(row.uploaded_by) : null,
-    createdAt: String(row.created_at),
+    createdAt: toIsoText(row.created_at),
   };
 }
 
@@ -2398,6 +2547,10 @@ export async function listLessonResources(
   const lesson = lessonRes.rows[0];
   if (!lesson) throw new NotFoundError("Lesson not found");
   await assertCohortAccess(user, lesson.cohort_id);
+  if (isLearner(user)) {
+    // Learners get files through the workspace, which applies locks and download settings.
+    throw new ForbiddenError("Open this lesson in your classroom to see its files");
+  }
 
   const res = await query<Record<string, unknown>>(
     `
@@ -2810,14 +2963,29 @@ export async function evaluateCourseCompletionRules(
       );
       certificate = inserted.rows[0] ?? null;
 
-      realtimeService.emitToRooms(
-        [`program:${String(meta.program_id)}`, `user:${participantId}`],
-        SOCKET_EVENTS.NOTIFICATION_NEW,
+      await notifyUsers(query, [participantId], {
+        title: `Course completed: ${String(meta.cohort_name)}`,
+        body: "Your certificate is waiting for approval by the program team.",
+        category: "Certificate",
+        link: "/applicant/certificates",
+      });
+      const staffRes = await query<{ id: string }>(
+        `
+          SELECT u.id
+          FROM program_staff_assignments psa
+          INNER JOIN users u ON u.id = psa.user_id
+          WHERE psa.program_id = $1 AND u.role = 'coordinator'
+        `,
+        [String(meta.program_id)]
+      );
+      await notifyUsers(
+        query,
+        staffRes.rows.map((r) => r.id),
         {
+          title: "Certificate awaiting approval",
+          body: `A learner completed ${String(meta.cohort_name)}.`,
           category: "Certificate",
-          cohortId,
-          verificationCode,
-          status: "pending",
+          link: "/coordinator/certificates",
         }
       );
     }
@@ -2881,7 +3049,7 @@ export async function evaluateCourseCompletionRules(
           id: String(certificate.id),
           verificationCode: String(certificate.verification_code),
           status: String(certificate.status),
-          issuedAt: certificate.issued_at ? String(certificate.issued_at) : null,
+          issuedAt: certificate.issued_at ? toIsoText(certificate.issued_at) : null,
         }
       : null,
   };
@@ -2931,7 +3099,7 @@ export async function verifyCertificateByCode(code: string) {
     learnerName: String(row.learner_name ?? "").trim(),
     courseTitle: String(row.cohort_name ?? row.title ?? ""),
     programName: String(row.program_name ?? ""),
-    issuedAt: row.issued_at ? String(row.issued_at) : String(row.created_at),
+    issuedAt: row.issued_at ? toIsoText(row.issued_at) : toIsoText(row.created_at),
     organization: "Songa Scholars Foundation",
   };
 }
@@ -3087,8 +3255,8 @@ export async function listAdminCertificatesQueue(user: AuthenticatedRequestUser)
       certificateId: r.certificate_id ? String(r.certificate_id) : null,
       certificateStatus: certStatus,
       verificationCode: r.verification_code ? String(r.verification_code) : null,
-      issuedAt: r.issued_at ? String(r.issued_at) : null,
-      enrolledAt: String(r.enrolled_at),
+      issuedAt: r.issued_at ? toIsoText(r.issued_at) : null,
+      enrolledAt: toIsoText(r.enrolled_at),
     };
   });
 
@@ -3198,16 +3366,7 @@ export async function approveAndIssueLearnerCertificate(
     [participantId, cohortId]
   );
 
-  realtimeService.emitToRooms(
-    [`user:${participantId}`],
-    SOCKET_EVENTS.NOTIFICATION_NEW,
-    {
-      category: "Certificate",
-      cohortId,
-      verificationCode: certRow?.verification_code,
-      status: "issued",
-    }
-  );
+  await notifyUsers(query, [participantId], CERTIFICATE_ISSUED_NOTICE);
   realtimeService.broadcastInvalidation({
     rooms: [`user:${participantId}`, `cohort:${cohortId}`],
     entity: "learning",
@@ -3221,7 +3380,7 @@ export async function approveAndIssueLearnerCertificate(
     cohortId,
     status: "issued",
     verificationCode: String(certRow?.verification_code ?? ""),
-    issuedAt: certRow?.issued_at ? String(certRow.issued_at) : new Date().toISOString(),
+    issuedAt: certRow?.issued_at ? toIsoText(certRow.issued_at) : new Date().toISOString(),
   };
 }
 
@@ -3326,6 +3485,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
               c.name AS cohort_name, c.start_date::text AS start_date, c.end_date::text AS end_date,
               c.location AS cohort_location, c.status::text AS cohort_status,
               pa.name AS activity_name, pa.description AS activity_description,
+              ${cohortCourseMetaSql("c")} AS course_meta_json,
               p.id AS program_id, p.name AS program_name, p.short_name AS program_short_name, p.slug AS program_slug
        FROM enrollments e
        INNER JOIN cohorts c ON c.id = e.cohort_id
@@ -3338,6 +3498,18 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
   ]);
 
   const cohortIds = enrollsRes.rows.map((r) => String(r.cohort_id));
+  const metaOf = (r: Record<string, unknown>) =>
+    r.course_meta_json as Record<string, unknown> | null;
+  const expiredCohortIds = new Set(
+    enrollsRes.rows
+      .filter((r) => isAccessExpired(r.enrolled_at as string | Date, metaOf(r)))
+      .map((r) => String(r.cohort_id))
+  );
+  const noDownloadCohortIds = new Set(
+    enrollsRes.rows
+      .filter((r) => metaOf(r)?.allowDownloads === false)
+      .map((r) => String(r.cohort_id))
+  );
   const enrolledProgramIds = Array.from(
     new Set(enrollsRes.rows.map((r) => String(r.program_id)))
   );
@@ -3630,7 +3802,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       sizeBytes: Number(r.size_bytes ?? 0),
       url: r.url ? String(r.url) : null,
       allowDownload: Boolean(r.allow_download ?? true),
-      createdAt: String(r.created_at),
+      createdAt: toIsoText(r.created_at),
     });
     resourcesByLessonId.set(lid, list);
   }
@@ -3676,7 +3848,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       bookmarked: bookmarkedLessonIds.has(id),
       personalNote: noteByLessonId.get(id) ?? "",
       resources: resourcesByLessonId.get(id) ?? [],
-      addedAt: String(m.added_at),
+      addedAt: toIsoText(m.added_at),
     };
   });
 
@@ -3707,21 +3879,36 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       ordered.push(m);
     }
 
-    let previousCompleted = true;
-    for (let i = 0; i < ordered.length; i += 1) {
-      const item = ordered[i];
-      if (!item) continue;
-      if (i > 0 && !previousCompleted && !item.completed) {
-        lockedMaterialIds.add(item.id);
-      }
-      previousCompleted = previousCompleted && item.completed;
-    }
+    const locked = lockedLessonIds(ordered.map((m) => m.id), completedMaterialIds);
+    for (const id of locked) lockedMaterialIds.add(id);
   }
 
-  const materials = rawMaterials.map((m) => ({
-    ...m,
-    isLocked: lockedMaterialIds.has(m.id),
-  }));
+  const materials = rawMaterials.map((m) => {
+    const isLocked = lockedMaterialIds.has(m.id);
+    if (isLocked || expiredCohortIds.has(m.cohortId)) {
+      // Keep the outline visible but never send content the learner may not open.
+      return {
+        ...m,
+        isLocked: true,
+        url: null,
+        contentMarkdown: "",
+        videoThumbnailUrl: null,
+        videoTranscript: "",
+        videoCaptionsUrl: null,
+        practicalInstructions: "",
+        resources: [],
+      };
+    }
+    return {
+      ...m,
+      isLocked: false,
+      resources: m.resources.map((r) =>
+        r.allowDownload === false || noDownloadCohortIds.has(m.cohortId)
+          ? { ...r, allowDownload: false, url: null, documentId: null }
+          : r
+      ),
+    };
+  });
 
   const assignments = assignmentsRes.rows.map((a) => {
     const sub = submissionByAssignment.get(String(a.id));
@@ -3734,7 +3921,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       title: String(a.title),
       description: String(a.description),
       instructions: a.instructions ? String(a.instructions) : "",
-      dueDate: String(a.due_date),
+      dueDate: toIsoText(a.due_date),
       maxScore: Number(a.max_score ?? 100),
       submissionFormat: String(a.submission_format ?? "text_or_file"),
       allowedFileTypes: Array.isArray(a.allowed_file_types)
@@ -3749,8 +3936,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
             score: sub.score !== null && sub.score !== undefined ? Number(sub.score) : null,
             feedback: sub.feedback ? String(sub.feedback) : null,
             status: String(sub.status),
-            submittedAt: String(sub.submitted_at),
-            gradedAt: sub.graded_at ? String(sub.graded_at) : null,
+            submittedAt: toIsoText(sub.submitted_at),
+            gradedAt: sub.graded_at ? toIsoText(sub.graded_at) : null,
           }
         : null,
     };
@@ -3785,8 +3972,10 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       gradingStatus: latest ? String(latest.grading_status) : null,
     });
     // Timed or not-yet-open quizzes reveal their questions only when started.
+    const accessExpired = expiredCohortIds.has(String(q.cohort_id));
     const showQuestions =
-      Boolean(latest) || (!timeLimitMinutes && availability === "open");
+      !accessExpired &&
+      (Boolean(latest) || (!timeLimitMinutes && availability === "open"));
     const latestAnswers = (latest?.answers_json as Record<string, unknown>) ?? {};
 
     return {
@@ -3806,7 +3995,9 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         ? new Date(q.available_from as string | Date).toISOString()
         : null,
       inProgress,
-      canStart: inProgress || (availability === "open" && attemptsCount < maxAttempts),
+      canStart:
+        !accessExpired &&
+        (inProgress || (availability === "open" && attemptsCount < maxAttempts)),
       questionCount: rawQs.length,
       questions: showQuestions
         ? rawQs.map((item) => toLearnerQuestion(item, release.showAnswers))
@@ -3840,7 +4031,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
                   ])
                 )
               : {},
-            submittedAt: String(latest.submitted_at),
+            submittedAt: toIsoText(latest.submitted_at),
           }
         : null,
       attemptsCount,
@@ -3899,9 +4090,12 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       cohortStatus: String(e.cohort_status),
       enrollmentStatus: String(e.enrollment_status),
       progressPercent: computedProgress,
-      enrolledAt: String(e.enrolled_at),
-      startDate: String(e.start_date),
-      endDate: String(e.end_date),
+      enrolledAt: toIsoText(e.enrolled_at),
+      accessEndsAt:
+        accessEndsAt(e.enrolled_at as string | Date, metaOf(e))?.toISOString() ?? null,
+      accessExpired: expiredCohortIds.has(cid),
+      startDate: toIsoText(e.start_date),
+      endDate: toIsoText(e.end_date),
       location: String(e.cohort_location ?? ""),
       activityName: String(e.activity_name ?? ""),
       activityDescription: String(e.activity_description ?? ""),
@@ -3923,6 +4117,11 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     };
   });
 
+  const classInfo = await loadLearnerClassInfo(
+    query,
+    user.id,
+    sessionsRes.rows.map((s) => String(s.id))
+  );
   const sessions = sessionsRes.rows.map((s) => ({
     id: String(s.id),
     cohortId: String(s.cohort_id),
@@ -3932,7 +4131,11 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     startTime: String(s.start_time),
     endTime: String(s.end_time),
     location: s.location ? String(s.location) : "",
-    meetingLink: s.meeting_link ? String(s.meeting_link) : null,
+    meetingLink:
+      s.meeting_link && canSeeMeetingLink(classInfo.get(String(s.id)))
+        ? String(s.meeting_link)
+        : null,
+    live: classInfo.get(String(s.id)) ?? null,
     trainerName: s.trainer_name ? String(s.trainer_name).trim() : "",
     status: String(s.status),
     rescheduleReason: s.reschedule_reason ? String(s.reschedule_reason) : null,
@@ -3947,7 +4150,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     date: String(ar.session_date ?? ""),
     status: String(ar.status),
     note: ar.note ? String(ar.note) : "",
-    updatedAt: String(ar.updated_at),
+    updatedAt: toIsoText(ar.updated_at),
   }));
 
   const attPresentOrLate = attendanceRecords.filter(
@@ -4077,7 +4280,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
             .map((a) => ({
               id: String(a.id),
               title: String(a.title),
-              dueDate: a.due_date ? String(a.due_date) : "",
+              dueDate: a.due_date ? toIsoText(a.due_date) : "",
               maxScore: Number(a.max_score ?? 100),
             })),
         };
@@ -4136,7 +4339,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
           ...orphanAsgs.map((a) => ({
             id: String(a.id),
             title: String(a.title),
-            dueDate: a.due_date ? String(a.due_date) : "",
+            dueDate: a.due_date ? toIsoText(a.due_date) : "",
             maxScore: Number(a.max_score ?? 100),
           }))
         );
@@ -4212,9 +4415,9 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       coverImage: a.cover_image_url ? String(a.cover_image_url) : null,
       status: String(a.status),
       currentStep: Number(a.current_step ?? 1),
-      submittedAt: a.submitted_at ? String(a.submitted_at) : null,
-      createdAt: String(a.created_at),
-      updatedAt: String(a.updated_at),
+      submittedAt: a.submitted_at ? toIsoText(a.submitted_at) : null,
+      createdAt: toIsoText(a.created_at),
+      updatedAt: toIsoText(a.updated_at),
     })),
     sessions,
     chapters,
@@ -4229,8 +4432,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       programName: String(c.program_name ?? ""),
       verificationCode: String(c.verification_code),
       status: String(c.status),
-      issuedAt: c.issued_at ? String(c.issued_at) : null,
-      createdAt: String(c.created_at),
+      issuedAt: c.issued_at ? toIsoText(c.issued_at) : null,
+      createdAt: toIsoText(c.created_at),
     })),
     announcements: announcementsRes.rows.map((an) => ({
       id: String(an.id),
@@ -4242,7 +4445,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       title: String(an.title),
       body: String(an.body),
       audience: String(an.audience),
-      publishedAt: String(an.published_at),
+      publishedAt: toIsoText(an.published_at),
     })),
     messages: messagesRes.rows.map((m) => ({
       id: String(m.id),
@@ -4252,8 +4455,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       recipientName: m.recipient_name ? String(m.recipient_name).trim() : "",
       subject: String(m.subject),
       body: String(m.body),
-      readAt: m.read_at ? String(m.read_at) : null,
-      createdAt: String(m.created_at),
+      readAt: m.read_at ? toIsoText(m.read_at) : null,
+      createdAt: toIsoText(m.created_at),
     })),
   };
   cacheService.set(cacheKey, result, 45);
@@ -4292,8 +4495,8 @@ function mapQuizRow(row: Record<string, unknown>) {
     questions: qs,
     questionCount: qs.length,
     attemptCount: Number(row.attempt_count ?? 0),
-    createdAt: String(row.created_at),
-    updatedAt: row.updated_at ? String(row.updated_at) : String(row.created_at),
+    createdAt: toIsoText(row.created_at),
+    updatedAt: row.updated_at ? toIsoText(row.updated_at) : toIsoText(row.created_at),
   };
 }
 
@@ -4607,8 +4810,8 @@ export async function listQuizResults(
       passed: Boolean(r.passed),
       gradingStatus: String(r.grading_status ?? "auto_graded"),
       feedback: r.feedback ? String(r.feedback) : "",
-      submittedAt: String(r.submitted_at),
-      gradedAt: r.graded_at ? String(r.graded_at) : null,
+      submittedAt: toIsoText(r.submitted_at),
+      gradedAt: r.graded_at ? toIsoText(r.graded_at) : null,
     };
   });
 }
@@ -4627,9 +4830,10 @@ export async function gradeQuizAttempt(
     participant_id: string;
     max_score: number;
     passing_score: number;
+    title: string;
   }>(
     `
-      SELECT qa.id, qa.quiz_id, q.cohort_id, qa.participant_id, qa.max_score, q.passing_score
+      SELECT qa.id, qa.quiz_id, q.cohort_id, qa.participant_id, qa.max_score, q.passing_score, q.title
       FROM quiz_attempts qa
       INNER JOIN course_quizzes q ON q.id = qa.quiz_id
       WHERE qa.id = $1 AND qa.grading_status <> '${QUIZ_IN_PROGRESS}'
@@ -4660,6 +4864,12 @@ export async function gradeQuizAttempt(
     `,
     [clampedScore, percentage, passed, user.id, input.feedback?.trim() || null, att.id]
   );
+  await notifyUsers(query, [att.participant_id], {
+    title: `Quiz graded: ${att.title}`,
+    body: `You scored ${clampedScore} out of ${maxScore}.`,
+    category: "Training",
+    link: "/applicant/assignments",
+  });
 
   realtimeService.broadcastInvalidation({
     rooms: [`user:${att.participant_id}`, `cohort:${att.cohort_id}`],
@@ -5160,7 +5370,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
       questionCount: questions.length,
       attemptCount: Number(q.attempt_count ?? 0),
       pendingManualCount: Number(q.pending_manual_count ?? 0),
-      createdAt: String(q.created_at),
+      createdAt: toIsoText(q.created_at),
     };
   });
 
@@ -5173,7 +5383,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
     title: String(a.title),
     description: a.description ? String(a.description) : "",
     assignmentType: String(a.assignment_type ?? "written"),
-    dueDate: a.due_date ? String(a.due_date) : "",
+    dueDate: a.due_date ? toIsoText(a.due_date) : "",
     maxScore: Number(a.max_score ?? 100),
     passingScore: Number(a.passing_score ?? 50),
     rubric: Array.isArray(a.rubric_json) ? a.rubric_json : [],
@@ -5181,7 +5391,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
     gradedCount: Number(a.graded_count ?? 0),
     pendingGradeCount: Number(a.pending_grade_count ?? 0),
     lateCount: Number(a.late_count ?? 0),
-    createdAt: String(a.created_at),
+    createdAt: toIsoText(a.created_at),
   }));
 
   const submissions = submissionsRes.rows.map((s) => ({
@@ -5196,7 +5406,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
     status: String(s.status),
     attemptNumber: Number(s.attempt_number ?? 1),
     isLate: Boolean(s.is_late ?? s.status === "late"),
-    submittedAt: s.submitted_at ? String(s.submitted_at) : null,
+    submittedAt: s.submitted_at ? toIsoText(s.submitted_at) : null,
     textResponse: s.text_response ? String(s.text_response) : "",
     score: s.score !== null && s.score !== undefined ? Number(s.score) : null,
     maxScore: Number(s.max_score ?? 100),
@@ -5207,7 +5417,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
     feedbackFileName: s.feedback_file_name ? String(s.feedback_file_name) : null,
     rubricScores: (s.rubric_scores_json as Record<string, number>) ?? {},
     documents: Array.isArray(s.documents) ? s.documents : [],
-    gradedAt: s.graded_at ? String(s.graded_at) : null,
+    gradedAt: s.graded_at ? toIsoText(s.graded_at) : null,
   }));
 
   const quizAttempts = attemptsRes.rows.map((qa) => {
@@ -5249,8 +5459,8 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
       passed: Boolean(qa.passed),
       gradingStatus: String(qa.grading_status ?? "auto_graded"),
       feedback: qa.feedback ? String(qa.feedback) : "",
-      submittedAt: String(qa.submitted_at),
-      gradedAt: qa.graded_at ? String(qa.graded_at) : null,
+      submittedAt: toIsoText(qa.submitted_at),
+      gradedAt: qa.graded_at ? toIsoText(qa.graded_at) : null,
     };
   });
 

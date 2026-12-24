@@ -26,6 +26,7 @@ import {
   updateOpportunity,
   updateProgram,
 } from "../services/programs.service.js";
+import { deleteCourse, duplicateCourse } from "../services/course-tools.service.js";
 import { generateCourseAiDraft } from "../services/ai-course.service.js";
 import { extractSyllabusText } from "../services/syllabus.service.js";
 import { UnauthorizedError } from "../utils/errors.js";
@@ -316,7 +317,8 @@ export async function updateCoursePublishStatusController(
       auth.user!,
       auth.permissionScope,
       String(req.params.id),
-      req.body.publishStatus
+      req.body.publishStatus,
+      req.body.note
     );
     res.json(result);
   } catch (err) {
@@ -324,6 +326,25 @@ export async function updateCoursePublishStatusController(
   }
 }
 
+export async function duplicateCourseController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = requireAuth(req);
+    res
+      .status(201)
+      .json(await duplicateCourse(auth.user!, auth.permissionScope, String(req.params.id)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteCourseController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = requireAuth(req);
+    res.json(await deleteCourse(auth.user!, auth.permissionScope, String(req.params.id)));
+  } catch (err) {
+    next(err);
+  }
+}
 export async function listCoordinatorMentorsController(
   req: Request,
   res: Response,

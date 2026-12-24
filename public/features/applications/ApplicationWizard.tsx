@@ -98,7 +98,7 @@ export function ApplicationWizard(props: WizardProps) {
     (async () => {
       try {
         const [oppRes, progRes, draftRow] = await Promise.all([
-          livePublicApi.getOpportunities("?pageSize=100"),
+          livePublicApi.getAllOpportunities(),
           livePublicApi.getPrograms(),
           props.draftId
             ? liveApplicationsApi.getById(props.draftId, user.id)
@@ -481,14 +481,14 @@ function ApplicationWizardForm({
       });
     } else if (idx === 5) {
       if (documents.length === 0) {
-        errs.push("Attach at least one supporting document (simulated).");
+        errs.push("Attach at least one supporting document.");
       }
       if (
         isMinor &&
         !documents.some((d) => d.category === "Guardian Consent")
       ) {
         errs.push(
-          "Applicants aged 15–17 must attach a simulated Guardian Consent document."
+          "Applicants aged 15–17 must attach a Guardian Consent document."
         );
       }
     }
@@ -554,7 +554,7 @@ function ApplicationWizardForm({
       const submitted = await applicationsService.submit(targetId);
       setSubmittedApp({ id: submitted.id, reference: submitted.reference });
       toast.success(
-        `Application ${submitted.reference} saved here (simulated submission).`
+        `Application ${submitted.reference} submitted.`
       );
     } catch (err) {
       toast.error(
@@ -1252,7 +1252,7 @@ function ApplicationWizardForm({
         {step === 5 && (
           <div className="space-y-4">
             <h2 className="font-serif text-xl font-bold text-[#14265B]">
-              6. Supporting Documents (Simulated)
+              6. Supporting Documents
             </h2>
             {isMinor && (
               <div className="rounded-[10px] border border-[#EF863E] bg-[#FDEEE3] p-3 text-xs font-bold text-[#14265B]">
@@ -1381,8 +1381,7 @@ function ApplicationWizardForm({
                 htmlFor="app-decl"
                 className="text-sm font-bold text-[#14265B] cursor-pointer"
               >
-                The information I have provided is true, and I understand this
-                is a frontend demonstration where submission is simulated locally.
+                The information I have provided is true and complete.
               </label>
             </div>
           </div>
@@ -1392,8 +1391,8 @@ function ApplicationWizardForm({
       <ConfirmationDialog
         open={confirmSubmitOpen}
         onOpenChange={setConfirmSubmitOpen}
-        title="Submit application locally?"
-        description="Once submitted, your draft moves into the coordinator review queue. No email will be sent."
+        title="Submit your application?"
+        description="The program team will review it. You can follow the result in your account."
         confirmLabel="Submit application"
         onConfirm={handleSubmitConfirmed}
       />

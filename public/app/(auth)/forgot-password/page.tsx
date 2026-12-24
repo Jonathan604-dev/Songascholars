@@ -9,8 +9,10 @@ import { FormField } from "@/components/forms/FormField";
 import { Input } from "@/components/ui/input";
 import { siteConfig } from "@/lib/config/site.config";
 import { authService } from "@/lib/services";
+import { usePageReady } from "@/lib/use-page-ready";
 
 export default function ForgotPasswordPage() {
+  const pageReady = usePageReady();
   const [email, setEmail] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -120,7 +122,12 @@ export default function ForgotPasswordPage() {
               placeholder="you@example.com"
             />
           </FormField>
-          <PrimaryButton type="submit" loading={submitting} className="w-full">
+          <PrimaryButton
+            type="submit"
+            loading={submitting}
+            disabled={!pageReady}
+            className="w-full"
+          >
             Continue
           </PrimaryButton>
         </form>

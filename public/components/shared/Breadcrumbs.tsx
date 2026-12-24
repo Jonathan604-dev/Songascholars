@@ -19,7 +19,8 @@ export interface BreadcrumbsProps {
 function formatSegment(segment: string): string {
   return segment
     .replace(/-/g, " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .replace(/\bAi\b/g, "AI");
 }
 
 export function Breadcrumbs({ items, className }: BreadcrumbsProps) {

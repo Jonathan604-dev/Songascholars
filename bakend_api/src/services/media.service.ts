@@ -27,6 +27,8 @@ import {
   generateSafeObjectKey,
   verifyUploadedS3Object,
 } from "./s3.service.js";
+import { cohortCourseMetaSql, isAccessExpired } from "./course-rules.js";
+import { getLockedLessonIds } from "./learning.service.js";
 
 export interface MediaServiceDeps {
   query: QueryExecutor["query"];
@@ -581,16 +583,10 @@ async function isCourseFileForLearner(
     `
       SELECT (
         EXISTS (
-          SELECT 1 FROM lesson_resources lr
-          JOIN learning_materials lm ON lm.id = lr.lesson_id
-          JOIN enrollments e ON e.cohort_id = lm.cohort_id
-          WHERE lr.document_id = $1 AND e.participant_id = $2 AND e.status <> 'withdrawn'
-        )
-        OR EXISTS (
           SELECT 1 FROM assignments a
           JOIN enrollments e ON e.cohort_id = a.cohort_id
           WHERE e.participant_id = $2 AND e.status <> 'withdrawn'
-            AND COALESCE(a.starter_files_json, '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('documentId', $1::text))
+            AND COALESCE(a.starter_files_json, '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('documentId', $1::uuid::text))
         )
         OR EXISTS (
           SELECT 1 FROM submissions s
@@ -600,5 +596,32 @@ async function isCourseFileForLearner(
     `,
     [documentId, user.id]
   );
-  return Boolean(res.rows[0]?.ok);
+  if (res.rows[0]?.ok) return true;
+
+  // Lesson files also follow the download setting, access period and lesson order.
+  const lessonFiles = await query<{
+    lesson_id: string;
+    cohort_id: string;
+    enrolled_at: string | Date;
+    course_meta_json: Record<string, unknown> | null;
+  }>(
+    `
+      SELECT lm.id AS lesson_id, lm.cohort_id, e.created_at AS enrolled_at,
+             ${cohortCourseMetaSql("c")} AS course_meta_json
+      FROM lesson_resources lr
+      JOIN learning_materials lm ON lm.id = lr.lesson_id
+      JOIN cohorts c ON c.id = lm.cohort_id
+      JOIN enrollments e ON e.cohort_id = lm.cohort_id
+      WHERE lr.document_id = $1 AND e.participant_id = $2 AND e.status <> 'withdrawn'
+        AND COALESCE(lr.allow_download, TRUE)
+    `,
+    [documentId, user.id]
+  );
+  for (const file of lessonFiles.rows) {
+    if (file.course_meta_json?.allowDownloads === false) continue;
+    if (isAccessExpired(file.enrolled_at, file.course_meta_json)) continue;
+    const locked = await getLockedLessonIds(query, user.id, file.cohort_id);
+    if (!locked.has(file.lesson_id)) return true;
+  }
+  return false;
 }

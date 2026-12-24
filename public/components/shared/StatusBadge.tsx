@@ -28,7 +28,9 @@ const STATUS_STYLE_MAP: Record<
   // Content / Article
   scheduled: { label: "Scheduled", variant: "info" },
   published: { label: "Published", variant: "success" },
+  unpublished: { label: "Unpublished", variant: "neutral" },
   archived: { label: "Archived", variant: "neutral" },
+  changes_requested: { label: "Changes requested", variant: "warning" },
 
   // Contact messages
   new: { label: "New", variant: "info" },
@@ -55,6 +57,7 @@ const STATUS_STYLE_MAP: Record<
   available: { label: "Available", variant: "success" },
   out_of_stock: { label: "Out of Stock", variant: "danger" },
   graded: { label: "Graded", variant: "success" },
+  overdue: { label: "Overdue", variant: "danger" },
   not_started: { label: "Not Started", variant: "neutral" },
   upcoming: { label: "Upcoming", variant: "info" },
   past: { label: "Past", variant: "neutral" },

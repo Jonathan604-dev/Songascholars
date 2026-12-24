@@ -130,7 +130,7 @@ export default function SuperAdminOverviewPage() {
             <StatCard
               label="Net Balance"
               value={formatRwf(financeTotals.availableBalance)}
-              trend="Fictional demonstration data"
+              trend="Amounts in RWF"
               icon={<Wallet className="h-5 w-5 text-[#15803D]" />}
             />
           </StatCardRow>

@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { siteConfig } from "@/lib/config/site.config";
 import { brandConfig } from "@/lib/config/brand.config";
 import { cmsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -73,7 +74,7 @@ export default function ContentNewsletterPage() {
   const handleUnsubscribe = async (sub: NewsletterSubscriber) => {
     if (!user) return;
     await cmsService.unsubscribeSubscriber(sub.id, user.id);
-    toast.success(`${sub.email} marked as unsubscribed locally store.`);
+    toast.success(`${sub.email} unsubscribed.`);
   };
 
   const handleSimulateSend = async (e: React.FormEvent) => {
@@ -141,12 +142,12 @@ export default function ContentNewsletterPage() {
     <DashboardRouteGuard allowedRole="content_editor">
       <DashboardShell role="content_editor" pageTitle="Newsletter Studio">
         <p className="mb-4 text-sm text-[#64748B]">
-          Manage newsletter subscribers, compose drafts, preview layouts, and log simulated sends.
+          Manage subscribers, and write and preview a newsletter.
         </p>
         <div className="mb-6 rounded-[10px] border border-[#1D4ED8]/25 bg-[#DBEAFE]/50 p-4 text-xs text-[#1E3A8A]">
-          <strong>Frontend </strong> Subscriber data is stored in
-          local local storage and newsletter sends are strictly simulated — no
-          real bulk emails are delivered.
+          Sending from this page is not available yet. Download the subscribers and
+          send the newsletter with your email tool. Drafts are not saved when you
+          leave this page.
         </div>
 
         <Tabs defaultValue="subscribers" className="space-y-6">
@@ -226,11 +227,9 @@ export default function ContentNewsletterPage() {
                       <Badge variant="orange">
                         Target: {activeSubscribers} active subscribers
                       </Badge>
-                      <PrimaryButton type="submit" disabled={sending}>
+                      <PrimaryButton type="submit" disabled={sending || !siteConfig.demoMode}>
                         <Send className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                        {sending
-                          ? "Simulating Send..."
-                          : "Simulate Send"}
+                        {siteConfig.demoMode ? "Simulate Send" : "Sending not available yet"}
                       </PrimaryButton>
                     </div>
                   </form>

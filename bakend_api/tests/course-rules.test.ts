@@ -4,11 +4,16 @@ import {
   assertCanSelfEnroll,
   assertSeatAvailable,
   effectiveMaxAttempts,
+  isAccessExpired,
+  lockedLessonIds,
   type EnrollableCourse,
 } from "../src/services/course-rules.js";
 import {
   attemptQuiz,
+  createAnnouncement,
+  createSession,
   enrollInCatalogCourse,
+  listMaterials,
   listQuizzes,
   setLearningServiceDeps,
   startQuizAttempt,
@@ -57,7 +62,7 @@ function useQuiz(overrides: Record<string, unknown> = {}) {
   };
   useDb((sql, params) => {
     if (sql.includes("FROM course_quizzes q")) return [quiz];
-    if (sql.startsWith("SELECT id FROM enrollments")) return [{ id: "e" }];
+    if (sql.startsWith("SELECT id, created_at,")) return [{ id: "e" }];
     if (sql.startsWith("SELECT id, attempt_number")) return attempts;
     if (sql.startsWith("INSERT INTO quiz_attempts")) {
       const started = sql.includes("'{}'::jsonb");
@@ -195,6 +200,77 @@ describe("quiz rules", () => {
 
   it("never lists answer keys to learners", async () => {
     await expect(listQuizzes(learner, "cohort")).rejects.toThrow(/staff only/);
+  });
+});
+
+describe("course access and notifications", () => {
+  const coordinator = {
+    id: "22222222-2222-4222-8222-222222222222",
+    role: "coordinator",
+    assignedProgramIds: ["program-a"],
+  } as unknown as AuthenticatedRequestUser;
+
+  it("ends access after the course's access period", async () => {
+    const now = new Date("2026-03-01T00:00:00Z");
+    expect(isAccessExpired("2026-01-01", { accessDurationDays: 30 }, now)).toBe(true);
+    expect(isAccessExpired("2026-01-01", { accessDurationDays: 90 }, now)).toBe(false);
+    expect(isAccessExpired("2020-01-01", {}, now)).toBe(false);
+
+    useDb((sql) =>
+      sql.startsWith("SELECT id, created_at,")
+        ? [{ id: "e", created_at: "2020-01-01", course_meta_json: { accessDurationDays: 30 } }]
+        : []
+    );
+    await expect(listMaterials(learner, "cohort")).rejects.toThrow(/access to this course has ended/);
+  });
+
+  it("removes the content of locked lessons from learner responses", async () => {
+    expect([...lockedLessonIds(["a", "b", "c", "d"], new Set(["a", "d"]))]).toEqual(["c"]);
+    useDb((sql) => {
+      if (sql.startsWith("SELECT id, created_at,")) return [{ id: "e" }];
+      if (sql.includes("FROM course_chapters")) return [];
+      if (sql.includes("FROM material_completions")) return [];
+      if (sql.includes("FROM learning_materials")) {
+        return ["l1", "l2"].map((id) => ({ id, title: id, url: `secret-${id}`, content_markdown: "text" }));
+      }
+      return [];
+    });
+    const rows = await listMaterials(learner, "cohort");
+    expect(rows[0]).toMatchObject({ is_locked: false, url: "secret-l1" });
+    expect(rows[1]).toMatchObject({ is_locked: true, url: null, content_markdown: null });
+  });
+
+  it("saves one notification per learner for a new session", async () => {
+    const saved: Array<readonly unknown[]> = [];
+    useDb((sql, params) => {
+      if (sql.startsWith("SELECT a.program_id")) return [{ program_id: "program-a" }];
+      if (sql.startsWith("SELECT participant_id AS id")) return [{ id: "s1" }, { id: "s2" }];
+      if (sql.startsWith("INSERT INTO training_sessions")) return [{ id: "session" }];
+      if (sql.startsWith("INSERT INTO notifications")) saved.push(params);
+      return [];
+    });
+    await createSession(coordinator, {
+      cohortId: "cohort",
+      title: "Week 1",
+      date: "2026-02-01",
+      startTime: "09:00",
+      endTime: "10:00",
+    });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]![0]).toEqual(["s1", "s2"]);
+    expect(saved[0]![4]).toBe("/applicant/sessions");
+  });
+
+  it("blocks announcements to another program", async () => {
+    useDb(() => []);
+    await expect(
+      createAnnouncement(coordinator, {
+        programId: "program-b",
+        title: "Hello",
+        body: "Hello all",
+        audience: "all_participants",
+      })
+    ).rejects.toThrow(/not assigned/);
   });
 });
 

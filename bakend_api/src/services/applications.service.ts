@@ -20,7 +20,7 @@ import {
 } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
 import { calculateAgeYears } from "../validators/auth.validator.js";
-import { cacheService } from "./cache.service.js";
+import { cacheService, forgetSignIns } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export type ApplicationStatus =
@@ -952,6 +952,8 @@ export async function enrollAcceptedApplicant(
       status: "enrolled" as const,
     };
   });
+  // The applicant may have become a participant.
+  forgetSignIns();
 
   realtimeService.broadcastInvalidation({
     rooms: [`user:${result.applicantId}`, `cohort:${result.cohortId}`],

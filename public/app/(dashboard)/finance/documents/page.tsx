@@ -27,6 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { siteConfig } from "@/lib/config/site.config";
 import { financeService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatBytes, formatDate } from "@/lib/utils/formatters";
@@ -97,7 +98,7 @@ export default function FinanceDocumentsPage() {
     e.preventDefault();
     if (!user || !targetTxnId || stagedDocs.length === 0) {
       toast.error(
-        "Select a target transaction and attach at least one simulated file."
+        "Select a target transaction and attach at least one file."
       );
       return;
     }
@@ -110,7 +111,7 @@ export default function FinanceDocumentsPage() {
           user.id
         );
       }
-      toast.success("Simulated financial document stored.");
+      toast.success("Document added.");
       setStagedDocs([]);
       setUploadOpen(false);
     } catch (err) {
@@ -164,13 +165,17 @@ export default function FinanceDocumentsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="text-xs text-[#64748B]">
-                Simulated document metadata store (receipts & reports)
+                {siteConfig.demoMode
+                  ? "Receipts and reports"
+                  : "Adding receipts is not available yet. Please keep them in your own files for now."}
               </span>
             </div>
-            <PrimaryButton type="button" onClick={() => setUploadOpen(true)}>
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Add Simulated Document
-            </PrimaryButton>
+            {siteConfig.demoMode && (
+              <PrimaryButton type="button" onClick={() => setUploadOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Add document
+              </PrimaryButton>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -196,7 +201,7 @@ export default function FinanceDocumentsPage() {
             columns={columns}
             compact={state.compactTables}
             emptyTitle="No financial documents attached yet"
-            emptyDescription="Attach simulated receipts or financial reports when recording transactions or using the button above."
+            emptyDescription="Receipts and reports will show here."
           />
 
           <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
@@ -204,11 +209,10 @@ export default function FinanceDocumentsPage() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <FolderOpen className="h-5 w-5 text-[#EF863E]" />
-                  Add Financial Document (Simulated)
+                  Add a document
                 </DialogTitle>
                 <DialogDescription>
-                  Metadata is stored locally locally state — no binary files are
-                  uploaded to any server.
+                  Choose the transaction it belongs to.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleSaveUpload} className="space-y-4">
@@ -247,7 +251,7 @@ export default function FinanceDocumentsPage() {
                   </FormField>
                 </div>
 
-                <FormField id="doc-up" label="Simulated File Attachment">
+                <FormField id="doc-up" label="File">
                   <FileUploadSimulated
                     ownerId={user?.id ?? "usr_demo_finance"}
                     category={docCategory}

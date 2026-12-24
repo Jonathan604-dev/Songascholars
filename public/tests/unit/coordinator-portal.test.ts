@@ -3,10 +3,11 @@ import { useDemoStore } from "@/lib/store/demo-store";
 import { applicationsService, operationsService } from "@/lib/services";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
 import { can, canAccessMinorSensitiveData } from "@/lib/permissions/can";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 7 coordinator portal & workflows", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore
       .getState()
       .switchDemoRole("coordinator", "usr_demo_coordinator");

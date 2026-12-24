@@ -1,6 +1,11 @@
 // Phase 1 & Phase 2: Neon PostgreSQL `pg` connection pool & parameterized query helpers.
 // Uses pooled DATABASE_URL at runtime and DIRECT_URL for SQL migrations.
-import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from "pg";
+import { Pool, types, type PoolClient, type QueryResult, type QueryResultRow } from "pg";
+
+// Plain dates (birth dates, class and event days) stay as "YYYY-MM-DD" text.
+// The driver would otherwise turn them into local midnight, which becomes the
+// day before once written as UTC on a computer in Rwanda.
+types.setTypeParser(types.builtins.DATE, (value) => value);
 
 export const DATABASE_CONFIG = {
   provider: "postgresql",
@@ -111,6 +116,13 @@ export async function withTransaction<T>(
   } finally {
     client.release();
   }
+}
+
+/** Wraps a client so `query` also works when it is passed on by itself, like `tx.query`. */
+export function toExecutor(client: PoolClient): QueryExecutor {
+  return {
+    query: (text, params) => client.query(text, params ? [...params] : undefined),
+  };
 }
 
 export async function checkDatabaseHealth(

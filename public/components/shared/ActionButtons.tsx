@@ -41,7 +41,7 @@ export const PrimaryButton = React.forwardRef<
       ) : (
         icon
       )}
-      <span>{children}</span>
+      <span className="inline-flex items-center justify-center gap-2">{children}</span>
     </Button>
   );
 });
@@ -97,7 +97,7 @@ export const SecondaryButton = React.forwardRef<
         ) : (
           icon
         )}
-        <span>{children}</span>
+        <span className="inline-flex items-center justify-center gap-2">{children}</span>
       </Button>
     );
   }

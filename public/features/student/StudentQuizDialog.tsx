@@ -20,8 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { QuizAnswerField } from "@/features/student/QuizAnswerField";
 import type {
   StudentQuizItem,
   StudentQuizQuestion,
@@ -395,162 +394,15 @@ export function StudentQuizDialog({
                 <span>Time left: {formatClock(secondsLeft)}</span>
               </div>
             )}
-            {questions.map((q, idx) => {
-              const qType = q.type ?? "multiple_choice";
-              return (
-                <div
-                  key={q.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
-                      {idx + 1}. {q.prompt}
-                    </p>
-                    <Badge variant="outline" className="shrink-0 text-[11px]">
-                      {q.marks ?? 1} {(q.marks ?? 1) === 1 ? "mark" : "marks"}
-                    </Badge>
-                  </div>
-
-                  {q.imageUrl && (
-                    <img
-                      src={q.imageUrl}
-                      alt={`Question ${idx + 1} visual`}
-                      className="max-h-56 w-full rounded-lg border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-950"
-                    />
-                  )}
-
-                  {(qType === "multiple_choice" || qType === "true_false") && (
-                    <div className="space-y-1.5">
-                      {q.options.map((opt, optIdx) => {
-                        const checked = answers[q.id] === optIdx;
-                        return (
-                          <label
-                            key={optIdx}
-                            className={cn(
-                              "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs cursor-pointer transition-colors",
-                              checked
-                                ? "border-[#EF863E] bg-orange-50/60 dark:bg-orange-950/30 font-semibold text-[#14265B] dark:text-slate-100"
-                                : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                            )}
-                          >
-                            <input
-                              type="radio"
-                              name={`quiz-q-${q.id}`}
-                              checked={checked}
-                              onChange={() =>
-                                setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
-                              }
-                            />
-                            <span>{opt}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {qType === "multi_select" && (
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] text-slate-500">
-                        Select all correct answers:
-                      </p>
-                      {q.options.map((opt, optIdx) => {
-                        const selectedArr = Array.isArray(answers[q.id])
-                          ? (answers[q.id] as number[])
-                          : [];
-                        const checked = selectedArr.includes(optIdx);
-                        return (
-                          <label
-                            key={optIdx}
-                            className={cn(
-                              "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs cursor-pointer transition-colors",
-                              checked
-                                ? "border-[#EF863E] bg-orange-50/60 dark:bg-orange-950/30 font-semibold text-[#14265B] dark:text-slate-100"
-                                : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200"
-                            )}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => {
-                                const next = checked
-                                  ? selectedArr.filter((i) => i !== optIdx)
-                                  : [...selectedArr, optIdx];
-                                setAnswers((prev) => ({ ...prev, [q.id]: next }));
-                              }}
-                            />
-                            <span>{opt}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {qType === "fill_blank" && (
-                    <Input
-                      value={typeof answers[q.id] === "string" ? String(answers[q.id]) : ""}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                      }
-                      placeholder="Type your exact answer..."
-                      className="bg-white dark:bg-slate-950"
-                    />
-                  )}
-
-                  {qType === "short_answer" && (
-                    <Textarea
-                      rows={3}
-                      value={typeof answers[q.id] === "string" ? String(answers[q.id]) : ""}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                      }
-                      placeholder="Write your answer here..."
-                      className="bg-white dark:bg-slate-950"
-                    />
-                  )}
-
-                  {qType === "matching" && (
-                    <div className="space-y-2">
-                      {(q.matchingLeft ?? []).map((leftLabel, pIdx) => {
-                        const currentMap =
-                          answers[q.id] && typeof answers[q.id] === "object"
-                            ? (answers[q.id] as Record<string, string>)
-                            : {};
-                        return (
-                          <div
-                            key={pIdx}
-                            className="grid gap-2 sm:grid-cols-2 items-center"
-                          >
-                            <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                              {leftLabel}
-                            </span>
-                            <select
-                              value={currentMap[leftLabel] ?? ""}
-                              onChange={(e) =>
-                                setAnswers((prev) => ({
-                                  ...prev,
-                                  [q.id]: {
-                                    ...currentMap,
-                                    [leftLabel]: e.target.value,
-                                  },
-                                }))
-                              }
-                              className="h-9 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
-                            >
-                              <option value="">Select match...</option>
-                              {(q.matchingRightOptions ?? []).map((rOpt, rIdx) => (
-                                <option key={rIdx} value={rOpt}>
-                                  {rOpt}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {questions.map((q, idx) => (
+              <QuizAnswerField
+                key={q.id}
+                question={q}
+                number={idx + 1}
+                answer={answers[q.id]}
+                onChange={(answer) => setAnswers((prev) => ({ ...prev, [q.id]: answer }))}
+              />
+            ))}
 
             <DialogFooter>
               <SecondaryButton type="button" onClick={onClose}>

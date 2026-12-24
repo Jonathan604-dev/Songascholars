@@ -292,7 +292,7 @@ export function LessonResourcesManager({
           <div>
             <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100 flex items-center gap-1.5">
               <Paperclip className="h-3.5 w-3.5 text-[#EF863E]" />
-              Upload Downloadable File to Neon S3
+              Upload a file students can download
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Supports PDF, DOCX, PPTX, Images, Code/Text, CSV, JSON, and ZIP archives.

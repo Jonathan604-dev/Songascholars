@@ -153,7 +153,7 @@ export default function CoordinatorApplicationsPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load applications from Neon PostgreSQL."
+            : "Could not load the applications."
         );
       } finally {
         setIsLoading(false);
@@ -226,7 +226,7 @@ export default function CoordinatorApplicationsPage() {
       await invalidateEntityCache("programs");
       await syncApplications({ forceFresh: true, silent: true });
       toast.success(
-        `${decisionTarget.applicantName} marked as ${decisionTarget.decision} in database.`
+        `${decisionTarget.applicantName} marked as ${decisionTarget.decision}.`
       );
       setDecisionTarget(null);
       setDecisionNote("");
@@ -614,8 +614,8 @@ export default function CoordinatorApplicationsPage() {
               </DialogTitle>
               <DialogDescription>
                 This updates application{" "}
-                <strong>{decisionTarget?.application.reference}</strong> directly
-                in Neon PostgreSQL and notifies the applicant.
+                <strong>{decisionTarget?.application.reference}</strong> and
+                notifies the applicant.
               </DialogDescription>
             </DialogHeader>
 

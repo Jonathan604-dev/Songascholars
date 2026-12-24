@@ -6,11 +6,13 @@ import {
   ArrowLeft,
   ArrowUp,
   Award,
+  BookmarkPlus,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Copy,
   Edit3,
+  Library,
   Plus,
   Save,
   Trash2,
@@ -41,33 +43,21 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { QuestionBankPicker } from "@/features/coordinators/QuestionBankPicker";
+import { QuizQuestionEditor } from "@/features/coordinators/QuizQuestionEditor";
+import {
+  makeEmptyQuestion,
+  newQuestionId,
+  questionProblem,
+  toQuestionDraft,
+  toSavedQuestion,
+  type QuizQuestionDraft,
+} from "@/features/coordinators/quiz-questions";
+import { guidanceApi } from "@/lib/api/guidance-api";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { formatDateTime } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
-
-export type QuizQuestionType =
-  | "multiple_choice"
-  | "multi_select"
-  | "true_false"
-  | "short_answer"
-  | "fill_blank"
-  | "matching";
-
-export interface QuizQuestionDraft {
-  id: string;
-  type: QuizQuestionType;
-  prompt: string;
-  options: string[];
-  correctIndex: number;
-  correctIndices: number[];
-  acceptedAnswers: string[];
-  matchingPairs: Array<{ left: string; right: string }>;
-  marks: number;
-  explanation: string;
-  imageUrl: string;
-  difficulty: "easy" | "medium" | "hard";
-}
 
 export interface ManagedQuizRecord {
   id: string;
@@ -118,84 +108,6 @@ interface QuizBuilderModalProps {
   onChanged?: () => Promise<void>;
 }
 
-const QUESTION_TYPE_LABELS: Record<QuizQuestionType, string> = {
-  multiple_choice: "Multiple Choice",
-  multi_select: "Multiple Select",
-  true_false: "True / False",
-  short_answer: "Short Answer",
-  fill_blank: "Fill in the Blanks",
-  matching: "Matching Pairs",
-};
-
-function makeEmptyQuestion(type: QuizQuestionType = "multiple_choice"): QuizQuestionDraft {
-  const id = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  if (type === "true_false") {
-    return {
-      id,
-      type,
-      prompt: "",
-      options: ["True", "False"],
-      correctIndex: 0,
-      correctIndices: [],
-      acceptedAnswers: [],
-      matchingPairs: [],
-      marks: 1,
-      explanation: "",
-      imageUrl: "",
-      difficulty: "easy",
-    };
-  }
-  if (type === "matching") {
-    return {
-      id,
-      type,
-      prompt: "Match each term to its correct definition",
-      options: [],
-      correctIndex: 0,
-      correctIndices: [],
-      acceptedAnswers: [],
-      matchingPairs: [
-        { left: "", right: "" },
-        { left: "", right: "" },
-      ],
-      marks: 2,
-      explanation: "",
-      imageUrl: "",
-      difficulty: "medium",
-    };
-  }
-  if (type === "short_answer" || type === "fill_blank") {
-    return {
-      id,
-      type,
-      prompt: "",
-      options: [],
-      correctIndex: 0,
-      correctIndices: [],
-      acceptedAnswers: [],
-      matchingPairs: [],
-      marks: 2,
-      explanation: "",
-      imageUrl: "",
-      difficulty: "medium",
-    };
-  }
-  return {
-    id,
-    type,
-    prompt: "",
-    options: ["", "", "", ""],
-    correctIndex: 0,
-    correctIndices: [0],
-    acceptedAnswers: [],
-    matchingPairs: [],
-    marks: 1,
-    explanation: "",
-    imageUrl: "",
-    difficulty: "medium",
-  };
-}
-
 export function QuizBuilderModal({
   open,
   onOpenChange,
@@ -230,6 +142,7 @@ export function QuizBuilderModal({
     makeEmptyQuestion("multiple_choice"),
   ]);
   const [savingQuiz, setSavingQuiz] = React.useState(false);
+  const [bankOpen, setBankOpen] = React.useState(false);
 
   // Results & Manual Grading state
   const [resultsQuiz, setResultsQuiz] = React.useState<ManagedQuizRecord | null>(null);
@@ -313,20 +226,7 @@ export function QuizBuilderModal({
     setAllowAnswerReview(Boolean(quiz.allowAnswerReview ?? true));
     setQuestions(
       quiz.questions.length > 0
-        ? quiz.questions.map((q) => ({
-            id: q.id,
-            type: q.type ?? "multiple_choice",
-            prompt: q.prompt ?? "",
-            options: Array.isArray(q.options) ? q.options : [],
-            correctIndex: Number(q.correctIndex ?? 0),
-            correctIndices: Array.isArray(q.correctIndices) ? q.correctIndices : [],
-            acceptedAnswers: Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers : [],
-            matchingPairs: Array.isArray(q.matchingPairs) ? q.matchingPairs : [],
-            marks: Number(q.marks ?? 1),
-            explanation: q.explanation ?? "",
-            imageUrl: q.imageUrl ?? "",
-            difficulty: q.difficulty ?? "medium",
-          }))
+        ? quiz.questions.map(toQuestionDraft)
         : [makeEmptyQuestion("multiple_choice")]
     );
     setView("editor");
@@ -349,27 +249,34 @@ export function QuizBuilderModal({
     }
   };
 
-  const updateQuestion = (index: number, patch: Partial<QuizQuestionDraft>) => {
-    setQuestions((prev) =>
-      prev.map((q, i) => (i === index ? { ...q, ...patch } : q))
-    );
+  const saveToBank = async (question: QuizQuestionDraft, index: number) => {
+    const problem = questionProblem(question);
+    if (problem || !cohort) {
+      toast.error(`Question ${index + 1} ${problem ?? "has no course."}`);
+      return;
+    }
+    const chapter = chapters.find((c) => c.id === chapterId)?.title;
+    const topic = (chapter || title.trim() || cohort.name).slice(0, 120);
+    try {
+      const res = await guidanceApi.addQuestions({
+        cohortId: cohort.id,
+        topic,
+        questions: [toSavedQuestion(question)],
+      });
+      toast.success(
+        res.added > 0
+          ? `Saved to the question bank under "${topic}".`
+          : "This question is already in the question bank."
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save to the question bank.");
+    }
   };
 
-  const changeQuestionType = (index: number, nextType: QuizQuestionType) => {
-    setQuestions((prev) =>
-      prev.map((q, i) => {
-        if (i !== index) return q;
-        const fresh = makeEmptyQuestion(nextType);
-        return {
-          ...fresh,
-          id: q.id,
-          prompt: q.prompt || fresh.prompt,
-          marks: q.marks,
-          explanation: q.explanation,
-          difficulty: q.difficulty,
-        };
-      })
-    );
+  const addFromBank = (picked: QuizQuestionDraft[]) => {
+    // A new quiz opens with one empty question; replace it instead of leaving it behind.
+    setQuestions((prev) => [...prev.filter((p) => p.prompt.trim()), ...picked]);
+    toast.success(`Added ${picked.length} ${picked.length === 1 ? "question" : "questions"}.`);
   };
 
   const duplicateQuestion = (index: number) => {
@@ -378,7 +285,7 @@ export function QuizBuilderModal({
       if (!src) return prev;
       const copy: QuizQuestionDraft = {
         ...src,
-        id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        id: newQuestionId(),
         options: [...src.options],
         correctIndices: [...src.correctIndices],
         acceptedAnswers: [...src.acceptedAnswers],
@@ -418,70 +325,12 @@ export function QuizBuilderModal({
       return;
     }
 
-    // Validate questions
-    for (let i = 0; i < questions.length; i += 1) {
-      const q = questions[i];
-      if (!q.prompt.trim()) {
-        toast.error(`Question ${i + 1} needs a question prompt.`);
-        setEditorTab("questions");
-        return;
-      }
-      if (q.type === "multiple_choice" || q.type === "multi_select") {
-        const cleanOpts = q.options.map((o) => o.trim()).filter(Boolean);
-        if (cleanOpts.length < 2) {
-          toast.error(`Question ${i + 1} needs at least 2 answer options.`);
-          setEditorTab("questions");
-          return;
-        }
-      }
-      if (q.type === "matching") {
-        const cleanPairs = q.matchingPairs.filter(
-          (p) => p.left.trim() && p.right.trim()
-        );
-        if (cleanPairs.length < 2) {
-          toast.error(`Question ${i + 1} needs at least 2 matching pairs.`);
-          setEditorTab("questions");
-          return;
-        }
-      }
+    const incomplete = questions.findIndex((q) => questionProblem(q));
+    if (incomplete >= 0) {
+      toast.error(`Question ${incomplete + 1} ${questionProblem(questions[incomplete])}`);
+      setEditorTab("questions");
+      return;
     }
-
-    const sanitizedQuestions = questions.map((q) => {
-      const cleanOpts =
-        q.type === "true_false"
-          ? ["True", "False"]
-          : q.options.map((o) => o.trim()).filter(Boolean);
-      return {
-        id: q.id,
-        type: q.type,
-        prompt: q.prompt.trim(),
-        options: cleanOpts,
-        ...(q.type === "multiple_choice" || q.type === "true_false"
-          ? { correctIndex: Math.min(q.correctIndex, Math.max(0, cleanOpts.length - 1)) }
-          : {}),
-        ...(q.type === "multi_select"
-          ? {
-              correctIndices: q.correctIndices.filter((idx) => idx < cleanOpts.length),
-            }
-          : {}),
-        ...(q.type === "short_answer" || q.type === "fill_blank"
-          ? {
-              acceptedAnswers: q.acceptedAnswers.map((a) => a.trim()).filter(Boolean),
-            }
-          : {}),
-        ...(q.type === "matching"
-          ? {
-              matchingPairs: q.matchingPairs
-                .filter((p) => p.left.trim() && p.right.trim())
-                .map((p) => ({ left: p.left.trim(), right: p.right.trim() })),
-            }
-          : {}),
-        marks: Math.max(0.5, Number(q.marks) || 1),
-        ...(q.explanation.trim() ? { explanation: q.explanation.trim() } : {}),
-        ...(q.imageUrl.trim() ? { imageUrl: q.imageUrl.trim() } : {}),
-        difficulty: q.difficulty,
-      };
-    });
 
     const parsedTime = Number.parseInt(timeLimitMinutes, 10);
     const payload: Record<string, unknown> = {
@@ -501,7 +350,7 @@ export function QuizBuilderModal({
       randomizeQuestions,
       showResultsImmediately,
       allowAnswerReview,
-      questions: sanitizedQuestions,
+      questions: questions.map(toSavedQuestion),
     };
 
     setSavingQuiz(true);
@@ -913,70 +762,26 @@ export function QuizBuilderModal({
             {editorTab === "questions" && (
               <div className="space-y-4">
                 {questions.map((q, qIdx) => (
-                  <div
+                  <QuizQuestionEditor
                     key={q.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/60 p-4 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Badge className="bg-[#14265B] text-white">
-                          Q{qIdx + 1}
-                        </Badge>
-                        <Select
-                          value={q.type}
-                          onValueChange={(v) =>
-                            changeQuestionType(qIdx, v as QuizQuestionType)
-                          }
+                    question={q}
+                    label={`Q${qIdx + 1}`}
+                    onChange={(next) =>
+                      setQuestions((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+                    }
+                    actions={
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void saveToBank(q, qIdx)}
+                          className="h-7 w-7 p-0"
+                          title="Save to question bank"
+                          aria-label="Save to question bank"
                         >
-                          <SelectTrigger className="h-8 w-44 text-xs bg-white dark:bg-slate-900">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {(
-                              Object.keys(QUESTION_TYPE_LABELS) as QuizQuestionType[]
-                            ).map((tKey) => (
-                              <SelectItem key={tKey} value={tKey}>
-                                {QUESTION_TYPE_LABELS[tKey]}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Select
-                          value={q.difficulty}
-                          onValueChange={(v) =>
-                            updateQuestion(qIdx, {
-                              difficulty: v as "easy" | "medium" | "hard",
-                            })
-                          }
-                        >
-                          <SelectTrigger className="h-8 w-28 text-xs bg-white dark:bg-slate-900">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="easy">Easy</SelectItem>
-                            <SelectItem value="medium">Medium</SelectItem>
-                            <SelectItem value="hard">Hard</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <div className="flex items-center gap-1">
-                          <span className="text-[11px] text-slate-500">Marks:</span>
-                          <Input
-                            type="number"
-                            step="0.5"
-                            min={0.5}
-                            max={100}
-                            value={q.marks}
-                            onChange={(e) =>
-                              updateQuestion(qIdx, {
-                                marks: Number(e.target.value) || 1,
-                              })
-                            }
-                            className="h-8 w-16 text-xs bg-white dark:bg-slate-900"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1">
+                          <BookmarkPlus className="h-3.5 w-3.5" />
+                        </Button>
                         <Button
                           type="button"
                           variant="ghost"
@@ -1017,184 +822,9 @@ export function QuizBuilderModal({
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
-                      </div>
-                    </div>
-
-                    <Textarea
-                      rows={2}
-                      value={q.prompt}
-                      onChange={(e) =>
-                        updateQuestion(qIdx, { prompt: e.target.value })
-                      }
-                      placeholder="Enter your question prompt..."
-                      className="bg-white dark:bg-slate-900 text-xs"
-                    />
-
-                    {/* Type-specific Answer Config */}
-                    {(q.type === "multiple_choice" || q.type === "true_false") && (
-                      <div className="space-y-2">
-                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                          Select the single correct answer:
-                        </p>
-                        {q.options.map((opt, oIdx) => (
-                          <div key={oIdx} className="flex items-center gap-2">
-                            <input
-                              type="radio"
-                              name={`correct-${q.id}`}
-                              checked={q.correctIndex === oIdx}
-                              onChange={() =>
-                                updateQuestion(qIdx, { correctIndex: oIdx })
-                              }
-                              className="h-4 w-4 accent-[#EF863E]"
-                            />
-                            <Input
-                              value={opt}
-                              disabled={q.type === "true_false"}
-                              onChange={(e) => {
-                                const nextOpts = [...q.options];
-                                nextOpts[oIdx] = e.target.value;
-                                updateQuestion(qIdx, { options: nextOpts });
-                              }}
-                              placeholder={`Option ${oIdx + 1}`}
-                              className="h-8 text-xs bg-white dark:bg-slate-900"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {q.type === "multi_select" && (
-                      <div className="space-y-2">
-                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                          Check all correct answers:
-                        </p>
-                        {q.options.map((opt, oIdx) => {
-                          const checked = q.correctIndices.includes(oIdx);
-                          return (
-                            <div key={oIdx} className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  const next = e.target.checked
-                                    ? [...q.correctIndices, oIdx]
-                                    : q.correctIndices.filter((i) => i !== oIdx);
-                                  updateQuestion(qIdx, { correctIndices: next });
-                                }}
-                                className="h-4 w-4 accent-[#EF863E]"
-                              />
-                              <Input
-                                value={opt}
-                                onChange={(e) => {
-                                  const nextOpts = [...q.options];
-                                  nextOpts[oIdx] = e.target.value;
-                                  updateQuestion(qIdx, { options: nextOpts });
-                                }}
-                                placeholder={`Option ${oIdx + 1}`}
-                                className="h-8 text-xs bg-white dark:bg-slate-900"
-                              />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {(q.type === "fill_blank" || q.type === "short_answer") && (
-                      <div className="space-y-1.5">
-                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                          {q.type === "fill_blank"
-                            ? "Accepted Answers (comma-separated, case-insensitive auto-graded):"
-                            : "Accepted Keywords (optional — leave empty for manual grading):"}
-                        </p>
-                        <Input
-                          value={q.acceptedAnswers.join(", ")}
-                          onChange={(e) =>
-                            updateQuestion(qIdx, {
-                              acceptedAnswers: e.target.value
-                                .split(",")
-                                .map((s) => s.trim())
-                                .filter(Boolean),
-                            })
-                          }
-                          placeholder={
-                            q.type === "fill_blank"
-                              ? "e.g. HTML, HyperText Markup Language"
-                              : "Leave blank to grade manually in Results tab"
-                          }
-                          className="h-8 text-xs bg-white dark:bg-slate-900"
-                        />
-                      </div>
-                    )}
-
-                    {q.type === "matching" && (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                            Matching Pairs (Left Term → Right Match):
-                          </p>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              updateQuestion(qIdx, {
-                                matchingPairs: [
-                                  ...q.matchingPairs,
-                                  { left: "", right: "" },
-                                ],
-                              })
-                            }
-                            className="h-7 text-[11px]"
-                          >
-                            + Pair
-                          </Button>
-                        </div>
-                        {q.matchingPairs.map((pair, pIdx) => (
-                          <div key={pIdx} className="grid grid-cols-2 gap-2">
-                            <Input
-                              value={pair.left}
-                              onChange={(e) => {
-                                const next = [...q.matchingPairs];
-                                next[pIdx] = { ...pair, left: e.target.value };
-                                updateQuestion(qIdx, { matchingPairs: next });
-                              }}
-                              placeholder={`Term ${pIdx + 1}`}
-                              className="h-8 text-xs bg-white dark:bg-slate-900"
-                            />
-                            <Input
-                              value={pair.right}
-                              onChange={(e) => {
-                                const next = [...q.matchingPairs];
-                                next[pIdx] = { ...pair, right: e.target.value };
-                                updateQuestion(qIdx, { matchingPairs: next });
-                              }}
-                              placeholder={`Matching answer ${pIdx + 1}`}
-                              className="h-8 text-xs bg-white dark:bg-slate-900"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <Input
-                        value={q.explanation}
-                        onChange={(e) =>
-                          updateQuestion(qIdx, { explanation: e.target.value })
-                        }
-                        placeholder="Explanation shown after submission (optional)"
-                        className="h-8 text-xs bg-white dark:bg-slate-900"
-                      />
-                      <Input
-                        value={q.imageUrl}
-                        onChange={(e) =>
-                          updateQuestion(qIdx, { imageUrl: e.target.value })
-                        }
-                        placeholder="Question image URL (optional)"
-                        className="h-8 text-xs bg-white dark:bg-slate-900"
-                      />
-                    </div>
-                  </div>
+                      </>
+                    }
+                  />
                 ))}
 
                 <div className="flex flex-wrap gap-2">
@@ -1211,6 +841,15 @@ export function QuizBuilderModal({
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add Question
+                  </SecondaryButton>
+                  <SecondaryButton
+                    type="button"
+                    size="sm"
+                    onClick={() => setBankOpen(true)}
+                    className="gap-1.5"
+                  >
+                    <Library className="h-3.5 w-3.5" />
+                    Add from question bank
                   </SecondaryButton>
                 </div>
               </div>
@@ -1369,6 +1008,16 @@ export function QuizBuilderModal({
               Done
             </SecondaryButton>
           </DialogFooter>
+        )}
+
+        {cohort && (
+          <QuestionBankPicker
+            open={bankOpen}
+            onOpenChange={setBankOpen}
+            cohortId={cohort.id}
+            existing={questions}
+            onPick={addFromBank}
+          />
         )}
       </DialogContent>
     </Dialog>

@@ -107,6 +107,8 @@ export interface StudentEnrolledCourse {
   enrollmentStatus: string;
   progressPercent: number;
   enrolledAt: string;
+  accessEndsAt?: string | null;
+  accessExpired?: boolean;
   startDate: string;
   endDate: string;
   location: string;
@@ -161,6 +163,15 @@ export interface StudentSessionItem {
   trainerName: string;
   status: string;
   rescheduleReason: string | null;
+  /** Only set when staff turned on booking or added a recording. */
+  live?: {
+    bookingOpen: boolean;
+    seats: number | null;
+    booked: number;
+    mine: boolean;
+    started: boolean;
+    recordingUrl: string | null;
+  } | null;
 }
 
 export interface StudentChapterItem {

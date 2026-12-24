@@ -300,7 +300,7 @@ export default function CoordinatorAttendancePage() {
       await invalidateEntityCache("learning");
       await invalidateEntityCache("programs");
       await syncWorkspace(true);
-      toast.success("Attendance saved to database.");
+      toast.success("Attendance saved.");
       setMarkOpen(false);
     } catch (err) {
       toast.error(
@@ -510,7 +510,7 @@ export default function CoordinatorAttendancePage() {
               <DialogTitle>Record Session Attendance</DialogTitle>
               <DialogDescription>
                 Select a training session and mark attendance for each enrolled
-                participant. Progress is recalculated automatically in the database.
+                participant. Progress is recalculated automatically.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSaveAttendance} className="space-y-4">

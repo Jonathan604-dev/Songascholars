@@ -59,6 +59,10 @@ export default function GetInvolvedPage() {
       setEmail("");
       setMessage("");
       setActiveTopic(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Could not send this. Please try again."
+      );
     } finally {
       setSubmitting(false);
     }

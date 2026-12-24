@@ -23,6 +23,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { getDashboardBaseRoute } from "@/lib/config/roles.config";
 import { authService } from "@/lib/services";
+import { usePageReady } from "@/lib/use-page-ready";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { loginSchema } from "@/lib/validations";
 
@@ -32,6 +33,7 @@ function LoginPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next");
+  const pageReady = usePageReady();
 
   const session = useDemoStore((s) => s.session);
   const loginLockedUntil = useDemoStore((s) => s.loginLockedUntil);
@@ -236,7 +238,7 @@ function LoginPageContent() {
           <PrimaryButton
             type="submit"
             loading={isSubmitting}
-            disabled={remainingLockSeconds > 0}
+            disabled={!pageReady || remainingLockSeconds > 0}
             className="h-11 w-full rounded-[10px] text-sm font-bold shadow-sm"
           >
             <span className="inline-flex items-center justify-center gap-2">

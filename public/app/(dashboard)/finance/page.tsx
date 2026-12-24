@@ -80,8 +80,7 @@ export default function FinanceDashboardPage() {
             </CardHeader>
             <CardContent className="text-sm text-[#64748B]">
               Monitor foundation income, expenses, program budget utilization,
-              and Songa Girls Initiative scrunchies tracking. All figures below
-              are fictional demonstration data persisted locally in your browser.
+              and Songa Girls Initiative scrunchies tracking. All amounts are in RWF.
             </CardContent>
           </Card>
 
@@ -89,7 +88,7 @@ export default function FinanceDashboardPage() {
             <StatCard
               label="Total Income"
               value={formatRwf(totals.totalIncome)}
-              trend="All recorded sample inflows"
+              trend="All recorded income"
               icon={<ArrowDownCircle className="h-5 w-5 text-[#15803D]" />}
             />
             <StatCard
@@ -124,7 +123,7 @@ export default function FinanceDashboardPage() {
           <div className="grid gap-6 lg:grid-cols-3">
             <ChartCard
               title="Monthly Income vs. Expenses (12 Months)"
-              description="Fictional demonstration data in RWF"
+              description="Amounts in RWF"
               height={300}
               className="lg:col-span-2"
               isEmpty={monthlySeries.every(
@@ -211,7 +210,7 @@ export default function FinanceDashboardPage() {
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle>Recent Transactions (Fictional demonstration data)</CardTitle>
+              <CardTitle>Recent Transactions</CardTitle>
               <Link
                 href="/finance/transactions"
                 className="text-xs font-semibold text-[#14265B] hover:text-[#EF863E]"

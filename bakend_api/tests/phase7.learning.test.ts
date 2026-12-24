@@ -163,7 +163,7 @@ describe("Phase 7: Cohort Learning Delivery, Anti-IDOR & Anonymous Feedback", ()
         return ok() as unknown as QueryResult<T>;
       }
 
-      if (sql.includes("SELECT id, cohort_id, due_date FROM assignments WHERE id = $1")) {
+      if (sql.startsWith("SELECT id, cohort_id, due_date") && sql.includes("FROM assignments WHERE id = $1")) {
         if (params[0] === pastAssignmentA) {
           return ok([
             {
@@ -202,7 +202,7 @@ describe("Phase 7: Cohort Learning Delivery, Anti-IDOR & Anonymous Feedback", ()
       }
 
       if (sql.startsWith("UPDATE submissions SET score = $1")) {
-        const sub = submissions.get(String(params[3]));
+        const sub = submissions.get(String(params[6]));
         if (sub) {
           sub.score = Number(params[0]);
           sub.status = "graded";

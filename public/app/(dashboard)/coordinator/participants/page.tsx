@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
   AlertCircle,
@@ -43,6 +44,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
+import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { liveApplicationsApi, liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import {
@@ -175,7 +177,7 @@ export default function CoordinatorParticipantsPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load participants from Neon PostgreSQL."
+            : "Could not load the participants."
         );
       } finally {
         setIsLoading(false);
@@ -220,6 +222,7 @@ export default function CoordinatorParticipantsPage() {
     };
   }, [actor?.id, syncParticipants]);
 
+  const portalBase = getCoordinatorPortalBaseRoute(actor, state.db.programs);
   const acceptedApps = scope.applications.filter(
     (a) => a.status === "accepted"
   );
@@ -313,7 +316,7 @@ export default function CoordinatorParticipantsPage() {
       await invalidateEntityCache("learning");
       await invalidateEntityCache("programs");
       await syncParticipants({ forceFresh: true, silent: true });
-      toast.success(`Updated ${editTarget.fullName} in database.`);
+      toast.success(`Updated ${editTarget.fullName}.`);
       setEditTarget(null);
     } catch (err) {
       toast.error(
@@ -341,9 +344,12 @@ export default function CoordinatorParticipantsPage() {
       cell: ({ row }) => (
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-bold text-[#14265B]">
+            <Link
+              href={`${portalBase}/participants/${row.original.id}`}
+              className="font-bold text-[#14265B] underline-offset-2 hover:underline"
+            >
               {row.original.fullName}
-            </span>
+            </Link>
             {row.original.isMinor && (
               <Badge variant="warning" className="text-[10px]">
                 Minor
@@ -399,7 +405,7 @@ export default function CoordinatorParticipantsPage() {
         const revealed = revealedIds.has(r.id);
         return revealed ? (
           <span className="text-xs text-[#1E293B]">
-            {r.user.phone || "No phone"} · DOB {r.user.dateOfBirth}
+            {r.user.phone || "No phone"} · DOB {r.user.dateOfBirth ?? "not given"}
           </span>
         ) : (
           <Button
@@ -467,7 +473,7 @@ export default function CoordinatorParticipantsPage() {
             {/* Top Action & Real-Time Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-[#64748B]">
-                Live enrolled scholars from Neon PostgreSQL ({acceptedApps.length}{" "}
+                Enrolled students ({acceptedApps.length}{" "}
                 accepted applicant{acceptedApps.length === 1 ? "" : "s"} ready to
                 enroll).
               </p>
@@ -595,7 +601,7 @@ export default function CoordinatorParticipantsPage() {
             <DialogHeader>
               <DialogTitle>Update {editTarget?.fullName}</DialogTitle>
               <DialogDescription>
-                Saves enrollment status and progress directly to Neon PostgreSQL.
+                Saves enrollment status and progress.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -652,7 +658,7 @@ export default function CoordinatorParticipantsPage() {
               <DialogTitle>Enroll Accepted Applicant</DialogTitle>
               <DialogDescription>
                 Promotes the accepted applicant to Participant and enrolls them
-                in the selected cohort in Neon PostgreSQL.
+                in the selected cohort.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -703,7 +709,7 @@ export default function CoordinatorParticipantsPage() {
           open={confirmEnrollOpen}
           onOpenChange={setConfirmEnrollOpen}
           title="Confirm cohort enrollment?"
-          description="This upgrades the applicant role to Participant and adds them to the cohort in Neon PostgreSQL."
+          description="This upgrades the applicant role to Participant and adds them to the cohort."
           confirmLabel="Confirm Enrollment"
           onConfirm={async () => {
             if (!actor || !acceptedAppId || !targetCohortId) return;
@@ -713,7 +719,7 @@ export default function CoordinatorParticipantsPage() {
               await invalidateEntityCache("programs");
               await syncParticipants({ forceFresh: true, silent: true });
               setEnrollOpen(false);
-              toast.success("Applicant enrolled into cohort in database.");
+              toast.success("Applicant enrolled into the cohort.");
             } catch (err) {
               toast.error(
                 err instanceof Error ? err.message : "Could not enroll applicant."

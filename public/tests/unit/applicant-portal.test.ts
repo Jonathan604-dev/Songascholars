@@ -2,10 +2,11 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { applicationsService } from "@/lib/services";
 import { computeProfileCompleteness } from "@/features/applications/profile-completeness";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 4 applicant portal & application workflow", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore.getState().switchDemoRole("applicant", "usr_demo_applicant");
   });
 

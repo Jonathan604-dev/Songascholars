@@ -213,7 +213,7 @@ export default function FinanceTransactionsPage() {
             columns={columns}
             compact={state.compactTables}
             emptyTitle="No matching transactions"
-            emptyDescription="Try clearing some filters to inspect all demonstration entries."
+            emptyDescription="Try clearing some filters to see all entries."
           />
         </div>
       </DashboardShell>

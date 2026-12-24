@@ -3,6 +3,7 @@ import http from "node:http";
 import { createApp } from "./app.js";
 import { assertNeonTlsUrl, disconnectDatabase } from "./config/database.js";
 import { loadEnv } from "./config/env.js";
+import { startClassReminders, stopClassReminders } from "./services/class-reminders.service.js";
 import { attachSocketServer } from "./sockets/index.js";
 import { logger } from "./utils/logger.js";
 
@@ -23,12 +24,14 @@ const app = createApp({
 
 const server = http.createServer(app);
 attachSocketServer(server);
+startClassReminders();
 
 let isShuttingDown = false;
 
 async function gracefulShutdown(signal: string): Promise<void> {
   if (isShuttingDown) return;
   isShuttingDown = true;
+  stopClassReminders();
 
   logger.info({ signal }, "Received shutdown signal; closing HTTP server and PostgreSQL pool");
 

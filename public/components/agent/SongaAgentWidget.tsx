@@ -549,6 +549,8 @@ export function SongaAgentWidget() {
           router.push(reply.autoNavigate.href);
           toast.info(`Navigated to ${reply.autoNavigate.label}`);
         }
+      } catch {
+        toast.error("Could not answer that. Please try again.");
       } finally {
         setThinking(false);
       }

@@ -29,6 +29,7 @@ import {
   ValidationError,
 } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
+import { cacheService, forgetSignIns } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface AdminServiceDeps {
@@ -64,7 +65,12 @@ export async function listUsers(actor: AuthenticatedRequestUser) {
   const res = await query(
     `
       SELECT id, first_name, last_name, email, phone, country, role, status,
-             last_login_at, created_at
+             last_login_at, created_at,
+             COALESCE(
+               (SELECT json_agg(DISTINCT psa.program_id) FROM program_staff_assignments psa
+                WHERE psa.user_id = users.id),
+               '[]'::json
+             ) AS assigned_program_ids
       FROM users
       ${whereClause}
       ORDER BY created_at DESC
@@ -154,6 +160,51 @@ export async function createStaffOrUser(
   return created;
 }
 
+const PROGRAM_ROLES: RoleKey[] = ["manager", "coordinator", "mentor"];
+
+/** Makes the programs of a staff member match the list. Without a list, a new role keeps the programs. */
+async function saveProgramAssignments(
+  tx: QueryExecutor,
+  target: { id: string; role: RoleKey },
+  role: RoleKey,
+  programIds: string[] | undefined
+): Promise<void> {
+  const roleChanged = role !== target.role;
+  if (!PROGRAM_ROLES.includes(role)) {
+    if (roleChanged) {
+      await tx.query("DELETE FROM program_staff_assignments WHERE user_id = $1", [target.id]);
+    }
+    return;
+  }
+  if (!roleChanged && !programIds) return;
+
+  if (programIds) {
+    await tx.query(
+      "DELETE FROM program_staff_assignments WHERE user_id = $1 AND NOT (program_id = ANY($2::uuid[]))",
+      [target.id, programIds]
+    );
+  }
+  await tx.query(
+    `
+      INSERT INTO program_staff_assignments (user_id, program_id, assignment_role)
+      SELECT $1::uuid, p.program_id, $2::assignment_role
+      FROM (
+        SELECT UNNEST($3::uuid[]) AS program_id
+        UNION
+        SELECT program_id FROM program_staff_assignments WHERE user_id = $1::uuid
+      ) p
+      ON CONFLICT (user_id, program_id, assignment_role) DO NOTHING
+    `,
+    [target.id, role, programIds ?? []]
+  );
+  if (roleChanged) {
+    await tx.query(
+      "DELETE FROM program_staff_assignments WHERE user_id = $1 AND assignment_role <> $2::assignment_role",
+      [target.id, role]
+    );
+  }
+}
+
 export async function updateUserByAdmin(
   actor: AuthenticatedRequestUser,
   targetUserId: string,
@@ -200,6 +251,8 @@ export async function updateUserByAdmin(
       ]
     );
 
+    await saveProgramAssignments(tx, target, patch.role ?? target.role, patch.assignedProgramIds);
+
     if (patch.status === "deactivated") {
       await tx.query(
         "UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL",
@@ -218,6 +271,11 @@ export async function updateUserByAdmin(
     return res.rows[0];
   });
 
+  forgetSignIns();
+  // Staff screens keep a short-lived copy of who runs which program.
+  cacheService.invalidatePrefix("coordinator:");
+  cacheService.invalidatePrefix("learning:");
+  if (patch.status === "deactivated") realtimeService.disconnectUser(target.id);
   return updated;
 }
 

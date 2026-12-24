@@ -1,5 +1,5 @@
 // Shared course rules: which course a cohort delivers, who may self-enrol, and how quizzes are graded and released.
-import { ConflictError, ValidationError } from "../utils/errors.js";
+import { ConflictError, ForbiddenError, ValidationError } from "../utils/errors.js";
 import { calculateAgeYears } from "../validators/auth.validator.js";
 
 /**
@@ -252,4 +252,132 @@ export function toLearnerQuestion(q: QuizQuestion, showAnswers: boolean) {
         }
       : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Course access
+// ---------------------------------------------------------------------------
+/** SQL expression for the settings of the course a cohort delivers. */
+export function cohortCourseMetaSql(cohortAlias: string): string {
+  return `(SELECT o.course_meta_json FROM opportunities o WHERE o.id = ${cohortCourseIdSql(cohortAlias)})`;
+}
+
+/** When a learner's access ends, or null when the course has no access limit. */
+export function accessEndsAt(
+  enrolledAt: string | Date | null | undefined,
+  meta: Record<string, unknown> | null | undefined
+): Date | null {
+  const days = Number(meta?.accessDurationDays ?? 0);
+  if (!enrolledAt || !(days > 0)) return null;
+  return new Date(new Date(enrolledAt).getTime() + days * 86_400_000);
+}
+
+export function isAccessExpired(
+  enrolledAt: string | Date | null | undefined,
+  meta: Record<string, unknown> | null | undefined,
+  now: Date = new Date()
+): boolean {
+  const end = accessEndsAt(enrolledAt, meta);
+  return end !== null && end < now;
+}
+
+/** Ids of lessons a learner may not open yet: everything after the first unfinished lesson. */
+export function lockedLessonIds(
+  orderedLessonIds: string[],
+  completed: ReadonlySet<string>
+): Set<string> {
+  const locked = new Set<string>();
+  let previousCompleted = true;
+  for (const id of orderedLessonIds) {
+    if (!previousCompleted && !completed.has(id)) locked.add(id);
+    previousCompleted = previousCompleted && completed.has(id);
+  }
+  return locked;
+}
+
+// ---------------------------------------------------------------------------
+// Course approval
+// ---------------------------------------------------------------------------
+export type CoursePublishStatus =
+  | "draft"
+  | "under_review"
+  | "published"
+  | "unpublished"
+  | "archived";
+
+export type CourseReviewEvent = "submitted" | "approved" | "changes_requested" | "withdrawn";
+
+/** Kept in opportunities.course_meta_json.review; written only by the server. */
+export interface CourseReview {
+  status: CourseReviewEvent;
+  note: string;
+  submittedById: string | null;
+  submittedByName: string;
+  submittedAt: string | null;
+  reviewedById: string | null;
+  reviewedByName: string;
+  reviewedAt: string | null;
+}
+
+/** Same reading of a course's publish status everywhere (older rows have no publish_status). */
+export function publishStatusSql(alias: string): string {
+  return `COALESCE(${alias}.publish_status, CASE WHEN ${alias}.status = 'draft' THEN 'draft' ELSE 'published' END)`;
+}
+
+export function canPublishCourses(role: string): boolean {
+  return role === "manager" || role === "admin" || role === "super_admin";
+}
+
+export function readCourseReview(meta: Record<string, unknown> | null): CourseReview | null {
+  const review = meta?.review;
+  return review && typeof review === "object" ? (review as CourseReview) : null;
+}
+
+/**
+ * Checks that this person may move the course to `next` and says which review
+ * event it is. Null means a plain status change (unpublish, archive, restore).
+ */
+export function decideCourseTransition(input: {
+  role: string;
+  userId: string;
+  current: CoursePublishStatus;
+  next: CoursePublishStatus;
+  submittedById: string | null;
+  note: string;
+}): CourseReviewEvent | null {
+  const { role, current, next } = input;
+  const reviewer = canPublishCourses(role);
+  if (next === "published") {
+    if (!reviewer) {
+      throw new ForbiddenError(
+        "Only a manager or administrator can publish a course. Submit it for review instead."
+      );
+    }
+    return "approved";
+  }
+  if (next === "under_review") {
+    if (current === "published") {
+      throw new ConflictError("This course is already published.");
+    }
+    return "submitted";
+  }
+  if (next === "draft" && current === "under_review") {
+    if (!reviewer || input.submittedById === input.userId) return "withdrawn";
+    if (input.note.trim().length < 5) {
+      throw new ValidationError("Tell the coordinator what needs to change.");
+    }
+    return "changes_requested";
+  }
+  return null;
+}
+
+/** What a plain opportunity save may do to visibility when only `status` is sent. */
+export function publishStatusForStatusChange(
+  role: string,
+  current: CoursePublishStatus,
+  status: string
+): CoursePublishStatus {
+  if (current === "published") return status === "draft" ? "draft" : "published";
+  if (status === "draft" || status === "closed") return current;
+  return canPublishCourses(role) ? "published" : "under_review";
 }

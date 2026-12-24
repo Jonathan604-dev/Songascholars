@@ -153,7 +153,7 @@ export default function SuperAdminUsersPage() {
         actor.id,
         "super_admin"
       );
-      toast.success("Simulated staff account created in application state.");
+      toast.success("Account created. Ask the person to set a password with \"Forgot password\".");
       setInviteOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to invite user.");
@@ -400,8 +400,8 @@ export default function SuperAdminUsersPage() {
               <DialogHeader>
                 <DialogTitle>Create Staff Account</DialogTitle>
                 <DialogDescription>
-                  Creates a local demonstration user across any role tier. No
-                  backend account or email is generated.
+                  Creates an account with any role. No email is sent, so ask the
+                  person to set a password with &ldquo;Forgot password&rdquo;.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleInviteSubmit} className="space-y-4">

@@ -3,7 +3,7 @@ import type { StudentQuizQuestion } from "@/features/student/useStudentWorkspace
 import { apiFetch } from "./client";
 import { clearPrivateIndexedDbCache } from "../cache/idb-cache";
 import {
-  connectRealtimeSocket,
+  reconnectRealtimeSocket,
   disconnectAndResetRealtime,
 } from "../realtime/socket-client";
 
@@ -23,7 +23,7 @@ export const liveAuthApi = {
       }
     );
     await clearPrivateIndexedDbCache();
-    connectRealtimeSocket();
+    reconnectRealtimeSocket();
     return res;
   },
   async logout() {
@@ -70,6 +70,20 @@ export const livePublicApi = {
       entity: "opportunities",
       userScope: "public",
     }),
+  /** Every open course. The server returns at most 50 at a time. */
+  async getAllOpportunities(): Promise<{ items: unknown[] }> {
+    const pageSize = 50;
+    const items: unknown[] = [];
+    for (let page = 1; page <= 20; page += 1) {
+      const res = (await livePublicApi.getOpportunities(
+        `?page=${page}&pageSize=${pageSize}`
+      )) as { items?: unknown[] };
+      const batch = res.items ?? [];
+      items.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return { items };
+  },
   getEvents: (query = "") =>
     apiFetch(`/public/events${query}`, { entity: "events", userScope: "public" }),
   getNews: (query = "") =>
@@ -913,12 +927,28 @@ export const liveCoordinatorApi = {
     }),
   updateCoursePublishStatus: (
     courseId: string,
-    publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived"
+    publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived",
+    note?: string
   ) =>
     apiFetch(`/programs/courses/${courseId}/publish-status`, {
       method: "PATCH",
       entity: "opportunities",
-      body: { publishStatus },
+      body: { publishStatus, ...(note?.trim() ? { note: note.trim() } : {}) },
+    }),
+  duplicateCourse: (courseId: string) =>
+    apiFetch<{
+      id: string;
+      title: string;
+      copied: { chapters: number; lessons: number; quizzes: number; assignments: number };
+    }>(`/programs/courses/${courseId}/duplicate`, {
+      method: "POST",
+      entity: "opportunities",
+      body: {},
+    }),
+  deleteCourse: (courseId: string) =>
+    apiFetch(`/programs/courses/${courseId}`, {
+      method: "DELETE",
+      entity: "opportunities",
     }),
   listCertificatesQueue: <T = Record<string, unknown>>(
     userId: string,

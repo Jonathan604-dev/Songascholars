@@ -15,12 +15,12 @@ export default function TermsPage() {
         <div className="space-y-5 text-sm leading-relaxed text-[#1E293B]">
           <section className="space-y-2">
             <h2 className="font-serif text-xl font-bold text-[#14265B]">
-              1. Demonstration Status
+              1. Using This Site
             </h2>
             <p>
-              While operating in demonstration mode, forms, applications,
-              certificates, and financial figures represent simulated browser
-              state only and do not constitute binding organizational commitments.
+              Please give correct information when you create an account, apply or
+              hand in work, and keep your password private. Sending an application
+              does not guarantee a place in a program.
             </p>
           </section>
           <section className="space-y-2">

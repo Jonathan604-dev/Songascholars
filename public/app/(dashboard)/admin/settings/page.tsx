@@ -50,7 +50,7 @@ export default function AdminSettingsPage() {
         },
         actor.id
       );
-      toast.success("Administrator preferences saved locally.");
+      toast.success("Settings saved.");
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
@@ -64,8 +64,7 @@ export default function AdminSettingsPage() {
         <div className="max-w-2xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/40 bg-[#FDEEE3]/70 p-4 text-xs text-[#14265B]">
             <span>
-              <strong>Demonstration Settings:</strong> Changes persist locally
-              in your browser — no server configuration is modified.
+              These settings apply to the whole platform.
             </span>
           </div>
 

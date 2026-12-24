@@ -63,6 +63,7 @@ import {
   type ManagedCourseRecord,
 } from "@/features/coordinators/CourseEditorModal";
 import { ChapterBuilderModal } from "@/features/coordinators/ChapterBuilderModal";
+import { courseReviewState, readCourseReview } from "@/features/coordinators/course-review";
 import { CourseAnalyticsPanel } from "@/features/coordinators/CourseAnalyticsPanel";
 import { CourseStructurePreviewModal } from "@/features/coordinators/CourseStructurePreviewModal";
 import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
@@ -204,6 +205,13 @@ export default function CoordinatorCoursesPage() {
   } | null>(null);
   // Phase 7: Course Structure Preview & Publishing Modal
   const [previewCourseId, setPreviewCourseId] = React.useState<string | null>(null);
+  const [deletingCourse, setDeletingCourse] = React.useState<ManagedCourseRecord | null>(null);
+
+  // Opens the course a notification points to, also when this page is already open.
+  const linkedCourseId = searchParams?.get("course") ?? null;
+  React.useEffect(() => {
+    if (linkedCourseId) setPreviewCourseId(linkedCourseId);
+  }, [linkedCourseId]);
 
   const syncAll = React.useCallback(
     async (forceFresh = false) => {
@@ -259,7 +267,7 @@ export default function CoordinatorCoursesPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load courses from database."
+            : "Could not load the courses."
         );
       } finally {
         setIsLoading(false);
@@ -338,74 +346,49 @@ export default function CoordinatorCoursesPage() {
     setCourseModalOpen(true);
   };
 
-  const handleDuplicateCourse = async (course: ManagedCourseRecord) => {
+  const runCourseAction = async (course: ManagedCourseRecord, action: () => Promise<string>) => {
     setUpdatingId(course.id);
     try {
-      const meta = course.courseMeta ?? {};
-      const baseSlug = course.slug.replace(/-[a-z0-9]+$/, "") || "course";
-      await liveCoordinatorApi.createOpportunity({
-        slug: `${baseSlug}-copy-${Date.now().toString(36)}`,
-        title: `${course.title} (Copy)`,
-        subtitle: course.subtitle || undefined,
-        programId: course.programId,
-        activityId: course.activityId,
-        category: course.category || "Course",
-        summary: course.summary,
-        description: course.description,
-        location: course.location || "Kigali, Rwanda",
-        mode: course.mode || "online",
-        ageMin: course.ageMin || 15,
-        ageMax: course.ageMax || 35,
-        opensAt: new Date().toISOString(),
-        deadline:
-          course.deadline ||
-          new Date(Date.now() + 60 * 86400000).toISOString(),
-        status: "draft",
-        publishStatus: "draft",
-        level: (meta.level as string) || "beginner",
-        language: (meta.language as string) || "English",
-        estimatedHours: Number(meta.estimatedHours ?? 0),
-        requirements: course.requirements ?? [],
-        eligibility: course.eligibility ?? [],
-        benefits: course.benefits ?? [],
-        genderFocus: course.genderFocus === "female" ? "female" : "all",
-        isFree: meta.isFree !== false,
-        priceAmount: Number(meta.priceAmount ?? 0),
-        certificateEnabled: meta.certificateEnabled !== false,
-        allowDownloads: meta.allowDownloads !== false,
-        allowQuizRetakes: meta.allowQuizRetakes !== false,
-      });
+      const message = await action();
       await invalidateEntityCache("opportunities");
       await invalidateEntityCache("programs");
       await syncAll(true);
-      toast.success(`Duplicated "${course.title}" as a draft.`);
+      toast.success(message);
+      return true;
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not duplicate course."
-      );
+      toast.error(err instanceof Error ? err.message : "Could not update this course.");
+      return false;
     } finally {
       setUpdatingId(null);
     }
   };
 
-  const handleQuickPublishStatus = async (
-    course: ManagedCourseRecord,
-    nextPublish: "published" | "unpublished" | "archived" | "draft"
-  ) => {
-    setUpdatingId(course.id);
-    try {
-      await liveCoordinatorApi.updateCoursePublishStatus(course.id, nextPublish);
-      await invalidateEntityCache("opportunities");
-      await invalidateEntityCache("programs");
-      await syncAll(true);
-      toast.success(`"${course.title}" updated to ${nextPublish}.`);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not update course status."
-      );
-    } finally {
-      setUpdatingId(null);
-    }
+  const handleDuplicateCourse = (course: ManagedCourseRecord) =>
+    runCourseAction(course, async () => {
+      const { copied } = await liveCoordinatorApi.duplicateCourse(course.id);
+      return `Copied "${course.title}" as a draft with ${copied.chapters} chapters, ${copied.lessons} lessons, ${copied.quizzes} quizzes and ${copied.assignments} assignments.`;
+    });
+
+  const handleSubmitForReview = (course: ManagedCourseRecord) =>
+    runCourseAction(course, async () => {
+      await liveCoordinatorApi.updateCoursePublishStatus(course.id, "under_review");
+      return `"${course.title}" was submitted for review.`;
+    });
+
+  const handleUnpublish = (course: ManagedCourseRecord) =>
+    runCourseAction(course, async () => {
+      await liveCoordinatorApi.updateCoursePublishStatus(course.id, "unpublished");
+      return `"${course.title}" is no longer visible to students.`;
+    });
+
+  const handleDeleteCourse = async () => {
+    if (!deletingCourse) return;
+    const course = deletingCourse;
+    const deleted = await runCourseAction(course, async () => {
+      await liveCoordinatorApi.deleteCourse(course.id);
+      return `"${course.title}" was deleted.`;
+    });
+    if (deleted) setDeletingCourse(null);
   };
 
   const openCohortModal = (program: Program) => {
@@ -439,7 +422,7 @@ export default function CoordinatorCoursesPage() {
       });
       await invalidateEntityCache("programs");
       await syncAll(true);
-      toast.success(`Cohort "${cohortName.trim()}" saved to database.`);
+      toast.success(`Cohort "${cohortName.trim()}" saved.`);
       setCohortModalOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not create cohort.");
@@ -484,8 +467,8 @@ export default function CoordinatorCoursesPage() {
                   {primaryProgram?.name ?? "Course Management"}
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Create courses, organize chapters &amp; video lessons, and
-                  publish directly to the E-Learning portal.
+                  Build courses with chapters and lessons, then submit them. A
+                  manager or administrator approves each one before students see it.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -743,7 +726,9 @@ export default function CoordinatorCoursesPage() {
                                 {levelLabel}
                               </Badge>
                             </div>
-                            <StatusBadge status={course.publishStatus} />
+                            <StatusBadge
+                              status={courseReviewState(course) ?? course.publishStatus}
+                            />
                           </div>
 
                           <h3 className="font-serif text-base font-bold text-[#14265B]">
@@ -757,7 +742,12 @@ export default function CoordinatorCoursesPage() {
                           <p className="line-clamp-2 text-xs text-[#64748B]">
                             {course.summary}
                           </p>
-
+                          {courseReviewState(course) && (
+                            <p className="rounded-lg border border-[#EF863E] px-3 py-2 text-xs text-[#C26227]">
+                              <span className="font-bold">Reviewer comment: </span>
+                              {readCourseReview(course.courseMeta)?.note}
+                            </p>
+                          )}
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-[#475569]">
                             <span className="inline-flex items-center gap-1">
                               <Users className="h-3.5 w-3.5 text-[#14265B]" />
@@ -807,6 +797,18 @@ export default function CoordinatorCoursesPage() {
                               <Copy className="h-3 w-3" />
                               <span>Duplicate</span>
                             </SecondaryButton>
+                            {course.publishStatus === "draft" && (
+                              <SecondaryButton
+                                type="button"
+                                size="sm"
+                                disabled={isBusy}
+                                onClick={() => setDeletingCourse(course)}
+                                className="h-7 px-2.5 text-[11px]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span>Delete</span>
+                              </SecondaryButton>
+                            )}
                             {matchedCohort && (
                               <SecondaryButton
                                 type="button"
@@ -831,32 +833,22 @@ export default function CoordinatorCoursesPage() {
                               variant="outline"
                               size="sm"
                               disabled={isBusy}
-                              onClick={() =>
-                                void handleQuickPublishStatus(
-                                  course,
-                                  "unpublished"
-                                )
-                              }
+                              onClick={() => void handleUnpublish(course)}
                               className="h-7 px-2.5 text-[11px]"
                             >
                               Unpublish
                             </Button>
-                          ) : (
+                          ) : course.publishStatus !== "under_review" ? (
                             <PrimaryButton
                               type="button"
                               size="sm"
                               disabled={isBusy}
-                              onClick={() =>
-                                void handleQuickPublishStatus(
-                                  course,
-                                  "published"
-                                )
-                              }
+                              onClick={() => void handleSubmitForReview(course)}
                               className="h-7 px-2.5 text-[11px]"
                             >
-                              Publish
+                              Submit for review
                             </PrimaryButton>
-                          )}
+                          ) : null}
                         </div>
                       </CardContent>
                     </Card>
@@ -989,7 +981,7 @@ export default function CoordinatorCoursesPage() {
                 Create New Cohort
               </DialogTitle>
               <DialogDescription>
-                Saves directly to Neon PostgreSQL under{" "}
+                The cohort is added to{" "}
                 <strong>{targetProgram?.name}</strong>.
               </DialogDescription>
             </DialogHeader>
@@ -1086,6 +1078,35 @@ export default function CoordinatorCoursesPage() {
         />
 
         {/* Phase 7: Course Structure Preview & Publishing Workflow Modal */}
+        <Dialog
+          open={Boolean(deletingCourse)}
+          onOpenChange={(open) => !open && setDeletingCourse(null)}
+        >
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Delete this course?</DialogTitle>
+              <DialogDescription>
+                &ldquo;{deletingCourse?.title}&rdquo; and all its chapters, lessons, quizzes and assignments
+                will be deleted for good. A course with students or applications cannot be deleted.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <SecondaryButton type="button" onClick={() => setDeletingCourse(null)}>
+                Cancel
+              </SecondaryButton>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={updatingId !== null}
+                onClick={() => void handleDeleteCourse()}
+              >
+                <Trash2 className="h-4 w-4" />
+                Delete course
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <CourseStructurePreviewModal
           open={Boolean(previewCourseId)}
           onOpenChange={(open) => !open && setPreviewCourseId(null)}

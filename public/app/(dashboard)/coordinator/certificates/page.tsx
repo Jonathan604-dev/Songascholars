@@ -117,7 +117,7 @@ export default function CoordinatorCertificatesPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load certificates queue from database."
+            : "Could not load the certificates."
         );
       } finally {
         setLoading(false);

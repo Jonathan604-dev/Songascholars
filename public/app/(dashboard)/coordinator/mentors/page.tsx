@@ -182,7 +182,7 @@ export default function CoordinatorMentorsPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load mentors from database."
+            : "Could not load the mentors."
         );
       } finally {
         setIsLoading(false);
@@ -258,7 +258,7 @@ export default function CoordinatorMentorsPage() {
       });
       await invalidateEntityCache("learning");
       await invalidateEntityCache("programs");
-      toast.success(`Mentor ${firstName.trim()} ${lastName.trim()} created in database.`);
+      toast.success(`Mentor ${firstName.trim()} ${lastName.trim()} added.`);
       setFirstName("");
       setLastName("");
       setEmail("");
@@ -586,7 +586,7 @@ export default function CoordinatorMentorsPage() {
               ? `Assign ${confirmAction.mentorName}?`
               : `Unassign ${confirmAction?.mentorName}?`
           }
-          description={`${confirmAction?.assign ? "Assigning to" : "Removing from"} ${confirmAction?.cohortName} in Neon PostgreSQL.`}
+          description={`${confirmAction?.assign ? "Assigning to" : "Removing from"} ${confirmAction?.cohortName}.`}
           confirmLabel={confirmAction?.assign ? "Assign" : "Unassign"}
           onConfirm={async () => {
             if (!confirmAction) return;
@@ -622,8 +622,7 @@ export default function CoordinatorMentorsPage() {
                 Add Mentor / Trainer
               </DialogTitle>
               <DialogDescription>
-                Creates a real active mentor account in Neon PostgreSQL and
-                optionally assigns them to a cohort.
+                Creates a mentor account. You can also assign them to a cohort.
               </DialogDescription>
             </DialogHeader>
 

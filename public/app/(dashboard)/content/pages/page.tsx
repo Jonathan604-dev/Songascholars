@@ -66,7 +66,7 @@ export default function ContentPagesEditorPage() {
         `${user.firstName} ${user.lastName}`,
         user.id
       );
-      toast.success("Public website copy updated locally store.");
+      toast.success("Website text updated.");
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {

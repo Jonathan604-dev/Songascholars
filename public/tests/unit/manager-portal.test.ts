@@ -2,10 +2,11 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { operationsService } from "@/lib/services";
 import { getManagerScope } from "@/features/managers/manager-selectors";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 8 manager portal & decision workflows", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore.getState().switchDemoRole("manager", "usr_demo_manager");
   });
 

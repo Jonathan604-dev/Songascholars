@@ -16,8 +16,7 @@ export default function NotFoundPage() {
         We could not find that page
       </h1>
       <p className="mt-3 max-w-md text-sm text-[#64748B]">
-        The page you requested may have moved or does not exist in this
-        demonstration workspace.
+        The page you requested may have moved or no longer exists.
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <PrimaryButton asChild>

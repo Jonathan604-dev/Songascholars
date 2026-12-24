@@ -35,9 +35,6 @@ export default function SuperAdminOrganizationPage() {
     publicContent.philosophy.text
   );
   const [previewAccent, setPreviewAccent] = React.useState<string>("#EF863E");
-  const [simulatedLogoName, setSimulatedLogoName] = React.useState(
-    "Songa Scholars Foundation Logo.png (Active)"
-  );
   const [saving, setSaving] = React.useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -59,7 +56,7 @@ export default function SuperAdminOrganizationPage() {
         actor.id
       );
       toast.success(
-        "Organization identity fields updated across public pages locally state."
+        "Saved. The public pages now show the new text."
       );
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
@@ -157,30 +154,9 @@ export default function SuperAdminOrganizationPage() {
                     <p className="font-bold text-[#14265B]">
                       Official Foundation PNG Logo
                     </p>
-                    <p className="text-xs text-[#64748B]">{simulatedLogoName}</p>
+                    <p className="text-xs text-[#64748B]">Used across the site</p>
                   </div>
                 </div>
-
-                <FormField
-                  id="org-logo-sim"
-                  label="Simulated Logo Upload Preview"
-                  hint="Select a file to simulate previewing a replacement filename without modifying disk files."
-                >
-                  <Input
-                    id="org-logo-sim"
-                    type="file"
-                    accept="image/png,image/jpeg,image/svg+xml"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        setSimulatedLogoName(`${f.name} (simulated preview)`);
-                        toast.info(
-                          `Previewing "${f.name}" metadata in browser only.`
-                        );
-                      }
-                    }}
-                  />
-                </FormField>
 
                 <div>
                   <p className="mb-2 text-xs font-bold text-[#14265B]">

@@ -559,12 +559,12 @@ export async function sendNewsletterCampaign(
   await query(
     `
       INSERT INTO audit_logs (user_id, action, module, description, status)
-      VALUES ($1, 'newsletter_campaign_sent', 'newsletter', $2, 'success')
+      VALUES ($1, 'newsletter_draft_logged', 'newsletter', $2, 'success')
     `,
-    [user.id, `Queued newsletter campaign '${input.subject}' to ${recipientCount} subscribers`]
+    [user.id, `Newsletter not sent (sending is not built yet): '${input.subject}' to ${recipientCount} subscribers`]
   );
 
-  return { queued: true, subject: input.subject, recipientCount };
+  return { queued: false, subject: input.subject, recipientCount };
 }
 
 export async function listContactMessages() {

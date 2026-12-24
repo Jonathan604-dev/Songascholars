@@ -19,10 +19,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LearningPathsSection, StartingTestCards } from "@/features/student/StudentGuidance";
 import { useStudentWorkspace } from "@/features/student/useStudentWorkspace";
 
 export default function ApplicantLearningPathPage() {
-  const { data, loading } = useStudentWorkspace();
+  const { data, loading, reload } = useStudentWorkspace();
   const enrolledCourses = data?.enrolledCourses ?? [];
   const materials = data?.materials ?? [];
   const overallProgress = data?.stats.averageProgressPercent ?? 0;
@@ -105,6 +106,9 @@ export default function ApplicantLearningPathPage() {
                 </PrimaryButton>
               </CardContent>
             </Card>
+
+            <StartingTestCards data={data} reload={reload} />
+            <LearningPathsSection data={data} reload={reload} />
 
             {/* Step-by-Step Course Milestones */}
             {enrolledCourses.length === 0 ? (

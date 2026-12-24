@@ -66,6 +66,8 @@ export interface SocketUserContext {
   sessionId: string;
   programIds: string[];
   cohortIds: string[];
+  /** Classrooms of the programs a coordinator or manager looks after. */
+  staffCohortIds: string[];
 }
 
 export function attachSocketServer(
@@ -148,6 +150,18 @@ export function attachSocketServer(
         ),
       ]);
 
+      const programIds = progRes.rows.map((r) => r.program_id);
+      const isProgramStaff = row.role === "coordinator" || row.role === "manager";
+      const staffCohorts =
+        isProgramStaff && programIds.length > 0
+          ? await query<{ id: string }>(
+              `SELECT c.id FROM cohorts c
+               INNER JOIN program_activities pa ON pa.id = c.activity_id
+               WHERE pa.program_id = ANY($1::uuid[])`,
+              [programIds]
+            )
+          : { rows: [] };
+
       const cohortIdSet = new Set<string>([
         ...enrollRes.rows.map((r) => r.cohort_id),
         ...mentorRes.rows.map((r) => r.cohort_id),
@@ -157,8 +171,9 @@ export function attachSocketServer(
         userId: row.user_id,
         role: row.role,
         sessionId: row.session_id,
-        programIds: progRes.rows.map((r) => r.program_id),
+        programIds,
         cohortIds: Array.from(cohortIdSet),
+        staffCohortIds: staffCohorts.rows.map((r) => r.id),
       };
 
       socket.data.isAuthenticated = true;
@@ -181,6 +196,9 @@ export function attachSocketServer(
       }
       for (const cid of ctx.cohortIds) {
         void socket.join(`cohort:${cid}`);
+      }
+      for (const cid of ctx.staffCohortIds) {
+        void socket.join(`staff-cohort:${cid}`);
       }
       logger.debug(
         { userId: ctx.userId, role: ctx.role },

@@ -62,45 +62,8 @@ import {
 import { liveLearningApi } from "@/lib/api/live-services";
 import { formatDate } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
-
-function resolveMediaPlayer(url: string | null): {
-  kind: "iframe" | "video" | "link" | "none";
-  src: string;
-} {
-  if (!url) return { kind: "none", src: "" };
-  const trimmed = url.trim();
-  if (!trimmed) return { kind: "none", src: "" };
-  try {
-    const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase();
-    if (host.includes("youtube.com")) {
-      const vid = parsed.searchParams.get("v");
-      if (vid) return { kind: "iframe", src: `https://www.youtube.com/embed/${vid}` };
-      if (parsed.pathname.startsWith("/embed/")) {
-        return { kind: "iframe", src: trimmed };
-      }
-    }
-    if (host === "youtu.be") {
-      const vid = parsed.pathname.replace(/^\/+/, "");
-      if (vid) return { kind: "iframe", src: `https://www.youtube.com/embed/${vid}` };
-    }
-    if (host.includes("vimeo.com")) {
-      const id = parsed.pathname.split("/").filter(Boolean).pop();
-      if (id && /^\d+$/.test(id)) {
-        return { kind: "iframe", src: `https://player.vimeo.com/video/${id}` };
-      }
-    }
-    if (
-      /\.(mp4|webm|ogv|ogg)(\?.*)?$/i.test(parsed.pathname) ||
-      trimmed.includes("/public_media/")
-    ) {
-      return { kind: "video", src: trimmed };
-    }
-    return { kind: "link", src: trimmed };
-  } catch {
-    return { kind: "none", src: "" };
-  }
-}
+import { LessonHelper } from "@/features/ai-practice/LessonHelper";
+import { resolveMediaPlayer } from "@/lib/utils/media-player";
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "External";
@@ -443,6 +406,22 @@ export default function CourseClassroomPage() {
               </p>
               <p className="text-xs text-[#64748B] dark:text-slate-400">
                 You must be enrolled in this course to access its classroom.
+              </p>
+              <PrimaryButton size="sm" asChild>
+                <Link href="/applicant/my-courses">Back to My Courses</Link>
+              </PrimaryButton>
+            </CardContent>
+          </Card>
+        ) : course.accessExpired ? (
+          <Card>
+            <CardContent className="py-14 text-center space-y-3">
+              <Clock className="mx-auto h-10 w-10 text-slate-400" />
+              <p className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+                Your access to this course has ended
+              </p>
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
+                Access ended on {new Date(course.accessEndsAt ?? "").toLocaleDateString()}.
+                Contact the program team if you need more time.
               </p>
               <PrimaryButton size="sm" asChild>
                 <Link href="/applicant/my-courses">Back to My Courses</Link>
@@ -948,6 +927,14 @@ export default function CourseClassroomPage() {
                       </div>
                     )}
 
+                    {!activeLesson.isLocked && (
+                      <LessonHelper
+                        cohortId={activeLesson.cohortId}
+                        programName={course.programName}
+                        lesson={activeLesson}
+                      />
+                    )}
+
                     {/* Lesson Controls Footer */}
                     {activeLesson.completed && nextLesson && (
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30 p-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -1167,7 +1154,7 @@ export default function CourseClassroomPage() {
                                   </Button>
                                 ) : (
                                   <span className="text-[11px] text-amber-700">
-                                    View-only resource
+                                    Download not available
                                   </span>
                                 )}
                               </div>

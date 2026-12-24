@@ -14,6 +14,7 @@ import {
   FileText,
   Layers,
   Lock,
+  MessageSquare,
   Paperclip,
   Send,
   ShieldCheck,
@@ -36,9 +37,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import type { CourseReview } from "@/features/coordinators/course-review";
+import {
+  CourseStudentPreview,
+  type PreviewAssignment,
+  type PreviewLesson,
+  type PreviewQuiz,
+} from "@/features/coordinators/CourseStudentPreview";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/formatters";
+
+type CourseStatus = "draft" | "under_review" | "published" | "unpublished" | "archived";
 
 interface CourseStructureData {
   course: {
@@ -50,8 +62,9 @@ interface CourseStructureData {
     programName: string;
     activityName?: string | null;
     coverImage?: string | null;
-    publishStatus: "draft" | "under_review" | "published" | "unpublished" | "archived";
+    publishStatus: CourseStatus;
     status: string;
+    review: CourseReview | null;
   };
   cohort: {
     id: string;
@@ -71,53 +84,14 @@ interface CourseStructureData {
     title: string;
     description: string;
     order: number;
-    lessons: Array<{
-      id: string;
-      title: string;
-      type: string;
-      order: number;
-      durationMinutes?: number | null;
-      isLocked: boolean;
-      resourceCount: number;
-    }>;
-    quizzes: Array<{
-      id: string;
-      title: string;
-      questionCount: number;
-      totalMarks: number;
-      passingScore: number;
-    }>;
-    assignments: Array<{
-      id: string;
-      title: string;
-      assignmentType: string;
-      dueDate: string;
-      maxScore: number;
-    }>;
+    lessons: PreviewLesson[];
+    quizzes: PreviewQuiz[];
+    assignments: PreviewAssignment[];
   }>;
-  generalLessons: Array<{
-    id: string;
-    title: string;
-    type: string;
-    order: number;
-    durationMinutes?: number | null;
-    isLocked: boolean;
-    resourceCount: number;
-  }>;
-  generalQuizzes: Array<{
-    id: string;
-    title: string;
-    questionCount: number;
-    totalMarks: number;
-    passingScore: number;
-  }>;
-  generalAssignments: Array<{
-    id: string;
-    title: string;
-    assignmentType: string;
-    dueDate: string;
-    maxScore: number;
-  }>;
+  generalLessons: PreviewLesson[];
+  generalQuizzes: PreviewQuiz[];
+  generalAssignments: PreviewAssignment[];
+  viewer: { canPublish: boolean };
   validation: {
     readyToPublish: boolean;
     checks: Array<{
@@ -154,7 +128,9 @@ export function CourseStructurePreviewModal({
 }: CourseStructurePreviewModalProps) {
   const [loading, setLoading] = React.useState(false);
   const [data, setData] = React.useState<CourseStructureData | null>(null);
-  const [transitioning, setTransitioning] = React.useState<string | null>(null);
+  const [transitioning, setTransitioning] = React.useState<CourseStatus | null>(null);
+  const [view, setView] = React.useState<"overview" | "student">("overview");
+  const [note, setNote] = React.useState("");
 
   const loadStructure = React.useCallback(async () => {
     if (!courseId) return;
@@ -175,24 +151,28 @@ export function CourseStructurePreviewModal({
 
   React.useEffect(() => {
     if (open && courseId) {
+      setData(null);
+      setNote("");
+      setView("overview");
       void loadStructure();
     }
   }, [open, courseId, loadStructure]);
 
-  const handleTransition = async (
-    nextStatus: "draft" | "under_review" | "published" | "unpublished" | "archived"
-  ) => {
+  const handleTransition = async (nextStatus: CourseStatus) => {
     if (!courseId) return;
     setTransitioning(nextStatus);
     try {
-      await liveCoordinatorApi.updateCoursePublishStatus(courseId, nextStatus);
+      await liveCoordinatorApi.updateCoursePublishStatus(courseId, nextStatus, note);
+      setNote("");
       await invalidateEntityCache("opportunities");
       await invalidateEntityCache("programs");
       await invalidateEntityCache("learning");
       await loadStructure();
       await onStatusChanged();
       toast.success(
-        `Course status updated to "${STATUS_BADGE_MAP[nextStatus]?.label ?? nextStatus}". Existing learner progress preserved.`
+        nextStatus === "under_review"
+          ? "Course submitted for review."
+          : `Course is now ${(STATUS_BADGE_MAP[nextStatus]?.label ?? nextStatus).toLowerCase()}.`
       );
     } catch (err) {
       toast.error(
@@ -207,16 +187,32 @@ export function CourseStructurePreviewModal({
     STATUS_BADGE_MAP[data?.course.publishStatus ?? "draft"] ??
     STATUS_BADGE_MAP.draft;
 
+  const status: CourseStatus = data?.course.publishStatus ?? "draft";
+  const canPublish = data?.viewer.canPublish ?? false;
+  const review = data?.course.review ?? null;
+  const studentSections = data
+    ? [
+        ...data.chapters.map((c) => ({ ...c, title: `${c.order}. ${c.title}` })),
+        {
+          id: "general",
+          title: "Other course items",
+          lessons: data.generalLessons,
+          quizzes: data.generalQuizzes,
+          assignments: data.generalAssignments,
+        },
+      ].filter((s) => s.lessons.length + s.quizzes.length + s.assignments.length > 0)
+    : [];
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[#14265B] dark:text-slate-100">
             <Eye className="h-5 w-5 text-[#EF863E]" />
-            Course Structure Preview &amp; Publishing Workflow
+            Course preview
           </DialogTitle>
           <DialogDescription>
-            Inspect the complete module tree, verify pre-publish checks, and control course visibility in the learner portal.
+            Check the course, read it as a student would, then decide what happens next.
           </DialogDescription>
         </DialogHeader>
 
@@ -277,6 +273,56 @@ export function CourseStructurePreviewModal({
               </div>
             </div>
 
+            {review?.note && status !== "published" && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-[#EF863E] p-4 text-sm">
+                <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[#C26227]" />
+                <div className="space-y-1">
+                  <p className="font-semibold text-[#14265B] dark:text-slate-100">
+                    {review.status === "changes_requested"
+                      ? `Changes requested${review.reviewedByName ? ` by ${review.reviewedByName}` : ""}`
+                      : "Comment from the last review"}
+                  </p>
+                  <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                    {review.note}
+                  </p>
+                </div>
+              </div>
+            )}
+            {status === "under_review" && review?.submittedAt && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Submitted {review.submittedByName ? `by ${review.submittedByName} ` : ""}on{" "}
+                {formatDate(review.submittedAt)}
+              </p>
+            )}
+
+            <div className="flex gap-1.5">
+              {(
+                [
+                  { key: "overview", label: "Overview" },
+                  { key: "student", label: "View as student" },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  aria-pressed={view === t.key}
+                  onClick={() => setView(t.key)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-bold",
+                    view === t.key
+                      ? "border-[#14265B] bg-[#14265B] text-white"
+                      : "border-slate-200 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {view === "student" ? (
+              <CourseStudentPreview sections={studentSections} />
+            ) : (
+              <>
             {/* 5 Counting Stats */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               {[
@@ -305,7 +351,7 @@ export function CourseStructurePreviewModal({
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100 flex items-center gap-1.5">
                   <ShieldCheck className="h-4 w-4 text-[#EF863E]" />
-                  Pre-Publish Validation Checks
+                  Ready to publish?
                 </p>
                 <Badge
                   className={
@@ -315,7 +361,7 @@ export function CourseStructurePreviewModal({
                   }
                 >
                   {data.validation.readyToPublish
-                    ? "Ready to Publish"
+                    ? "Ready"
                     : "Action Needed"}
                 </Badge>
               </div>
@@ -476,85 +522,18 @@ export function CourseStructurePreviewModal({
               )}
             </div>
 
-            {/* Publishing Workflow Actions Bar */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-4 space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                Publishing Workflow Actions
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    transitioning !== null || data.course.publishStatus === "draft"
-                  }
-                  onClick={() => void handleTransition("draft")}
-                >
-                  Save as Draft
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    transitioning !== null ||
-                    data.course.publishStatus === "under_review"
-                  }
-                  onClick={() => void handleTransition("under_review")}
-                  className="gap-1.5"
-                >
-                  <Send className="h-3.5 w-3.5 text-amber-600" />
-                  Submit for Review
-                </Button>
-                <PrimaryButton
-                  type="button"
-                  size="sm"
-                  disabled={
-                    transitioning !== null ||
-                    !data.validation.readyToPublish ||
-                    data.course.publishStatus === "published"
-                  }
-                  onClick={() => void handleTransition("published")}
-                  className="gap-1.5"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {transitioning === "published"
-                    ? "Publishing..."
-                    : "Publish Course"}
-                </PrimaryButton>
-                {data.course.publishStatus === "published" && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={transitioning !== null}
-                    onClick={() => void handleTransition("unpublished")}
-                    className="gap-1.5"
-                  >
-                    <EyeOff className="h-3.5 w-3.5" />
-                    Unpublish
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    transitioning !== null ||
-                    data.course.publishStatus === "archived"
-                  }
-                  onClick={() => void handleTransition("archived")}
-                  className="gap-1.5 text-red-700 border-red-200 hover:bg-red-50"
-                >
-                  <Archive className="h-3.5 w-3.5" />
-                  Archive
-                </Button>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Draft, under-review, unpublished, and archived courses are hidden from learners. Existing learner progress and submissions are always preserved.
-              </p>
-            </div>
+              </>
+            )}
+
+            <CourseStatusActions
+              status={status}
+              canPublish={canPublish}
+              ready={data.validation.readyToPublish}
+              busy={transitioning}
+              note={note}
+              onNoteChange={setNote}
+              onChange={(next) => void handleTransition(next)}
+            />
           </div>
         )}
 
@@ -565,5 +544,118 @@ export function CourseStructurePreviewModal({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CourseStatusActions({
+  status,
+  canPublish,
+  ready,
+  busy,
+  note,
+  onNoteChange,
+  onChange,
+}: {
+  status: CourseStatus;
+  canPublish: boolean;
+  ready: boolean;
+  busy: CourseStatus | null;
+  note: string;
+  onNoteChange: (note: string) => void;
+  onChange: (next: CourseStatus) => void;
+}) {
+  const reviewing = canPublish && status === "under_review";
+  const isBusy = busy !== null;
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
+      {reviewing && (
+        <div className="space-y-1.5">
+          <label
+            htmlFor="course-review-note"
+            className="text-xs font-semibold text-[#14265B] dark:text-slate-100"
+          >
+            Comment for the coordinator (needed when you request changes)
+          </label>
+          <Textarea
+            id="course-review-note"
+            value={note}
+            maxLength={1000}
+            onChange={(e) => onNoteChange(e.target.value)}
+            placeholder="For example: Lesson 2 has no video. Please add one."
+          />
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {canPublish && status !== "published" && (
+          <PrimaryButton
+            type="button"
+            size="sm"
+            disabled={isBusy || !ready}
+            loading={busy === "published"}
+            onClick={() => onChange("published")}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {reviewing ? "Approve and publish" : "Publish"}
+          </PrimaryButton>
+        )}
+        {!canPublish && status !== "published" && status !== "under_review" && (
+          <PrimaryButton
+            type="button"
+            size="sm"
+            disabled={isBusy || !ready}
+            loading={busy === "under_review"}
+            onClick={() => onChange("under_review")}
+          >
+            <Send className="h-3.5 w-3.5" />
+            Submit for review
+          </PrimaryButton>
+        )}
+        {status === "under_review" && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isBusy || (reviewing && note.trim().length < 5)}
+            onClick={() => onChange("draft")}
+          >
+            {reviewing ? "Request changes" : "Withdraw from review"}
+          </Button>
+        )}
+        {status === "published" && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isBusy}
+            onClick={() => onChange("unpublished")}
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+            Unpublish
+          </Button>
+        )}
+        {status !== "archived" && status !== "under_review" && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isBusy}
+            onClick={() => onChange("archived")}
+            className="border-red-200 text-red-700 hover:bg-red-50"
+          >
+            <Archive className="h-3.5 w-3.5" />
+            Archive
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        {!ready && status !== "published"
+          ? "Finish the items marked above before this course can go further."
+          : status === "under_review" && !canPublish
+            ? "A manager or administrator is reviewing this course. You will be notified of the decision."
+            : status === "published" && !canPublish
+              ? "If you unpublish this course, it needs approval again before students can see it."
+              : "Only published courses are visible to students. Student progress is always kept."}
+      </p>
+    </div>
   );
 }

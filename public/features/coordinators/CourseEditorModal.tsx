@@ -61,6 +61,7 @@ import {
   uploadCourseFile,
 } from "@/lib/api/course-upload";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import { canPublishCourses } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { slugify } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
@@ -401,9 +402,6 @@ export function CourseEditorModal({
   const [aiModuleCount, setAiModuleCount] = React.useState("3");
   const [aiNotes, setAiNotes] = React.useState("");
   const [aiBusyKey, setAiBusyKey] = React.useState<string | null>(null);
-  const [publishStatus, setPublishStatus] = React.useState<
-    "draft" | "under_review" | "published" | "unpublished" | "archived"
-  >("published");
 
   // Step 2: Course Curriculum (Chapters / Modules)
   const [draftChapters, setDraftChapters] = React.useState<DraftChapter[]>([]);
@@ -542,14 +540,6 @@ export function CourseEditorModal({
       setKickoffEndTime("11:30");
       setKickoffLocation(editingCourse.location || "Online / Kigali");
       setKickoffMeetingLink("");
-      setPublishStatus(
-        (editingCourse.publishStatus as
-          | "draft"
-          | "under_review"
-          | "published"
-          | "unpublished"
-          | "archived") || "published"
-      );
       setDraftChapters([]);
       setDraftLessons([]);
       setDraftQuizzes([]);
@@ -937,7 +927,6 @@ export function CourseEditorModal({
       setKickoffEndTime("11:30");
       setKickoffLocation("Online / Kigali");
       setKickoffMeetingLink("");
-      setPublishStatus("published");
       setDraftChapters([]);
       setDraftLessons([]);
       setDraftQuizzes([]);
@@ -1646,7 +1635,19 @@ export function CourseEditorModal({
     });
   };
 
-  const submitCourse = async (overridePublishStatus?: "draft" | "published") => {
+  const canPublish = canPublishCourses(activeDemoUser?.role);
+  const currentPublishStatus = editingCourse?.publishStatus ?? "draft";
+  // A published course, or one already in review, keeps its status when it is saved.
+  const finalStatus: "published" | "under_review" | null =
+    currentPublishStatus === "published"
+      ? null
+      : canPublish
+        ? "published"
+        : currentPublishStatus === "under_review"
+          ? null
+          : "under_review";
+
+  const submitCourse = async (nextStatus: "published" | "under_review" | null) => {
     const uploadsInFlight =
       draftLessons.filter(
         (l) => l.uploading || l.uploadingImage || l.uploadingCaptions || l.uploadingAttachment
@@ -1685,13 +1686,6 @@ export function CourseEditorModal({
       return;
     }
 
-    const finalPublish = overridePublishStatus ?? publishStatus;
-    const mappedStatus =
-      finalPublish === "draft" || finalPublish === "under_review"
-        ? "draft"
-        : finalPublish === "unpublished" || finalPublish === "archived"
-          ? "closed"
-          : "open";
 
     const safeIsoDate = (raw: string, fallbackDaysFromNow: number) => {
       if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
@@ -1720,8 +1714,6 @@ export function CourseEditorModal({
         deadline: safeIsoDate(deadline, 60),
         startDate: startDate ? safeIsoDate(startDate, 0) : undefined,
         endDate: endDate ? safeIsoDate(endDate, 90) : null,
-        status: mappedStatus,
-        publishStatus: finalPublish,
         level,
         language: language.trim() || "English",
         durationLabel: durationLabel.trim() || undefined,
@@ -1782,6 +1774,8 @@ export function CourseEditorModal({
           programId: program.id,
           activityId: resolvedActivityId,
           opensAt: nowIso,
+          status: "draft",
+          publishStatus: "draft",
         })) as { id?: string };
         courseId = createdCourse?.id ?? "";
         if (courseId) synced.set("__course", courseId);
@@ -2270,12 +2264,28 @@ export function CourseEditorModal({
         return;
       }
 
+      // The status changes last, so nobody reviews or sees a half-saved course.
+      if (nextStatus && courseId) {
+        try {
+          await liveCoordinatorApi.updateCoursePublishStatus(courseId, nextStatus);
+        } catch (err) {
+          toast.error(
+            `The course was saved, but could not be ${nextStatus === "published" ? "published" : "submitted"}: ${errText(err)}`,
+            { duration: 15000 }
+          );
+          void onSaved();
+          return;
+        }
+      }
+
       toast.success(
-        editingCourse
-          ? "Course updated in database."
-          : finalPublish === "draft"
-            ? "Course saved as draft."
-            : "Course published successfully!"
+        nextStatus === "published"
+          ? "Course published."
+          : nextStatus === "under_review"
+            ? "Course submitted for review. You will be notified of the decision."
+            : editingCourse
+              ? "Changes saved."
+              : "Course saved as draft."
       );
       onOpenChange(false);
 
@@ -2304,7 +2314,7 @@ export function CourseEditorModal({
     { key: "quizzes", label: `4. Quizzes (${draftQuizzes.length})`, icon: ClipboardCheck },
     { key: "assignments", label: `5. Assignments (${draftAssignments.length})`, icon: FileCheck2 },
     { key: "certificates", label: "6. Certificates", icon: Award },
-    { key: "publish", label: "7. Preview & Publish", icon: CheckCircle2 },
+    { key: "publish", label: "7. Preview & Submit", icon: CheckCircle2 },
   ];
 
   const stepOrder = wizardSteps.map((s) => s.key);
@@ -2340,7 +2350,7 @@ export function CourseEditorModal({
             {editingCourse ? `Edit Course — ${editingCourse.title}` : "Create New Course"}
           </DialogTitle>
           <DialogDescription>
-            Program: <strong>{program?.name}</strong>. Complete each step below to build and publish your course.
+            Program: <strong>{program?.name}</strong>. Complete each step below to build your course.
           </DialogDescription>
         </DialogHeader>
 
@@ -2371,7 +2381,7 @@ export function CourseEditorModal({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            void submitCourse(editingCourse ? undefined : "published");
+            void submitCourse(null);
           }}
           className="space-y-4"
         >
@@ -5047,9 +5057,9 @@ export function CourseEditorModal({
                 type="button"
                 size="sm"
                 disabled={saving}
-                onClick={() => void submitCourse("draft")}
+                onClick={() => void submitCourse(null)}
               >
-                Save as Draft
+                {editingCourse ? "Save Changes" : "Save as Draft"}
               </SecondaryButton>
               {currentIdx < stepOrder.length - 1 ? (
                 <PrimaryButton
@@ -5061,16 +5071,16 @@ export function CourseEditorModal({
                   <span>Next Step</span>
                   <ArrowRight className="h-4 w-4" />
                 </PrimaryButton>
-              ) : (
+              ) : finalStatus === null ? null : (
                 <PrimaryButton
                   type="button"
                   size="sm"
                   loading={saving}
-                  onClick={() => void submitCourse("published")}
+                  onClick={() => void submitCourse(finalStatus)}
                   className="gap-1.5"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{editingCourse ? "Save & Publish" : "Publish Course"}</span>
+                  <span>{finalStatus === "published" ? "Save and Publish" : "Submit for Review"}</span>
                 </PrimaryButton>
               )}
             </div>

@@ -289,7 +289,7 @@ export default function MentorParticipantsPage() {
             <DialogHeader>
               <DialogTitle>Message {messageTarget?.fullName}</DialogTitle>
               <DialogDescription>
-                In-app simulated mentorship message (stored locally locally).
+                The student sees this message in their account.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSendMessage} className="space-y-3">

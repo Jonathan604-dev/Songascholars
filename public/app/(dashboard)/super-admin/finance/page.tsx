@@ -80,7 +80,7 @@ export default function SuperAdminFinancePage() {
 
           <ChartCard
             title="12-Month Cashflow Overview"
-            description="Fictional demonstration data in RWF"
+            description="Amounts in RWF"
             height={280}
           >
             <BarChart data={monthlySeries}>

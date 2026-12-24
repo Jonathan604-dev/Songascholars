@@ -7,6 +7,7 @@ import {
 } from "../config/database.js";
 import { SECURITY_CONSTANTS } from "../config/security.js";
 import type { RoleKey } from "../types/index.js";
+import { forgetSignIns } from "./cache.service.js";
 import {
   ConflictError,
   UnauthorizedError,
@@ -467,6 +468,7 @@ export async function rotateRefreshSession(input: {
         ]
       );
     });
+    forgetSignIns();
 
     throw new UnauthorizedError("Session invalidated due to token reuse detection");
   }
@@ -520,6 +522,7 @@ export async function rotateRefreshSession(input: {
     }
     return row.id;
   });
+  forgetSignIns();
 
   const accessToken = signAccessToken({
     sub: user.id,
@@ -544,6 +547,7 @@ export async function logoutSession(sessionId: string): Promise<void> {
     "UPDATE user_sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL",
     [sessionId]
   );
+  forgetSignIns();
 }
 
 export async function logoutAllSessions(userId: string): Promise<void> {
@@ -552,6 +556,7 @@ export async function logoutAllSessions(userId: string): Promise<void> {
     "UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL",
     [userId]
   );
+  forgetSignIns();
 }
 
 export async function requestPasswordReset(email: string): Promise<{
@@ -643,6 +648,7 @@ export async function resetPasswordWithToken(input: {
       [tokenRow.user_id]
     );
   });
+  forgetSignIns();
 }
 
 export async function changeOwnPassword(input: {
@@ -695,6 +701,7 @@ export async function changeOwnPassword(input: {
       [user.id, input.ipAddress ?? null, input.userAgent ?? null]
     );
   });
+  forgetSignIns();
 }
 
 export async function getAuthenticatedProfile(userId: string): Promise<{

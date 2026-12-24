@@ -19,6 +19,7 @@ import {
   setRbacDeps,
 } from "../src/middlewares/rbac.middleware.js";
 import { setAuthServiceDeps } from "../src/services/auth.service.js";
+import { forgetSignIns } from "../src/services/cache.service.js";
 import type { RoleKey } from "../src/types/index.js";
 
 interface MemUser {
@@ -694,6 +695,8 @@ describe("Phase 3: Auth, Session Rotation, Lockout, Safeguarding & Default-Deny 
     const user = db.users.get(regJson.user.id)!;
     user.role = "coordinator";
     db.staffAssignments.push({ user_id: user.id, program_id: "prog-A" });
+    // The admin service does this after it saves a new role.
+    forgetSignIns();
 
     const coordAllowed = await fetch(`${baseUrl}/test-rbac/applications-edit`, {
       headers: {

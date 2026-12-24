@@ -78,6 +78,10 @@ export default function ShopPage() {
       setPhone("");
       setEmail("");
       setNotes("");
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Could not send this. Please try again."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -188,8 +192,8 @@ export default function ShopPage() {
             <DialogDescription>
               {selectedProduct?.name} ·{" "}
               {selectedProduct ? formatRwf(selectedProduct.priceRwf) : ""} each.
-              this platform records your enquiry locally (no payment is processed;
-              email {brandConfig.email} for real orders).
+              We save your enquiry and contact you. You do not pay here. You can
+              also email {brandConfig.email}.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleEnquiry} className="space-y-3" noValidate>

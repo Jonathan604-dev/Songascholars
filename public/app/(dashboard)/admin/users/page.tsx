@@ -165,7 +165,7 @@ export default function AdminUsersPage() {
         actor.role
       );
       toast.success(
-        "Simulated staff invitation created (no real email sent)."
+        "Account created. Ask the person to set a password with \"Forgot password\"."
       );
       setInviteOpen(false);
     } catch (err) {
@@ -197,10 +197,12 @@ export default function AdminUsersPage() {
 
   const handleResendVerification = async (u: User) => {
     if (!actor) return;
-    await adminService.resendVerificationSimulated(u.id, actor.id);
-    toast.success(
-      `Simulated verification email resent to ${u.email} (no email delivered).`
-    );
+    try {
+      await adminService.resendVerificationSimulated(u.id, actor.id);
+      toast.success(`Verification sent again to ${u.email}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send it. Please try again.");
+    }
   };
 
   const columns: ColumnDef<User>[] = [
@@ -327,7 +329,7 @@ export default function AdminUsersPage() {
             </div>
             <PrimaryButton type="button" onClick={openInvite}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Invite Staff (Simulated)
+              Add staff
             </PrimaryButton>
           </div>
 
@@ -363,7 +365,7 @@ export default function AdminUsersPage() {
             columns={columns}
             compact={state.compactTables}
             emptyTitle="No matching users"
-            emptyDescription="Clear filters or invite a simulated staff member."
+            emptyDescription="Clear filters or add a staff member."
           />
 
           <Dialog
@@ -494,7 +496,7 @@ export default function AdminUsersPage() {
           <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
             <DialogContent className="max-w-lg">
               <DialogHeader>
-                <DialogTitle>Invite Staff Member (Simulated)</DialogTitle>
+                <DialogTitle>Add a staff member</DialogTitle>
                 <DialogDescription>
                   Creates a local user in pending_verification state. No
                   email invitation is dispatched.
@@ -563,7 +565,7 @@ export default function AdminUsersPage() {
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Inviting..." : "Create Simulated Invite"}
+                    {saving ? "Inviting..." : "Create account"}
                   </PrimaryButton>
                 </div>
               </form>

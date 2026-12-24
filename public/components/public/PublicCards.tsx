@@ -275,10 +275,14 @@ export function NotifyMeDialog({
     try {
       await opportunitiesService.registerNotifyMe(opportunity.id, email);
       toast.success(
-        "Saved locally notification list for 2027 launch (simulated – no email sent)."
+        "You are on the list for the 2027 launch."
       );
       setEmail("");
       onOpenChange(false);
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message ? err.message : "Could not save this. Please try again."
+      );
     } finally {
       setSubmitting(false);
     }

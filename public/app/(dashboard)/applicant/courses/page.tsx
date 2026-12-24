@@ -44,6 +44,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StartingTestCards } from "@/features/student/StudentGuidance";
 import {
   useStudentWorkspace,
   type StudentCatalogCourse,
@@ -182,6 +183,8 @@ export default function ApplicantCoursesPage() {
           <CatalogSkeleton />
         ) : (
           <div className="space-y-6">
+            <StartingTestCards data={data} reload={reload} />
+
             {/* Filters */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
               <div className="relative w-full sm:w-72">

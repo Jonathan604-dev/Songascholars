@@ -10,6 +10,7 @@ import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButton
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { parseAndValidateBackupJson } from "@/features/oversight/backup-schema";
+import { siteConfig } from "@/lib/config/site.config";
 import { auditService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 
@@ -34,7 +35,7 @@ export default function SuperAdminBackupPage() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `songa-demo-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.download = `songa-browser-copy-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -51,7 +52,7 @@ export default function SuperAdminBackupPage() {
       });
     }
     toast.success(
-      "Client-side JSON snapshot downloaded (no server backup was created)."
+      "Copy downloaded. This is not a full backup."
     );
   };
 
@@ -93,85 +94,87 @@ export default function SuperAdminBackupPage() {
         <div className="max-w-3xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/50 bg-[#FDEEE3] p-4 text-xs text-[#14265B]">
             <span>
-              <strong>Honest Frontend Storage Notice:</strong> All records live
-              in browser storage (<code>songa-demo-v1</code>). Downloading JSON
-              here exports local state only — no server backup is created.
+              This page is not a full backup. It downloads only the records that this
+              browser has loaded. Full backups and restores are done in the Neon
+              account where the data is kept.
             </span>
           </div>
 
           <Card>
             <CardHeader>
-              <CardTitle>Export Full Dataset (JSON)</CardTitle>
+              <CardTitle>Download a copy (JSON)</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm text-[#64748B]">
               <p>
-                Download a complete JSON snapshot of users, programs,
-                applications, enrollments, finance transactions, CMS content,
-                permissions, and audit logs currently stored in this browser.
+                The file can contain personal information, so keep it in a safe place.
               </p>
               <PrimaryButton type="button" onClick={handleExportJson}>
                 <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Download JSON Snapshot
+                Download copy
               </PrimaryButton>
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Import JSON Dataset (Zod Validated)</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm text-[#64748B]">
-              <p>
-                Restore a previously exported JSON dataset. Files are strictly
-                validated client-side with Zod before modifying store state.
-              </p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  aria-label="Import dataset JSON"
-                  onChange={handleImportFile}
-                  className="max-w-sm"
-                />
-                <span className="inline-flex items-center gap-1 text-xs text-[#14265B]">
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  JSON only
-                </span>
-              </div>
-              {importError && (
-                <p
-                  role="alert"
-                  className="rounded-[8px] border border-[#B91C1C]/30 bg-[#FEE2E2] p-3 text-xs font-medium text-[#991B1B]"
-                >
-                  {importError}
-                </p>
-              )}
-            </CardContent>
-          </Card>
+          {siteConfig.demoMode && (
+            <>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Import JSON Dataset (Zod Validated)</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm text-[#64748B]">
+                  <p>
+                    Restore a previously exported JSON dataset. Files are strictly
+                    validated client-side with Zod before modifying store state.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      aria-label="Import dataset JSON"
+                      onChange={handleImportFile}
+                      className="max-w-sm"
+                    />
+                    <span className="inline-flex items-center gap-1 text-xs text-[#14265B]">
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      JSON only
+                    </span>
+                  </div>
+                  {importError && (
+                    <p
+                      role="alert"
+                      className="rounded-[8px] border border-[#B91C1C]/30 bg-[#FEE2E2] p-3 text-xs font-medium text-[#991B1B]"
+                    >
+                      {importError}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
 
-          <Card className="border-t-4 border-t-[#B91C1C]">
-            <CardHeader>
-              <CardTitle className="text-[#B91C1C]">
-                Reset Database to Seed State
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm text-[#64748B]">
-              <p>
-                Clears all browser edits made across portals and resets users,
-                applications, transactions, and website content to initial seed
-                values.
-              </p>
-              <SecondaryButton
-                type="button"
-                onClick={() => setResetOpen(true)}
-                className="border-[#B91C1C]/40 text-[#B91C1C] hover:bg-[#FEE2E2]"
-              >
-                <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Reset Data
-              </SecondaryButton>
-            </CardContent>
-          </Card>
+              <Card className="border-t-4 border-t-[#B91C1C]">
+                <CardHeader>
+                  <CardTitle className="text-[#B91C1C]">
+                    Reset Database to Seed State
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm text-[#64748B]">
+                  <p>
+                    Clears all browser edits made across portals and resets users,
+                    applications, transactions, and website content to initial seed
+                    values.
+                  </p>
+                  <SecondaryButton
+                    type="button"
+                    onClick={() => setResetOpen(true)}
+                    className="border-[#B91C1C]/40 text-[#B91C1C] hover:bg-[#FEE2E2]"
+                  >
+                    <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    Reset Data
+                  </SecondaryButton>
+                </CardContent>
+              </Card>
+            </>
+          )}
 
           <ConfirmationDialog
             open={resetOpen}

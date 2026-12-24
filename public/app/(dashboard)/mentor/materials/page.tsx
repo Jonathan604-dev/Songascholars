@@ -187,7 +187,7 @@ export default function MentorMaterialsPage() {
                 {editing ? "Edit Material" : "Add Learning Material"}
               </DialogTitle>
               <DialogDescription>
-                Categorize and attach simulated study material for your cohort.
+                Categorize and add study material for your cohort.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSave} className="space-y-3">
@@ -273,7 +273,7 @@ export default function MentorMaterialsPage() {
               </DialogDescription>
             </DialogHeader>
             <p className="rounded-[10px] bg-[#F5F6FA] p-4 text-xs text-[#64748B]">
-              Simulated resource preview. URL: {previewItem?.url || "None"}
+              Link: {previewItem?.url || "None"}
             </p>
           </DialogContent>
         </Dialog>

@@ -2,10 +2,11 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { learningService } from "@/lib/services";
 import { getParticipantScope } from "@/features/participants/participant-selectors";
+import { loadSampleData } from "../fixtures/seed";
 
 describe("Phase 5 participant portal & learning consistency", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
     useDemoStore.getState().switchDemoRole("participant", "usr_demo_participant");
   });
 

@@ -106,7 +106,7 @@ export function RealtimeSyncProvider() {
         if (shouldSyncAll || entity === "opportunities") {
           tasks.push(
             livePublicApi
-              .getOpportunities()
+              .getAllOpportunities()
               .then((res) => {
                 const items = extractList<Row>(res);
                 if (!cancelled && items && items.length > 0 && !ownedByStaff("opportunities")) {
@@ -148,7 +148,7 @@ export function RealtimeSyncProvider() {
         if (shouldSyncAll || entity === "events") {
           tasks.push(
             livePublicApi
-              .getEvents()
+              .getEvents("?pageSize=50")
               .then((res) => {
                 const items = extractList<Row>(res);
                 if (!cancelled && items && items.length > 0 && !ownedByStaff("events")) {
@@ -165,7 +165,7 @@ export function RealtimeSyncProvider() {
         if (shouldSyncAll || entity === "cms") {
           tasks.push(
             livePublicApi
-              .getNews()
+              .getNews("?pageSize=50")
               .then((res) => {
                 const items = extractList<Row>(res);
                 if (!cancelled && items && items.length > 0 && !ownedByStaff("articles")) {

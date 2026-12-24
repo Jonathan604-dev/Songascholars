@@ -146,6 +146,10 @@ describe("Phase 1: Neon PostgreSQL SQL Schema, Constraints, Migrations & Idempot
       "003_elearning_lms_schema.sql",
       "004_course_cohorts.sql",
       "005_live_schema_parity.sql",
+      "006_student_follow_up.sql",
+      "007_learning_guidance.sql",
+      "008_live_classes.sql",
+      "009_ai_practice.sql",
     ];
     expect(first.applied).toEqual(expectedFiles);
     expect(first.skipped).toEqual([]);

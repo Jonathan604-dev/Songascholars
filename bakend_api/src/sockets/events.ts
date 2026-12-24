@@ -6,6 +6,8 @@ export const SOCKET_EVENTS = {
   EVENT_UPDATED: "event:updated",
   OPPORTUNITY_UPDATED: "opportunity:updated",
   CMS_UPDATED: "cms:updated",
+  /** Tells program staff that a number on their home page may have changed. Carries no data. */
+  STAFF_ACTIVITY: "staff:activity",
   LEARNING_UPDATED: "learning:updated",
   FINANCE_UPDATED: "finance:updated",
   PERMISSIONS_UPDATED: "permissions:updated",

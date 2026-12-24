@@ -153,6 +153,7 @@ export const updateCoursePublishStatusBodySchema = z
       "unpublished",
       "archived",
     ]),
+    note: z.string().trim().max(1000).optional(),
   })
   .strict();
 

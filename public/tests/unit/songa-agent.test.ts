@@ -4,6 +4,7 @@ import {
   processSongaAgentQuery,
 } from "@/lib/agent/songa-agent";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { loadSampleData } from "../fixtures/seed";
 
 function getCtx(pathname = "/") {
   const state = useDemoStore.getState();
@@ -17,7 +18,7 @@ function getCtx(pathname = "/") {
 
 describe("Songa Agentic Assistant", () => {
   beforeEach(() => {
-    useDemoStore.getState().resetDemoData();
+    loadSampleData();
   });
 
   it("strictly blocks off-topic questions outside Songa Scholars Foundation", async () => {
