@@ -783,7 +783,8 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 Account Deactivation Request
               </CardTitle>
               <CardDescription>
-                Requests deactivation of this platform account session.
+                Ask an administrator to deactivate your account. It stays active until
+                they do.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -794,7 +795,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 onClick={() => setDeleteConfirmOpen(true)}
               >
                 <Trash2 className="h-4 w-4" />
-                <span>Request account deletion</span>
+                <span>Request account deactivation</span>
               </Button>
             </CardContent>
           </Card>
@@ -805,11 +806,13 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           open={deleteConfirmOpen}
           onOpenChange={setDeleteConfirmOpen}
           variant="destructive"
-          title="Confirm account deactivation request?"
-          description="Your session will be signed out and the request will be recorded."
+          title="Ask to deactivate your account?"
+          description="Your request will be sent to the administrators and you will be signed out. You will not be able to sign in once they deactivate your account."
           confirmLabel="Confirm request"
           onConfirm={async () => {
             if (!siteConfig.demoMode) {
+              // If this fails the dialog shows the error and nobody is signed out
+              await liveProfileApi.requestDeactivation();
               try {
                 await liveAuthApi.logout();
               } catch {
@@ -825,7 +828,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
               });
             }
             state.setSession(null);
-            toast.success("Account deactivation request submitted.");
+            toast.success("Your request was sent to the administrators.");
             router.push("/login");
           }}
         />

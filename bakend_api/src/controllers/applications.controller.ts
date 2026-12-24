@@ -5,6 +5,7 @@ import type { ValidatedPayload } from "../middlewares/validate.middleware.js";
 import {
   addReviewNote,
   recordMinorDataReveal,
+  requestAccountDeactivation,
   applyApplicationDecision,
   changeOwnPassword,
   createApplicationDraft,
@@ -391,6 +392,19 @@ export async function createSupportTicketController(
     const authReq = requireAuth(req);
     const ticket = await createSupportTicket(authReq.user!, req.body);
     res.status(201).json(ticket);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function requestDeactivationController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authReq = requireAuth(req);
+    res.status(201).json(await requestAccountDeactivation(authReq.user!));
   } catch (err) {
     next(err);
   }

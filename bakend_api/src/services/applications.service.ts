@@ -1450,3 +1450,89 @@ export async function createSupportTicket(
 
   return { ticketId: res.rows[0]?.id, status: "new" as const };
 }
+
+const DEACTIVATION_SUBJECT = "Account deactivation request";
+
+/**
+ * Records a request to deactivate the signed-in account in the administrators'
+ * message inbox and alerts them. An administrator makes the actual change.
+ */
+export async function requestAccountDeactivation(user: AuthenticatedRequestUser) {
+  const { query, transaction } = getDeps();
+  const userRes = await query<{ first_name: string; last_name: string; phone: string | null }>(
+    "SELECT first_name, last_name, phone FROM users WHERE id = $1",
+    [user.id]
+  );
+  const person = userRes.rows[0];
+  if (!person) throw new NotFoundError("Account not found");
+  const fullName = `${person.first_name} ${person.last_name}`;
+
+  const result = await transaction(async (tx) => {
+    // Lock the account row so two quick clicks cannot record two requests
+    await tx.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [user.id]);
+    const open = await tx.query<{ id: string }>(
+      `
+        SELECT id FROM contact_messages
+        WHERE email = $1 AND subject = $2 AND topic = 'Support' AND status = 'new'
+          AND created_at > NOW() - INTERVAL '1 day'
+        LIMIT 1
+      `,
+      [user.email, DEACTIVATION_SUBJECT]
+    );
+    if (open.rows[0]) return { requestId: open.rows[0].id, adminIds: [] as string[] };
+
+    const saved = await tx.query<{ id: string }>(
+      `
+        INSERT INTO contact_messages (name, email, phone, subject, message, topic, status)
+        VALUES ($1, $2, $3, $4, $5, 'Support', 'new')
+        RETURNING id
+      `,
+      [
+        fullName,
+        user.email,
+        person.phone,
+        DEACTIVATION_SUBJECT,
+        `${fullName} (${user.email}) asked for their account to be deactivated. To do this, open Users, find the account and choose Deactivate.`,
+      ]
+    );
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, 'deactivation_requested', 'users', $2, 'Asked for their account to be deactivated', 'success')
+      `,
+      [user.id, user.id]
+    );
+    const admins = await tx.query<{ id: string; role: string }>(
+      `
+        SELECT id, role FROM users
+        WHERE role IN ('admin', 'super_admin') AND status = 'active' AND id <> $1
+      `,
+      [user.id]
+    );
+    for (const admin of admins.rows) {
+      await tx.query(
+        `
+          INSERT INTO notifications (user_id, title, body, category, link)
+          VALUES ($1, $2, $3, 'System', $4)
+        `,
+        [
+          admin.id,
+          DEACTIVATION_SUBJECT,
+          `${fullName} (${user.email}) asked for their account to be deactivated.`,
+          admin.role === "super_admin" ? "/super-admin/users" : "/admin/users",
+        ]
+      );
+    }
+    return { requestId: saved.rows[0]?.id, adminIds: admins.rows.map((a) => a.id) };
+  });
+
+  if (result.adminIds.length > 0) {
+    realtimeService.broadcastInvalidation({
+      rooms: result.adminIds.map((id) => `user:${id}`),
+      entity: "notifications",
+      scope: "user",
+      ids: result.adminIds,
+    });
+  }
+  return { requestId: result.requestId, status: "requested" as const };
+}

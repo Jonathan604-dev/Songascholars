@@ -999,6 +999,10 @@ export const liveCoordinatorApi = {
 };
 
 export const liveProfileApi = {
+  requestDeactivation: () =>
+    apiFetch<{ requestId: string; status: "requested" }>("/users/me/deactivation-request", {
+      method: "POST",
+    }),
   getProfile: () =>
     apiFetch<{
       id: string;

@@ -9,6 +9,7 @@ import {
 } from "../src/middlewares/rbac.middleware.js";
 import {
   recordMinorDataReveal,
+  requestAccountDeactivation,
   setApplicationsServiceDeps,
   submitApplication,
 } from "../src/services/applications.service.js";
@@ -161,6 +162,29 @@ describe("Manager workflows", () => {
       ).rejects.toMatchObject({ statusCode: 403 });
       expect(ran("INSERT INTO audit_logs")).toHaveLength(0);
     });
+  });
+
+  it("saves a deactivation request and alerts administrators, once", async () => {
+    const account: [string, QueryResultRow[]] = [
+      "SELECT first_name, last_name, phone FROM users",
+      [{ first_name: "Ann", last_name: "Lee", phone: null }],
+    ];
+    answers = [
+      account,
+      ["INSERT INTO contact_messages", [{ id: "msg" }]],
+      ["role IN ('admin', 'super_admin')", [{ id: "a", role: "admin" }, { id: "s", role: "super_admin" }]],
+    ];
+    await requestAccountDeactivation(person("participant"));
+    expect(ran("'deactivation_requested'")).toHaveLength(1);
+    expect(ran("INSERT INTO notifications").map((c) => [c.params[0], c.params[3]])).toEqual([
+      ["a", "/admin/users"],
+      ["s", "/super-admin/users"],
+    ]);
+
+    calls = [];
+    answers = [account, ["SELECT id FROM contact_messages", [{ id: "msg" }]]];
+    expect(await requestAccountDeactivation(person("participant"))).toMatchObject({ requestId: "msg" });
+    expect(ran("INSERT INTO")).toHaveLength(0);
   });
 
   it("notifies the program's manager and coordinators of a new application", async () => {

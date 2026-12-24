@@ -8,6 +8,7 @@ import {
   listNotificationsController,
   markAllNotificationsReadController,
   markNotificationReadController,
+  requestDeactivationController,
   updateOwnProfileController,
   updateOwnSettingsController,
 } from "../controllers/applications.controller.js";
@@ -34,6 +35,7 @@ usersSelfServiceRoutes.post(
   validateRequest({ body: changeOwnPasswordBodySchema }),
   changeOwnPasswordController
 );
+usersSelfServiceRoutes.post("/me/deactivation-request", requestDeactivationController);
 usersSelfServiceRoutes.get("/me/settings", getOwnSettingsController);
 usersSelfServiceRoutes.patch(
   "/me/settings",
