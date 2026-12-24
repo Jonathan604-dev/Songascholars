@@ -139,7 +139,7 @@ export async function saveLiveClass(
   if (input.bookingOpen && !before?.booking_open && upcoming) {
     await notifyUsers(query, await listCohortLearnerIds(query, cls.cohort_id), {
       title: `Book your place: ${cls.title}`,
-      body: "This live class needs a booking. Open Live Sessions to book.",
+      body: "This live class needs a booking. Open Live Classes to book.",
       category: "Training",
       link,
     });
@@ -147,7 +147,7 @@ export async function saveLiveClass(
   if (input.recordingUrl && !before?.recording_url) {
     await notifyUsers(query, await listCohortLearnerIds(query, cls.cohort_id), {
       title: `Recording ready: ${cls.title}`,
-      body: "Open Live Sessions to watch it.",
+      body: "Open Live Classes to watch it.",
       category: "Training",
       link,
     });

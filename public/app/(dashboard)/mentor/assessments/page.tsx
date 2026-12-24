@@ -30,6 +30,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { WrittenAnswersMarker, type WrittenAnswer } from "@/features/coordinators/MarkingGuide";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { learningService } from "@/lib/services";
@@ -51,6 +52,9 @@ interface MentorQuizAttempt {
   gradingStatus: string;
   feedback: string;
   submittedAt: string;
+  answers: Record<string, unknown>;
+  shortAnswerQuestions: WrittenAnswer[];
+  autoScore: number;
 }
 
 const RUBRIC_KEYS = [
@@ -360,7 +364,7 @@ export default function MentorAssessmentsPage() {
           open={Boolean(gradingAttempt)}
           onOpenChange={(open) => !open && setGradingAttempt(null)}
         >
-          <DialogContent>
+          <DialogContent className="max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 Grade Quiz Attempt — {gradingAttempt?.learnerName}
@@ -370,6 +374,15 @@ export default function MentorAssessmentsPage() {
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleGradeQuizAttempt} className="space-y-4">
+              {gradingAttempt && (
+                <WrittenAnswersMarker
+                  key={gradingAttempt.id}
+                  questions={gradingAttempt.shortAnswerQuestions}
+                  answers={gradingAttempt.answers}
+                  autoScore={gradingAttempt.autoScore}
+                  onTotal={(total) => setQuizScore(String(Math.round(total)))}
+                />
+              )}
               <FormField id="qa-score" label="Score" required>
                 <Input
                   id="qa-score"

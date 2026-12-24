@@ -25,6 +25,7 @@ import { writeCourseAudit } from "./course-review.service.js";
 import { assertManages, managedPrograms } from "./guidance.service.js";
 import { getDeps, listMaterials } from "./learning.service.js";
 import { notifyUsers } from "./notifications.service.js";
+import { broadcastInvalidation } from "./realtime.service.js";
 import type { z } from "zod/v4";
 
 type Query = QueryExecutor["query"];
@@ -42,6 +43,20 @@ function assertStudent(user: User): void {
   if (!isStudent(user)) throw new ForbiddenError("This page is for students");
 }
 
+/** Tells open pages to load again: all students after staff change something. */
+function announceToStudents(): void {
+  broadcastInvalidation({
+    rooms: ["role:applicant", "role:participant"],
+    entity: "practice",
+    scope: "role",
+  });
+}
+
+/** The same student may have the page open on a phone and on a computer. */
+function announceTo(userId: string): void {
+  broadcastInvalidation({ rooms: [`user:${userId}`], entity: "practice", scope: "user" });
+}
+
 // ---------------------------------------------------------------------------
 // Who may use the AI, and how much
 // ---------------------------------------------------------------------------
@@ -50,12 +65,17 @@ interface AiAccess {
   name: string;
   daily_limit: number;
   used: number;
+  monthly_limit: number;
+  used_by_program: number;
 }
 
 /** Programs where this student may use the AI. An unknown age counts as under 18. */
 async function loadAccess(query: Query, userId: string): Promise<AiAccess[]> {
   const res = await query<AiAccess>(
-    `SELECT DISTINCT p.id, p.name, s.daily_limit,
+    `SELECT DISTINCT p.id, p.name, s.daily_limit, s.monthly_limit,
+            COALESCE((SELECT SUM(a.messages) FROM ai_usage a
+                      WHERE a.program_id = p.id
+                        AND a.day >= DATE_TRUNC('month', ${TODAY_SQL})), 0)::int AS used_by_program,
             COALESCE((SELECT a.messages FROM ai_usage a
                       WHERE a.user_id = u.id AND a.program_id = p.id AND a.day = ${TODAY_SQL}), 0) AS used
      FROM users u
@@ -72,6 +92,39 @@ async function loadAccess(query: Query, userId: string): Promise<AiAccess[]> {
   return res.rows;
 }
 
+function limitsOf(access: AiAccess) {
+  const today = access.daily_limit - Number(access.used);
+  const month = access.monthly_limit - Number(access.used_by_program);
+  return {
+    messagesLeft: Math.max(0, Math.min(today, month)),
+    /** Which limit is used up, so the student knows when to come back. */
+    limitReached: month <= 0 ? ("month" as const) : today <= 0 ? ("day" as const) : null,
+  };
+}
+
+type ClosedReason = "no_course" | "not_open" | "no_birth_date" | "under_18";
+
+/** Why a student cannot use the AI now, so the page can say what to do. */
+async function whyClosed(query: Query, userId: string): Promise<ClosedReason> {
+  const res = await orIfNotInstalled(
+    query<{ enabled: boolean | null; has_birth_date: boolean }>(
+      `SELECT s.enabled, u.date_of_birth IS NOT NULL AS has_birth_date
+       FROM users u
+       INNER JOIN enrollments e ON e.participant_id = u.id AND e.status IN ('active', 'completed')
+       INNER JOIN cohorts c ON c.id = e.cohort_id
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       LEFT JOIN ai_program_settings s ON s.program_id = pa.program_id
+       WHERE u.id = $1`,
+      [userId]
+    ),
+    null
+  );
+  if (!res) return "not_open";
+  if (res.rows.length === 0) return "no_course";
+  if (!isAiConfigured() || !res.rows.some((r) => r.enabled)) return "not_open";
+  return res.rows[0]!.has_birth_date ? "under_18" : "no_birth_date";
+}
+
 async function assertAccess(query: Query, userId: string, programId: string): Promise<void> {
   const access = await installed(loadAccess(query, userId));
   if (!access.some((a) => a.id === programId)) {
@@ -80,7 +133,12 @@ async function assertAccess(query: Query, userId: string, programId: string): Pr
 }
 
 /** Counts the message before it is sent, so many messages at once cannot pass the limit. */
-async function claimMessage(query: Query, userId: string, programId: string): Promise<void> {
+async function claimMessage(
+  query: Query,
+  userId: string,
+  programId: string,
+  ignoreDailyLimit: boolean
+): Promise<void> {
   const res = await query(
     `INSERT INTO ai_usage (user_id, program_id, day, messages)
      SELECT $1, s.program_id, ${TODAY_SQL}, 1 FROM ai_program_settings s
@@ -89,13 +147,18 @@ async function claimMessage(query: Query, userId: string, programId: string): Pr
             WHERE a.program_id = s.program_id
               AND a.day >= DATE_TRUNC('month', ${TODAY_SQL})) < s.monthly_limit
      ON CONFLICT (user_id, program_id, day) DO UPDATE SET messages = ai_usage.messages + 1
-     WHERE ai_usage.messages < (SELECT s2.daily_limit FROM ai_program_settings s2
+     WHERE $3::boolean OR ai_usage.messages < (SELECT s2.daily_limit FROM ai_program_settings s2
                                 WHERE s2.program_id = ai_usage.program_id)
      RETURNING messages`,
-    [userId, programId]
+    [userId, programId, ignoreDailyLimit]
   );
   if (res.rows.length === 0) {
-    throw new TooManyRequestsError("You have used all AI messages for now. Please come back tomorrow.");
+    const access = (await loadAccess(query, userId)).find((a) => a.id === programId);
+    throw new TooManyRequestsError(
+      access && limitsOf(access).limitReached === "month"
+        ? "Your program has used all AI messages for this month. Please come back next month."
+        : "You have used all AI messages for today. Please come back tomorrow."
+    );
   }
 }
 
@@ -103,9 +166,10 @@ async function askCounted<S extends z.ZodType>(
   query: Query,
   user: User,
   programId: string,
-  request: AiRequest<S>
+  request: AiRequest<S>,
+  ignoreDailyLimit = false
 ): Promise<z.infer<S> | null> {
-  await claimMessage(query, user.id, programId);
+  await claimMessage(query, user.id, programId, ignoreDailyLimit);
   try {
     const result = await askAi(request);
     await query(
@@ -235,15 +299,21 @@ async function answer(
     schema: chatTurnSchema,
   });
   const reply = turn?.reply.trim() || DECLINED;
-  await query(
-    `WITH touched AS (UPDATE ai_conversations SET updated_at = NOW() WHERE id = $1)
+  // Nothing is added after the feedback, even if it was asked for on another device meanwhile.
+  const saved = await query(
+    `WITH touched AS (
+       UPDATE ai_conversations SET updated_at = NOW() WHERE id = $1 AND status = 'open' RETURNING id
+     )
      INSERT INTO ai_messages (conversation_id, role, content)
-     SELECT $1, m.role, m.content
-     FROM (VALUES (1, 'student', $2::text), (2, 'ai', $3::text)) AS m(position, role, content)
-     ORDER BY m.position`,
+     SELECT touched.id, m.role, m.content
+     FROM touched,
+          (VALUES (1, 'student', $2::text), (2, 'ai', $3::text)) AS m(position, role, content)
+     ORDER BY m.position
+     RETURNING id`,
     [conversation.id, text, reply]
   );
   if (turn?.concern) await raiseConcern(query, conversation);
+  if (saved.rows.length === 0) throw new ConflictError("This practice is finished.");
   return { conversationId: conversation.id, reply, concern: turn?.concern ?? false };
 }
 
@@ -252,45 +322,60 @@ async function answer(
 // ---------------------------------------------------------------------------
 export async function getMyAi(user: User) {
   assertStudent(user);
-  const off = { available: false, programs: [], scenarios: [], history: [] };
-  if (!isAiConfigured()) return off;
   const { query } = getDeps();
-  const access = await orIfNotInstalled(loadAccess(query, user.id), null);
-  if (!access || access.length === 0) return off;
+  const access = isAiConfigured() ? await orIfNotInstalled(loadAccess(query, user.id), []) : [];
   const programIds = access.map((a) => a.id);
-  const [scenarios, history] = await Promise.all([
+  const loaded = await orIfNotInstalled(Promise.all([
     query<Record<string, unknown>>(
       `SELECT id, program_id, title, situation, criteria_json FROM practice_scenarios
        WHERE status = 'published' AND program_id = ANY($1::uuid[]) ORDER BY created_at`,
       [programIds]
     ),
+    // Past practice stays readable when the AI is off. One without an own message has not begun.
     query<Record<string, unknown>>(
-      `SELECT id, title, status, updated_at FROM ai_conversations
-       WHERE user_id = $1 AND kind = 'practice' AND program_id = ANY($2::uuid[])
-       ORDER BY updated_at DESC LIMIT 20`,
-      [user.id, programIds]
+      `SELECT a.id, a.scenario_id, a.program_id, a.title, a.status, a.feedback_json, a.updated_at,
+              COUNT(*) FILTER (WHERE a.status = 'finished') OVER ()::int AS finished,
+              COUNT(*) FILTER (WHERE a.status = 'open') OVER ()::int AS unfinished
+       FROM ai_conversations a
+       WHERE a.user_id = $1 AND a.kind = 'practice'
+         AND EXISTS (SELECT 1 FROM ai_messages m
+                     WHERE m.conversation_id = a.id AND m.role = 'student')
+       ORDER BY a.updated_at DESC LIMIT 100`,
+      [user.id]
     ),
-  ]);
+  ]), null);
+  const history = loaded?.[1].rows ?? [];
   return {
-    available: true,
-    programs: access.map((a) => ({
-      id: a.id,
-      name: a.name,
-      messagesLeft: Math.max(0, a.daily_limit - Number(a.used)),
-    })),
-    scenarios: scenarios.rows.map((s) => ({
+    available: access.length > 0,
+    reason: access.length > 0 ? null : await whyClosed(query, user.id),
+    programs: access.map((a) => ({ id: a.id, name: a.name, ...limitsOf(a) })),
+    totals: {
+      finished: Number(history[0]?.finished ?? 0),
+      unfinished: Number(history[0]?.unfinished ?? 0),
+    },
+    scenarios: (loaded?.[0].rows ?? []).map((s) => ({
       id: s.id,
       programId: s.program_id,
       title: s.title,
       situation: s.situation,
       criteria: s.criteria_json,
     })),
-    history: history.rows.map((h) => ({
-      id: h.id,
-      title: h.title,
-      status: h.status,
-      updatedAt: h.updated_at,
-    })),
+    history: history.map((h) => {
+      const skills = (h.feedback_json as PracticeFeedback | null)?.criteria ?? [];
+      return {
+        id: h.id,
+        scenarioId: h.scenario_id,
+        title: h.title,
+        status: h.status,
+        updatedAt: h.updated_at,
+        skillsDone: skills.filter((c) => c.result === "met").length,
+        skills: skills.length,
+        canContinue:
+          h.status === "open" &&
+          h.scenario_id !== null &&
+          programIds.includes(String(h.program_id)),
+      };
+    }),
   };
 }
 
@@ -303,6 +388,7 @@ interface ScenarioRow {
   opening_line: string;
   criteria_json: string[];
   status: string;
+  updated_at: Date | string;
 }
 
 async function loadScenario(query: Query, id: string | null): Promise<ScenarioRow> {
@@ -326,6 +412,18 @@ export async function startPractice(user: User, scenarioId: string) {
   const scenario = await loadScenario(query, scenarioId);
   if (scenario.status !== "published") throw new NotFoundError("This practice is no longer available");
   await assertAccess(query, user.id, scenario.program_id);
+  // Opening the same practice again must not leave empty chats behind.
+  const unused = await query<{ id: string }>(
+    `SELECT a.id FROM ai_conversations a
+     WHERE a.user_id = $1 AND a.scenario_id = $2 AND a.kind = 'practice' AND a.status = 'open'
+       AND a.created_at >= $3::timestamptz
+       AND NOT EXISTS (SELECT 1 FROM ai_messages m
+                       WHERE m.conversation_id = a.id AND m.role = 'student')
+     ORDER BY a.created_at DESC LIMIT 1`,
+    // After staff change the practice, its first line may be different.
+    [user.id, scenario.id, scenario.updated_at]
+  );
+  if (unused.rows[0]) return { id: unused.rows[0].id };
   // The opening line is written by staff, so starting a practice costs nothing.
   return transaction(async (tx) => {
     const created = await tx.query<{ id: string }>(
@@ -346,7 +444,15 @@ export async function sendPracticeMessage(user: User, id: string, text: string) 
   const { query } = getDeps();
   const conversation = await loadOwn(query, user, id, "practice");
   const scenario = await loadScenario(query, conversation.scenario_id);
-  return answer(query, user, conversation, practicePrompt(scenarioText(scenario)), text);
+  const result = await answer(
+    query,
+    user,
+    conversation,
+    practicePrompt(scenarioText(scenario)),
+    text
+  );
+  announceTo(user.id);
+  return result;
 }
 
 export async function finishPractice(user: User, id: string) {
@@ -371,7 +477,8 @@ export async function finishPractice(user: User, id: string) {
     system: feedbackPrompt(scenarioText(scenario)),
     messages: [{ role: "user", content: `<conversation>\n${transcript}\n</conversation>` }],
     schema: feedbackSchema,
-  });
+    // Someone who used the last message of the day still gets the feedback they worked for.
+  }, true);
   if (!feedback) {
     throw new AppError("Feedback is not possible for this practice.", 422, "AI_DECLINED");
   }
@@ -381,7 +488,34 @@ export async function finishPractice(user: User, id: string) {
     [id, JSON.stringify(feedback)]
   );
   if (saved.rows.length === 0) throw new ConflictError("This practice is finished.");
+  announceTo(user.id);
   return { feedback };
+}
+
+/** What the student needs on the screen while practising, and what they can still do. */
+async function practiceState(
+  query: Query,
+  user: User,
+  conversation: ConversationRow,
+  messages: MessageRow[]
+) {
+  const [scenarios, programs] = await Promise.all([
+    query<ScenarioRow>("SELECT * FROM practice_scenarios WHERE id = $1", [conversation.scenario_id]),
+    isAiConfigured() ? loadAccess(query, user.id) : [],
+  ]);
+  const scenario = scenarios.rows[0];
+  const access = programs.find((p) => p.id === conversation.program_id);
+  const sent = messages.filter((m) => m.role === "student").length;
+  return {
+    situation: scenario?.situation ?? null,
+    criteria: scenario?.criteria_json ?? [],
+    /** Set when the student can start this practice again. */
+    scenarioId: scenario?.status === "published" && access ? scenario.id : null,
+    canContinue: conversation.status === "open" && Boolean(scenario && access),
+    chatLeft: Math.max(0, MAX_STUDENT_MESSAGES - sent),
+    messagesLeft: access ? limitsOf(access).messagesLeft : 0,
+    limitReached: access ? limitsOf(access).limitReached : null,
+  };
 }
 
 /** Students read their own conversations. Staff only read the ones marked as a concern. */
@@ -394,13 +528,17 @@ export async function getConversation(user: User, id: string) {
     if (!conversation.concern) throw new NotFoundError("Conversation not found");
     assertManages(user, conversation.program_id);
   }
+  const messages = await loadMessages(query, id);
   return {
     id: conversation.id,
     title: conversation.title,
     status: conversation.status,
     feedback: conversation.feedback_json,
     concern: conversation.concern,
-    messages: await loadMessages(query, id),
+    messages,
+    ...(isStudent(user) && conversation.kind === "practice"
+      ? { practice: await practiceState(query, user, conversation, messages) }
+      : {}),
   };
 }
 
@@ -566,6 +704,7 @@ export async function saveAiSettings(user: User, programId: string, input: AiSet
     programId,
     `AI for students ${input.enabled ? "on" : "off"}, under 18 ${input.allowMinors ? "allowed" : "not allowed"}`
   );
+  announceToStudents();
   return { programId };
 }
 
@@ -608,6 +747,7 @@ export async function saveScenario(user: User, id: string | null, input: Scenari
         )
   );
   if (!saved.rows[0]) throw new NotFoundError("Practice not found");
+  announceToStudents();
   return { id: saved.rows[0].id };
 }
 
@@ -616,6 +756,7 @@ export async function deleteScenario(user: User, id: string) {
   const scenario = await loadScenario(query, id);
   assertManages(user, scenario.program_id);
   await query("DELETE FROM practice_scenarios WHERE id = $1", [id]);
+  announceToStudents();
   return { id };
 }
 

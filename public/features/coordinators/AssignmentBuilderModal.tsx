@@ -40,15 +40,15 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AssignmentGuideEditor,
+  cleanGuide,
+  STANDARD_GUIDE,
+  type GuidePart,
+} from "@/features/coordinators/MarkingGuide";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { formatDate, formatDateTime } from "@/lib/utils/formatters";
-
-interface RubricCriterion {
-  criterion: string;
-  maxMarks: number;
-  description?: string;
-}
 
 interface ManagedAssignmentRecord {
   id: string;
@@ -67,7 +67,7 @@ interface ManagedAssignmentRecord {
   maxFileSizeMb: number;
   maxAttempts: number;
   latePolicy: string;
-  rubric: RubricCriterion[];
+  rubric: GuidePart[];
   resourceUrl?: string | null;
   submissionCount: number;
   gradedCount: number;
@@ -164,7 +164,7 @@ export function AssignmentBuilderModal({
   const [maxAttempts, setMaxAttempts] = React.useState("2");
   const [latePolicy, setLatePolicy] = React.useState("allow_with_flag");
   const [resourceUrl, setResourceUrl] = React.useState("");
-  const [rubric, setRubric] = React.useState<RubricCriterion[]>([]);
+  const [rubric, setRubric] = React.useState<GuidePart[]>([]);
   const [savingAssignment, setSavingAssignment] = React.useState(false);
 
   // Grading Queue state
@@ -216,10 +216,7 @@ export function AssignmentBuilderModal({
       setMaxAttempts("2");
       setLatePolicy("allow_with_flag");
       setResourceUrl("");
-      setRubric([
-        { criterion: "Content Quality & Accuracy", maxMarks: 60 },
-        { criterion: "Clarity & Presentation", maxMarks: 40 },
-      ]);
+      setRubric(STANDARD_GUIDE);
       setView("editor");
     },
     []
@@ -293,14 +290,11 @@ export function AssignmentBuilderModal({
       toast.error("Please enter a valid title and description (min 5 characters).");
       return;
     }
+    if ((Number(passingScore) || 60) > Math.max(1, Number(maxScore) || 100)) {
+      toast.error("The passing marks cannot be more than the max marks.");
+      return;
+    }
     const isoDue = new Date(dueDate).toISOString();
-    const cleanRubric = rubric
-      .filter((r) => r.criterion.trim() && Number(r.maxMarks) > 0)
-      .map((r) => ({
-        criterion: r.criterion.trim(),
-        maxMarks: Number(r.maxMarks),
-        ...(r.description?.trim() ? { description: r.description.trim() } : {}),
-      }));
 
     const payload: Record<string, unknown> = {
       title: title.trim(),
@@ -320,7 +314,7 @@ export function AssignmentBuilderModal({
       maxFileSizeMb: Math.max(1, Number(maxFileSizeMb) || 15),
       maxAttempts: Math.max(1, Number(maxAttempts) || 2),
       latePolicy,
-      rubric: cleanRubric,
+      rubric: cleanGuide(rubric),
       resourceUrl: resourceUrl.trim() || (editingId ? null : undefined),
     };
 
@@ -452,7 +446,7 @@ export function AssignmentBuilderModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
             <div>
@@ -812,62 +806,11 @@ export function AssignmentBuilderModal({
               />
             </FormField>
 
-            {/* Rubric Builder */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-                  Assessment Rubric ({rubric.reduce((s, r) => s + (Number(r.maxMarks) || 0), 0)} pts)
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setRubric((prev) => [...prev, { criterion: "", maxMarks: 20 }])
-                  }
-                  className="h-7 text-xs gap-1"
-                >
-                  <Plus className="h-3 w-3" />
-                  Add Criterion
-                </Button>
-              </div>
-              {rubric.map((item, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <Input
-                    value={item.criterion}
-                    onChange={(e) => {
-                      const next = [...rubric];
-                      next[idx] = { ...item, criterion: e.target.value };
-                      setRubric(next);
-                    }}
-                    placeholder="Criterion (e.g. Code Quality)"
-                    className="h-8 text-xs flex-1"
-                  />
-                  <Input
-                    type="number"
-                    min={1}
-                    max={1000}
-                    value={item.maxMarks}
-                    onChange={(e) => {
-                      const next = [...rubric];
-                      next[idx] = { ...item, maxMarks: Number(e.target.value) || 0 };
-                      setRubric(next);
-                    }}
-                    placeholder="Marks"
-                    className="h-8 text-xs w-24"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setRubric((prev) => prev.filter((_, i) => i !== idx))}
-                    className="h-8 w-8 p-0 text-red-600"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              ))}
-            </div>
+            <AssignmentGuideEditor
+              parts={rubric}
+              maxScore={Math.max(1, Number(maxScore) || 100)}
+              onChange={setRubric}
+            />
 
             <DialogFooter>
               <SecondaryButton
@@ -1008,7 +951,7 @@ export function AssignmentBuilderModal({
                             gradingAssignment.rubric.length > 0 && (
                               <div className="space-y-2">
                                 <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-100">
-                                  Rubric Scoring (auto-calculates total):
+                                  Marks for each part (we add up the total):
                                 </p>
                                 {gradingAssignment.rubric.map((r, rIdx) => (
                                   <div
@@ -1017,6 +960,11 @@ export function AssignmentBuilderModal({
                                   >
                                     <span className="text-xs text-slate-700 dark:text-slate-300">
                                       {r.criterion} (max {r.maxMarks})
+                                      {r.description && (
+                                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                                          {r.description}
+                                        </span>
+                                      )}
                                     </span>
                                     <Input
                                       type="number"

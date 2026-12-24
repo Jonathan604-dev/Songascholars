@@ -21,6 +21,7 @@ import {
   ExternalLink,
   FileCheck2,
   FileText,
+  List,
   Lock,
   Paperclip,
   PlayCircle,
@@ -36,22 +37,14 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Progress } from "@/components/ui/progress";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  StudentQuizDialog,
   quizActionLabel,
   quizUnavailableLabel,
-} from "@/features/student/StudentQuizDialog";
+} from "@/features/student/quiz-status";
+import { StudentQuizDialog } from "@/features/student/StudentQuizDialog";
 import {
   useStudentWorkspace,
   type StudentAssignmentItem,
@@ -59,9 +52,20 @@ import {
   type StudentMaterialItem,
   type StudentQuizItem,
 } from "@/features/student/useStudentWorkspace";
+import { submitLabel } from "@/features/student/assignment-status";
+import {
+  AssignmentHelp,
+  marksLabel,
+  SubmissionSummary,
+  SubmitAssignmentDialog,
+} from "@/features/student/AssignmentParts";
+import { isUpcomingClass } from "@/features/student/learner-data";
+import { LessonText } from "@/features/student/LessonText";
+import { useLessonNote } from "@/features/student/useLessonNote";
 import { liveLearningApi } from "@/lib/api/live-services";
 import { formatDate } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
+import { LessonQuestions } from "@/features/community/LessonQuestions";
 import { LessonHelper } from "@/features/ai-practice/LessonHelper";
 import { resolveMediaPlayer } from "@/lib/utils/media-player";
 
@@ -82,16 +86,36 @@ export default function CourseClassroomPage() {
 
   const [selectedLessonId, setSelectedLessonId] = React.useState<string | null>(null);
   const [expandedChapters, setExpandedChapters] = React.useState<Record<string, boolean>>({});
-  const [rightTab, setRightTab] = React.useState<"notes" | "files" | "tasks">("notes");
+  const [rightTab, setRightTab] = React.useState<"notes" | "files" | "tasks">(
+    searchParams?.get("tab") === "tasks" ? "tasks" : "notes"
+  );
   const [showTranscript, setShowTranscript] = React.useState(false);
+
+  // On phones the lesson list opens in a panel, and the page moves to what was chosen.
+  const [listOpen, setListOpen] = React.useState(false);
+  const lessonRef = React.useRef<HTMLDivElement>(null);
+  const tasksRef = React.useRef<HTMLDivElement>(null);
+  const showPart = (part: React.RefObject<HTMLDivElement | null>) => {
+    setListOpen(false);
+    // The panel holds the page still until it has closed.
+    window.setTimeout(() => {
+      if (part.current && window.matchMedia("(max-width: 1023px)").matches) {
+        part.current.scrollIntoView({ block: "start" });
+      }
+    }, 60);
+  };
+  const openLesson = (id: string) => {
+    setSelectedLessonId(id);
+    showPart(lessonRef);
+  };
+  const openTasks = () => {
+    setRightTab("tasks");
+    showPart(tasksRef);
+  };
 
   // Completion & Bookmark states
   const [completingId, setCompletingId] = React.useState<string | null>(null);
   const [bookmarkingId, setBookmarkingId] = React.useState<string | null>(null);
-
-  // Personal Notes auto-save state
-  const [noteDraft, setNoteDraft] = React.useState("");
-  const [noteStatus, setNoteStatus] = React.useState<"idle" | "saving" | "saved">("idle");
 
   // Quiz Modal state
   const [activeQuiz, setActiveQuiz] = React.useState<StudentQuizItem | null>(null);
@@ -99,8 +123,6 @@ export default function CourseClassroomPage() {
 
   // Assignment Submission Modal state
   const [submitTarget, setSubmitTarget] = React.useState<StudentAssignmentItem | null>(null);
-  const [submissionText, setSubmissionText] = React.useState("");
-  const [submittingAssignment, setSubmittingAssignment] = React.useState(false);
 
   const course = React.useMemo(
     () => (data?.enrolledCourses ?? []).find((c) => c.cohortId === cohortId) ?? null,
@@ -134,7 +156,8 @@ export default function CourseClassroomPage() {
   );
 
   const cohortSessions = React.useMemo(
-    () => (data?.sessions ?? []).filter((s) => s.cohortId === cohortId),
+    () =>
+      (data?.sessions ?? []).filter((s) => s.cohortId === cohortId && isUpcomingClass(s)),
     [data?.sessions, cohortId]
   );
 
@@ -232,41 +255,42 @@ export default function CourseClassroomPage() {
       ? orderedFlatLessons[activeLessonIndex + 1]
       : null;
 
-  // Sync personal note draft when active lesson changes
-  React.useEffect(() => {
-    setNoteDraft(activeLesson?.personalNote ?? "");
-    setNoteStatus("idle");
-    setShowTranscript(false);
-  }, [activeLesson?.id, activeLesson?.personalNote]);
+  React.useEffect(() => setShowTranscript(false), [activeLesson?.id]);
 
-  // Auto-save personal note to Neon PostgreSQL (debounced 900ms)
+  // A link to the tasks opens the page at the tasks.
+  const tasksRequested = searchParams?.get("tab") === "tasks";
+  const courseReady = course !== null;
   React.useEffect(() => {
-    if (!activeLesson) return;
-    if (noteDraft === (activeLesson.personalNote ?? "")) return;
-    setNoteStatus("saving");
-    const timer = window.setTimeout(async () => {
-      try {
-        await liveLearningApi.saveLessonNote(activeLesson.id, noteDraft);
-        setNoteStatus("saved");
-      } catch {
-        setNoteStatus("idle");
-      }
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [noteDraft, activeLesson]);
+    const lesson = lessonRef.current;
+    if (!tasksRequested || !courseReady || !lesson) return;
+    if (!window.matchMedia("(max-width: 1023px)").matches) return;
+    // The lesson above is still loading and growing, so stay on the tasks until it is done.
+    const observer = new ResizeObserver(() =>
+      tasksRef.current?.scrollIntoView({ block: "start" })
+    );
+    const stop = () => observer.disconnect();
+    observer.observe(lesson);
+    const timer = window.setTimeout(stop, 5000);
+    window.addEventListener("pointerdown", stop, { once: true });
+    window.addEventListener("wheel", stop, { once: true });
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", stop);
+      window.removeEventListener("wheel", stop);
+    };
+  }, [tasksRequested, courseReady]);
+
+  const {
+    note,
+    status: noteStatus,
+    change: changeNote,
+    saveNow: saveNoteNow,
+  } = useLessonNote(activeLesson?.id ?? null, activeLesson?.personalNote ?? "");
 
   const handleSaveNoteNow = async () => {
-    if (!activeLesson) return;
-    setNoteStatus("saving");
-    try {
-      await liveLearningApi.saveLessonNote(activeLesson.id, noteDraft);
-      setNoteStatus("saved");
-      await reload(true);
-      toast.success("Personal note saved.");
-    } catch (err) {
-      setNoteStatus("idle");
-      toast.error(err instanceof Error ? err.message : "Could not save note.");
-    }
+    if (await saveNoteNow()) toast.success("Note saved.");
+    else toast.error("Could not save your note. Please try again.");
   };
 
   const handleMarkComplete = async (lesson: StudentMaterialItem) => {
@@ -281,16 +305,16 @@ export default function CourseClassroomPage() {
           : null;
       if (upcoming) {
         toast.success(
-          `Lesson completed (${res.progressPercent}%). Click Continue to open "${upcoming.title}".`
+          `Lesson finished. Next: "${upcoming.title}".`
         );
       } else {
         toast.success(
-          `Lesson completed! Course progress is now ${res.progressPercent}%.`
+          `Lesson finished. You are at ${res.progressPercent}%.`
         );
       }
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not mark session complete."
+        err instanceof Error ? err.message : "Could not save. Please try again."
       );
     } finally {
       setCompletingId(null);
@@ -350,31 +374,6 @@ export default function CourseClassroomPage() {
     }
   };
 
-  const handleSubmitAssignment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!submitTarget || !submissionText.trim()) {
-      toast.error("Please enter your assignment response.");
-      return;
-    }
-    setSubmittingAssignment(true);
-    try {
-      await liveLearningApi.submitAssignment(
-        submitTarget.id,
-        submissionText.trim()
-      );
-      await reload(true);
-      toast.success("Assignment submitted successfully.");
-      setSubmitTarget(null);
-      setSubmissionText("");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not submit assignment."
-      );
-    } finally {
-      setSubmittingAssignment(false);
-    }
-  };
-
   const bookmarkedLessons = React.useMemo(
     () => orderedFlatLessons.filter((l) => l.bookmarked),
     [orderedFlatLessons]
@@ -382,11 +381,171 @@ export default function CourseClassroomPage() {
 
   const player = resolveMediaPlayer(activeLesson?.url ?? null);
 
+  const lessonList = (
+    <>
+      {chapterGroups.length === 0 ? (
+        <p className="p-4 text-center text-xs text-slate-500">
+          Your teacher has not added lessons yet.
+        </p>
+      ) : (
+        chapterGroups.map((group) => {
+          const open = Boolean(expandedChapters[group.key]);
+          const doneCount = group.lessons.filter((l) => l.completed).length;
+          return (
+            <div
+              key={group.key}
+              className="rounded-lg border border-slate-100 dark:border-slate-800 overflow-hidden"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedChapters((prev) => ({
+                    ...prev,
+                    [group.key]: !prev[group.key],
+                  }))
+                }
+                className="w-full flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-left text-xs font-bold text-[#14265B] dark:text-slate-100"
+              >
+                <span className="truncate">{group.title}</span>
+                <span className="flex items-center gap-1 shrink-0 text-[10px] font-semibold text-slate-500">
+                  {doneCount}/{group.lessons.length}
+                  {open ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </span>
+              </button>
+
+              {open && (
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {group.lessons.map((lesson) => {
+                    const flatIdx = orderedFlatLessons.findIndex(
+                      (x) => x.id === lesson.id
+                    );
+                    const locked = isLessonLockedForLearner(
+                      lesson,
+                      flatIdx
+                    );
+                    const isActive = activeLesson?.id === lesson.id;
+                    return (
+                      <li key={lesson.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (locked) {
+                              const blocking = orderedFlatLessons.find(
+                                (x, idx) => idx < flatIdx && !x.completed
+                              );
+                              toast.info(
+                                blocking
+                                  ? `Finish "${blocking.title}" first.`
+                                  : "Finish the lesson before this one first."
+                              );
+                              return;
+                            }
+                            openLesson(lesson.id);
+                          }}
+                          className={cn(
+                            "w-full flex items-start gap-2 px-3 py-2.5 text-left text-sm transition-colors lg:text-xs",
+                            isActive
+                              ? "bg-[#EF863E] text-white font-semibold"
+                              : locked
+                              ? "opacity-55 cursor-not-allowed text-slate-400"
+                              : "hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+                          )}
+                        >
+                          {locked ? (
+                            <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                          ) : lesson.completed ? (
+                            <CheckCircle2
+                              className={cn(
+                                "h-3.5 w-3.5 shrink-0 mt-0.5",
+                                isActive
+                                  ? "text-white"
+                                  : "text-emerald-600"
+                              )}
+                            />
+                          ) : lesson.type === "video" ? (
+                            <PlayCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                          ) : (
+                            <FileText className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="line-clamp-2 leading-snug">
+                              <span className="font-semibold">
+                                Lesson {flatIdx + 1}:
+                              </span>{" "}
+                              {lesson.title}
+                            </p>
+                            <div
+                              className={cn(
+                                "flex items-center gap-2 text-[10px] mt-0.5",
+                                isActive
+                                  ? "text-white/85"
+                                  : "text-slate-400"
+                              )}
+                            >
+                              {lesson.durationMinutes && (
+                                <span>{lesson.durationMinutes} min</span>
+                              )}
+                              {locked && <span>Locked</span>}
+                            </div>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          );
+        })
+      )}
+
+      {/* Quick Summary Badges for Quizzes & Assignments */}
+      {(cohortQuizzes.length > 0 || cohortAssignments.length > 0) && (
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 px-1 space-y-1.5">
+          {cohortQuizzes.length > 0 && (
+            <button
+              type="button"
+              onClick={openTasks}
+              className="w-full flex items-center justify-between rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs font-medium text-[#14265B] dark:text-slate-200 hover:bg-slate-100"
+            >
+              <span className="flex items-center gap-1.5">
+                <ClipboardCheck className="h-3.5 w-3.5 text-[#EF863E]" />
+                Course Quizzes
+              </span>
+              <Badge variant="outline" className="text-[10px]">
+                {cohortQuizzes.length}
+              </Badge>
+            </button>
+          )}
+          {cohortAssignments.length > 0 && (
+            <button
+              type="button"
+              onClick={openTasks}
+              className="w-full flex items-center justify-between rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs font-medium text-[#14265B] dark:text-slate-200 hover:bg-slate-100"
+            >
+              <span className="flex items-center gap-1.5">
+                <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
+                Assignments
+              </span>
+              <Badge variant="outline" className="text-[10px]">
+                {cohortAssignments.length}
+              </Badge>
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+
   return (
     <DashboardRouteGuard allowedRole="applicant">
       <DashboardShell
         role="applicant"
-        pageTitle={course?.cohortName ?? "Learning Classroom"}
+        pageTitle={course?.cohortName ?? "My Course"}
       >
         {loading && !data ? (
           <div className="space-y-4">
@@ -402,10 +561,10 @@ export default function CourseClassroomPage() {
             <CardContent className="py-14 text-center space-y-3">
               <BookOpen className="mx-auto h-10 w-10 text-slate-400" />
               <p className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                Course classroom not found
+                Course not found
               </p>
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                You must be enrolled in this course to access its classroom.
+                You need a place in this course to open it.
               </p>
               <PrimaryButton size="sm" asChild>
                 <Link href="/applicant/my-courses">Back to My Courses</Link>
@@ -420,47 +579,51 @@ export default function CourseClassroomPage() {
                 Your access to this course has ended
               </p>
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Access ended on {new Date(course.accessEndsAt ?? "").toLocaleDateString()}.
-                Contact the program team if you need more time.
+                Access ended on {formatDate(course.accessEndsAt ?? "")}.
+                Write to the Songa team if you need more time.
               </p>
-              <PrimaryButton size="sm" asChild>
-                <Link href="/applicant/my-courses">Back to My Courses</Link>
-              </PrimaryButton>
+              <div className="flex flex-wrap justify-center gap-2">
+                <SecondaryButton size="sm" asChild>
+                  <Link href="/applicant/my-courses">Back to My Courses</Link>
+                </SecondaryButton>
+                <PrimaryButton size="sm" asChild>
+                  <Link href="/applicant/messages">Ask for more time</Link>
+                </PrimaryButton>
+              </div>
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-4 max-lg:pb-[calc(72px+env(safe-area-inset-bottom))]">
             {/* Classroom Course Progress & Contents Overview */}
             <div className="rounded-xl border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-              <div className="bg-[#14265B] text-white p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="bg-[#14265B] text-white p-3 space-y-2 lg:p-5 lg:space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 lg:gap-4">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         href="/applicant/my-courses"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold text-white hover:bg-white/25"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold text-white hover:bg-white/25 max-lg:min-h-10"
                       >
                         <ArrowLeft className="h-3.5 w-3.5" />
-                        <span>Exit Classroom</span>
+                        <span>Back</span>
                       </Link>
                       <span className="text-xs font-medium text-slate-200">
                         {course.programName}
-                        {course.activityName ? ` · ${course.activityName}` : ""}
                       </span>
                     </div>
-                    <h2 className="font-serif text-lg sm:text-xl font-bold truncate pt-1">
+                    <h2 className="font-serif text-lg sm:text-xl font-bold pt-1 lg:truncate">
                       {course.cohortName}
                     </h2>
                   </div>
 
                   <div className="text-right shrink-0">
                     <p className="text-xs text-slate-200">
-                      {course.completedLessons}/{course.totalLessons} lessons completed
+                      {course.completedLessons} of {course.totalLessons} lessons finished
                     </p>
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-1.5 lg:space-y-2">
                   <div className="flex items-center justify-between text-xs font-medium">
                     <span className="text-slate-200">Course progress</span>
                     <span className="font-bold text-[#EF863E]">
@@ -485,17 +648,17 @@ export default function CourseClassroomPage() {
                         (x) => x.id === nextIncompleteLesson.id
                       );
                       if (isLessonLockedForLearner(nextIncompleteLesson, flatIdx)) {
-                        toast.info("Complete the previous lesson first to unlock this lesson.");
+                        toast.info("Finish the lesson before this one first.");
                         return;
                       }
-                      setSelectedLessonId(nextIncompleteLesson.id);
+                      openLesson(nextIncompleteLesson.id);
                     }}
-                    className="w-full rounded-full bg-white text-[#14265B] hover:bg-slate-100 py-2.5 px-4 text-sm font-bold transition-colors flex items-center justify-center gap-2"
+                    className="hidden w-full rounded-full bg-white text-[#14265B] hover:bg-slate-100 py-2.5 px-4 text-sm font-bold transition-colors lg:flex items-center justify-center gap-2"
                   >
                     <PlayCircle className="h-4 w-4 text-[#EF863E]" />
                     <span>
                       {course.progressPercent >= 100
-                        ? "Review Course Lessons"
+                        ? "Review my lessons"
                         : "Continue Learning"}
                     </span>
                   </button>
@@ -503,17 +666,17 @@ export default function CourseClassroomPage() {
               </div>
 
               {chapterGroups.length > 0 && (
-                <div className="p-4 border-t border-[#E5E7EB] dark:border-slate-800 space-y-2.5">
+                <div className="hidden p-4 border-t border-[#E5E7EB] dark:border-slate-800 space-y-2.5 lg:block">
                   <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-200">
                     Course contents
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     {chapterGroups.map((group, idx) => {
                       const modStatus = getModuleStatus(group.lessons);
-                      const hasModulePrefix = /^module\s+\d+/i.test(group.title);
+                      const hasModulePrefix = /^(module|chapter)\s+\d+/i.test(group.title);
                       const label = hasModulePrefix
                         ? group.title
-                        : `Module ${idx + 1}: ${group.title}`;
+                        : `Chapter ${idx + 1}: ${group.title}`;
                       return (
                         <button
                           key={group.key}
@@ -521,7 +684,7 @@ export default function CourseClassroomPage() {
                           onClick={() => {
                             if (modStatus === "Locked") {
                               toast.info(
-                                "Complete all lessons in the previous module first to unlock this module."
+                                "Finish the lessons before this part first."
                               );
                               return;
                             }
@@ -536,9 +699,9 @@ export default function CourseClassroomPage() {
                               return !l.completed && !isLessonLockedForLearner(l, flatIdx);
                             });
                             if (firstUnlocked) {
-                              setSelectedLessonId(firstUnlocked.id);
+                              openLesson(firstUnlocked.id);
                             } else if (group.lessons[0]) {
-                              setSelectedLessonId(group.lessons[0].id);
+                              openLesson(group.lessons[0].id);
                             }
                           }}
                           className={cn(
@@ -572,182 +735,31 @@ export default function CourseClassroomPage() {
             {/* 3-Column Interactive Classroom Workspace */}
             <div className="grid gap-4 lg:grid-cols-12 items-start">
               {/* LEFT COLUMN: Course Curriculum Navigation */}
-              <Card className="lg:col-span-3 border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              <Card className="hidden lg:block lg:col-span-4 xl:col-span-3 border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
                 <CardHeader className="border-b border-[#E5E7EB] dark:border-slate-800 py-3 px-4">
                   <CardTitle className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                    Course Curriculum
+                    Lessons
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="p-2 max-h-[300px] lg:max-h-[680px] overflow-y-auto space-y-2">
-                  {chapterGroups.length === 0 ? (
-                    <p className="p-4 text-center text-xs text-slate-500">
-                      Lessons will appear here once published by your instructor.
-                    </p>
-                  ) : (
-                    chapterGroups.map((group) => {
-                      const open = Boolean(expandedChapters[group.key]);
-                      const doneCount = group.lessons.filter((l) => l.completed).length;
-                      return (
-                        <div
-                          key={group.key}
-                          className="rounded-lg border border-slate-100 dark:border-slate-800 overflow-hidden"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedChapters((prev) => ({
-                                ...prev,
-                                [group.key]: !prev[group.key],
-                              }))
-                            }
-                            className="w-full flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-left text-xs font-bold text-[#14265B] dark:text-slate-100"
-                          >
-                            <span className="truncate">{group.title}</span>
-                            <span className="flex items-center gap-1 shrink-0 text-[10px] font-semibold text-slate-500">
-                              {doneCount}/{group.lessons.length}
-                              {open ? (
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              ) : (
-                                <ChevronRight className="h-3.5 w-3.5" />
-                              )}
-                            </span>
-                          </button>
-
-                          {open && (
-                            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                              {group.lessons.map((lesson) => {
-                                const flatIdx = orderedFlatLessons.findIndex(
-                                  (x) => x.id === lesson.id
-                                );
-                                const locked = isLessonLockedForLearner(
-                                  lesson,
-                                  flatIdx
-                                );
-                                const isActive = activeLesson?.id === lesson.id;
-                                return (
-                                  <li key={lesson.id}>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (locked) {
-                                          const blocking = orderedFlatLessons.find(
-                                            (x, idx) => idx < flatIdx && !x.completed
-                                          );
-                                          toast.info(
-                                            blocking
-                                              ? `Complete "${blocking.title}" first to unlock this session.`
-                                              : "Complete the previous session first to unlock this session."
-                                          );
-                                          return;
-                                        }
-                                        setSelectedLessonId(lesson.id);
-                                      }}
-                                      className={cn(
-                                        "w-full flex items-start gap-2 px-3 py-2.5 text-left text-xs transition-colors",
-                                        isActive
-                                          ? "bg-[#EF863E] text-white font-semibold"
-                                          : locked
-                                          ? "opacity-55 cursor-not-allowed text-slate-400"
-                                          : "hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
-                                      )}
-                                    >
-                                      {locked ? (
-                                        <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                                      ) : lesson.completed ? (
-                                        <CheckCircle2
-                                          className={cn(
-                                            "h-3.5 w-3.5 shrink-0 mt-0.5",
-                                            isActive
-                                              ? "text-white"
-                                              : "text-emerald-600"
-                                          )}
-                                        />
-                                      ) : lesson.type === "video" ? (
-                                        <PlayCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                                      ) : (
-                                        <FileText className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                                      )}
-                                      <div className="min-w-0 flex-1">
-                                        <p className="line-clamp-2 leading-snug">
-                                          <span className="font-semibold">
-                                            Session {flatIdx + 1}:
-                                          </span>{" "}
-                                          {lesson.title}
-                                        </p>
-                                        <div
-                                          className={cn(
-                                            "flex items-center gap-2 text-[10px] mt-0.5",
-                                            isActive
-                                              ? "text-white/85"
-                                              : "text-slate-400"
-                                          )}
-                                        >
-                                          {lesson.durationMinutes && (
-                                            <span>{lesson.durationMinutes} min</span>
-                                          )}
-                                          {locked && <span>Locked</span>}
-                                        </div>
-                                      </div>
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-
-                  {/* Quick Summary Badges for Quizzes & Assignments */}
-                  {(cohortQuizzes.length > 0 || cohortAssignments.length > 0) && (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 px-1 space-y-1.5">
-                      {cohortQuizzes.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setRightTab("tasks")}
-                          className="w-full flex items-center justify-between rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs font-medium text-[#14265B] dark:text-slate-200 hover:bg-slate-100"
-                        >
-                          <span className="flex items-center gap-1.5">
-                            <ClipboardCheck className="h-3.5 w-3.5 text-[#EF863E]" />
-                            Course Quizzes
-                          </span>
-                          <Badge variant="outline" className="text-[10px]">
-                            {cohortQuizzes.length}
-                          </Badge>
-                        </button>
-                      )}
-                      {cohortAssignments.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setRightTab("tasks")}
-                          className="w-full flex items-center justify-between rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs font-medium text-[#14265B] dark:text-slate-200 hover:bg-slate-100"
-                        >
-                          <span className="flex items-center gap-1.5">
-                            <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
-                            Assignments
-                          </span>
-                          <Badge variant="outline" className="text-[10px]">
-                            {cohortAssignments.length}
-                          </Badge>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                <CardContent className="p-2 max-h-[680px] overflow-y-auto space-y-2">
+                  {lessonList}
                 </CardContent>
               </Card>
 
               {/* CENTER COLUMN: Main Learning Stage */}
-              <Card className="lg:col-span-6 border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div ref={lessonRef} className="min-w-0 scroll-mt-20 space-y-4 lg:col-span-8 lg:space-y-6 xl:col-span-6">
+              <Card className="border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900">
                 {!activeLesson ? (
                   <CardContent className="py-16 text-center space-y-2">
                     <BookOpen className="mx-auto h-10 w-10 text-slate-400" />
                     <p className="font-semibold text-sm text-[#14265B] dark:text-slate-100">
-                      Select a lesson from the curriculum to begin learning
+                      {orderedFlatLessons.length === 0
+                        ? "Your teacher has not added lessons yet"
+                        : "Choose a lesson to start"}
                     </p>
                   </CardContent>
                 ) : (
-                  <CardContent className="p-5 space-y-5">
+                  <CardContent className="p-4 space-y-4 sm:p-5 sm:space-y-5">
                     {/* Lesson Title & Meta */}
                     <div className="space-y-1.5 border-b border-slate-100 dark:border-slate-800 pb-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -776,7 +788,7 @@ export default function CourseClassroomPage() {
                         {activeLesson.title}
                       </h3>
                       {activeLesson.description && (
-                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                        <p className="text-sm text-slate-600 dark:text-slate-300 lg:text-xs">
                           {activeLesson.description}
                         </p>
                       )}
@@ -798,6 +810,7 @@ export default function CourseClassroomPage() {
                     {player.kind === "video" && (
                       <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black aspect-video">
                         <video
+                          playsInline
                           key={player.src}
                           src={player.src}
                           poster={activeLesson.videoThumbnailUrl ?? undefined}
@@ -822,9 +835,9 @@ export default function CourseClassroomPage() {
                           <FileText className="h-5 w-5 text-[#EF863E]" />
                           <div>
                             <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-                              Lesson Resource Link
+                              Lesson link
                             </p>
-                            <p className="text-[11px] text-slate-500 truncate max-w-sm">
+                            <p className="text-[11px] text-slate-500 break-all line-clamp-2">
                               {player.src}
                             </p>
                           </div>
@@ -837,7 +850,7 @@ export default function CourseClassroomPage() {
                             className="gap-1.5"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
-                            <span>Open Resource</span>
+                            <span>Open</span>
                           </a>
                         </PrimaryButton>
                       </div>
@@ -859,13 +872,13 @@ export default function CourseClassroomPage() {
                       activeLesson.learningObjectives.length > 0 && (
                         <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2">
                           <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                            Learning Objectives
+                            What you will learn
                           </p>
                           <ul className="space-y-1.5">
                             {activeLesson.learningObjectives.map((obj, idx) => (
                               <li
                                 key={idx}
-                                className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200"
+                                className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200 lg:text-xs"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
                                 <span>{obj}</span>
@@ -880,10 +893,10 @@ export default function CourseClassroomPage() {
                       <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100 flex items-center gap-1.5">
                           <BookOpen className="h-4 w-4 text-[#EF863E]" />
-                          Lesson Notes &amp; Reading
+                          Read
                         </p>
-                        <div className="text-sm leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
-                          {activeLesson.contentMarkdown}
+                        <div className="text-base leading-relaxed text-slate-700 dark:text-slate-200 lg:text-sm">
+                          <LessonText text={activeLesson.contentMarkdown} />
                         </div>
                       </div>
                     )}
@@ -893,10 +906,10 @@ export default function CourseClassroomPage() {
                       <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                           <Code2 className="h-4 w-4" />
-                          Practical Exercise
+                          Practice
                         </p>
-                        <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
-                          {activeLesson.practicalInstructions}
+                        <div className="text-base leading-relaxed text-slate-700 dark:text-slate-200 lg:text-sm">
+                          <LessonText text={activeLesson.practicalInstructions} />
                         </div>
                       </div>
                     )}
@@ -920,7 +933,7 @@ export default function CourseClassroomPage() {
                           )}
                         </button>
                         {showTranscript && (
-                          <div className="p-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
+                          <div className="p-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-wrap lg:text-xs">
                             {activeLesson.videoTranscript}
                           </div>
                         )}
@@ -941,15 +954,15 @@ export default function CourseClassroomPage() {
                         <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                           <CheckCircle2 className="h-4 w-4 shrink-0" />
                           <span>
-                            Lesson completed! Click Continue to proceed to{" "}
+                            Lesson finished. Next:{" "}
                             <strong className="underline">{nextLesson.title}</strong>.
                           </span>
                         </div>
                         <PrimaryButton
                           type="button"
                           size="sm"
-                          onClick={() => setSelectedLessonId(nextLesson.id)}
-                          className="gap-1.5 shrink-0"
+                          onClick={() => openLesson(nextLesson.id)}
+                          className="gap-1.5 shrink-0 max-lg:hidden"
                         >
                           <span>Continue</span>
                           <ArrowRight className="h-4 w-4" />
@@ -957,13 +970,13 @@ export default function CourseClassroomPage() {
                       </div>
                     )}
 
-                    <div className="border-t border-slate-200 dark:border-slate-800 pt-4 flex flex-wrap items-center justify-between gap-2">
+                    <div className="border-t border-slate-200 dark:border-slate-800 pt-4 flex flex-wrap items-center justify-between gap-2 max-lg:[&>button]:hidden">
                       <SecondaryButton
                         type="button"
                         size="sm"
                         disabled={!prevLesson}
                         onClick={() =>
-                          prevLesson && setSelectedLessonId(prevLesson.id)
+                          prevLesson && openLesson(prevLesson.id)
                         }
                         className="gap-1"
                       >
@@ -971,7 +984,7 @@ export default function CourseClassroomPage() {
                         Previous
                       </SecondaryButton>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 max-lg:w-full max-lg:*:flex-1">
                         <Button
                           type="button"
                           variant="outline"
@@ -994,12 +1007,12 @@ export default function CourseClassroomPage() {
                             size="sm"
                             disabled={completingId === activeLesson.id}
                             onClick={() => void handleMarkComplete(activeLesson)}
-                            className="gap-1.5"
+                            className="gap-1.5 max-lg:hidden"
                           >
                             <CheckCircle2 className="h-4 w-4" />
                             {completingId === activeLesson.id
                               ? "Saving..."
-                              : "Mark as Completed"}
+                              : "I finished this lesson"}
                           </PrimaryButton>
                         )}
                       </div>
@@ -1008,7 +1021,7 @@ export default function CourseClassroomPage() {
                         <PrimaryButton
                           type="button"
                           size="sm"
-                          onClick={() => setSelectedLessonId(nextLesson.id)}
+                          onClick={() => openLesson(nextLesson.id)}
                           className="gap-1.5"
                         >
                           <span>Continue</span>
@@ -1028,11 +1041,11 @@ export default function CourseClassroomPage() {
                             if (!nextLesson) return;
                             if (!activeLesson.completed) {
                               toast.info(
-                                "Please complete the current lesson first to unlock the next lesson."
+                                "Finish this lesson first."
                               );
                               return;
                             }
-                            setSelectedLessonId(nextLesson.id);
+                            openLesson(nextLesson.id);
                           }}
                           className="gap-1"
                         >
@@ -1047,9 +1060,13 @@ export default function CourseClassroomPage() {
                   </CardContent>
                 )}
               </Card>
+              {activeLesson && !activeLesson.isLocked && (
+                <LessonQuestions key={activeLesson.id} lessonId={activeLesson.id} />
+              )}
+              </div>
 
               {/* RIGHT COLUMN: Notes, Downloadable Files & Course Tasks */}
-              <Card className="lg:col-span-3 border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              <Card ref={tasksRef} className="min-w-0 scroll-mt-20 lg:col-span-8 lg:col-start-5 xl:col-span-3 xl:col-start-auto border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
                 <div className="grid grid-cols-3 border-b border-[#E5E7EB] dark:border-slate-800 text-xs font-semibold">
                   {(
                     [
@@ -1079,28 +1096,31 @@ export default function CourseClassroomPage() {
                   })}
                 </div>
 
-                <CardContent className="p-4 space-y-4 max-h-[640px] overflow-y-auto">
+                <CardContent className="p-4 space-y-4 xl:max-h-[640px] xl:overflow-y-auto">
                   {/* TAB: PERSONAL NOTES (auto-saved to Neon) */}
                   {rightTab === "notes" && (
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                          Personal Lesson Notes
+                          My notes for this lesson
                         </p>
                         <span className="text-[11px] text-slate-500">
                           {noteStatus === "saving"
                             ? "Saving..."
                             : noteStatus === "saved"
                             ? "Saved"
-                            : "Auto-saves"}
+                            : noteStatus === "failed"
+                            ? "Not saved"
+                            : "Saves by itself"}
                         </span>
                       </div>
                       <Textarea
                         rows={10}
                         disabled={!activeLesson}
-                        value={noteDraft}
-                        onChange={(e) => setNoteDraft(e.target.value)}
-                        placeholder="Write your key takeaways, questions, or reflections for this lesson..."
+                        aria-label="My notes for this lesson"
+                        value={note}
+                        onChange={(e) => changeNote(e.target.value)}
+                        placeholder="Write what you learned or what you want to ask..."
                         className="text-xs"
                       />
                       <PrimaryButton
@@ -1121,19 +1141,19 @@ export default function CourseClassroomPage() {
                     <div className="space-y-4">
                       <div className="space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
-                          Lesson Resources ({activeLesson?.resources?.length ?? 0})
+                          Lesson files ({activeLesson?.resources?.length ?? 0})
                         </p>
                         {!activeLesson?.resources ||
                         activeLesson.resources.length === 0 ? (
                           <p className="text-xs text-slate-500">
-                            No downloadable files attached to this lesson.
+                            This lesson has no files.
                           </p>
                         ) : (
                           <div className="space-y-2">
                             {activeLesson.resources.map((res) => (
                               <div
                                 key={res.id}
-                                className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-xs"
+                                className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-sm lg:text-xs"
                               >
                                 <p className="font-semibold text-[#14265B] dark:text-slate-100 truncate">
                                   {res.fileName}
@@ -1169,7 +1189,7 @@ export default function CourseClassroomPage() {
                         </p>
                         {bookmarkedLessons.length === 0 ? (
                           <p className="text-xs text-slate-500">
-                            Click &ldquo;Save Lesson&rdquo; to bookmark lessons for quick review.
+                            Click &ldquo;Save Lesson&rdquo; to keep a lesson here.
                           </p>
                         ) : (
                           <ul className="space-y-1">
@@ -1177,7 +1197,7 @@ export default function CourseClassroomPage() {
                               <li key={bl.id}>
                                 <button
                                   type="button"
-                                  onClick={() => setSelectedLessonId(bl.id)}
+                                  onClick={() => openLesson(bl.id)}
                                   className="w-full text-left rounded-md px-2 py-1.5 text-xs text-[#14265B] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 truncate flex items-center gap-1.5"
                                 >
                                   <BookmarkCheck className="h-3.5 w-3.5 text-[#EF863E] shrink-0" />
@@ -1205,18 +1225,18 @@ export default function CourseClassroomPage() {
                           cohortQuizzes.map((q) => (
                             <div
                               key={q.id}
-                              className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-xs"
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-sm lg:text-xs"
                             >
                               <p className="font-semibold text-[#14265B] dark:text-slate-100">
                                 {q.title}
                               </p>
                               <p className="text-[11px] text-slate-500">
-                                {q.questionCount} questions · Pass {q.passingScore}%
+                                {q.questionCount} {q.questionCount === 1 ? "question" : "questions"} · {q.passingScore}% to pass
                               </p>
                               {q.latestAttempt && q.latestAttempt.resultsReleased !== false && (
                                 <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                                   Latest: {q.latestAttempt.score}/{q.latestAttempt.maxScore}{" "}
-                                  ({q.latestAttempt.passed ? "Passed" : "Not Passed"})
+                                  ({q.latestAttempt.passed ? "Passed" : "Not passed"})
                                 </p>
                               )}
                               <div className="flex flex-wrap gap-1.5">
@@ -1230,7 +1250,7 @@ export default function CourseClassroomPage() {
                                     }}
                                     className="h-7 flex-1 text-xs"
                                   >
-                                    View Result
+                                    See result
                                   </SecondaryButton>
                                 )}
                                 <PrimaryButton
@@ -1262,7 +1282,7 @@ export default function CourseClassroomPage() {
                           cohortAssignments.map((a) => (
                             <div
                               key={a.id}
-                              className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-xs"
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 text-sm lg:text-xs"
                             >
                               <div className="flex items-center justify-between gap-1">
                                 <p className="font-semibold text-[#14265B] dark:text-slate-100 truncate">
@@ -1273,43 +1293,20 @@ export default function CourseClassroomPage() {
                                 )}
                               </div>
                               <p className="text-[11px] text-slate-500">
-                                Due {formatDate(a.dueDate)} · {a.maxScore} pts
+                                Due {formatDate(a.dueDate)} · {marksLabel(a)}
                               </p>
-                              {a.starterFiles && a.starterFiles.length > 0 && (
-                                <div className="flex flex-wrap gap-1 pt-0.5">
-                                  {a.starterFiles.map((sf, sfIdx) =>
-                                    sf.url ? (
-                                      <a
-                                        key={sfIdx}
-                                        href={sf.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-[#14265B] dark:text-slate-200 hover:underline"
-                                      >
-                                        <Download className="h-2.5 w-2.5 text-[#EF863E]" />
-                                        {sf.fileName}
-                                      </a>
-                                    ) : null
-                                  )}
-                                </div>
+                              <AssignmentHelp assignment={a} />
+                              <SubmissionSummary assignment={a} />
+                              {submitLabel(a) && (
+                                <SecondaryButton
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => setSubmitTarget(a)}
+                                  className="h-7 w-full text-xs"
+                                >
+                                  {submitLabel(a)}
+                                </SecondaryButton>
                               )}
-                              {a.submission?.score !== null &&
-                                a.submission?.score !== undefined && (
-                                  <p className="text-[11px] font-semibold text-emerald-700">
-                                    Score: {a.submission.score}/{a.maxScore}
-                                  </p>
-                                )}
-                              <SecondaryButton
-                                type="button"
-                                size="sm"
-                                onClick={() => {
-                                  setSubmitTarget(a);
-                                  setSubmissionText(a.submission?.textResponse ?? "");
-                                }}
-                                className="h-7 w-full text-xs"
-                              >
-                                {a.submission ? "Update Submission" : "Submit Work"}
-                              </SecondaryButton>
                             </div>
                           ))
                         )}
@@ -1319,7 +1316,7 @@ export default function CourseClassroomPage() {
                       {cohortSessions.length > 0 && (
                         <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
                           <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
-                            Live Sessions ({cohortSessions.length})
+                            Next Live Classes ({cohortSessions.length})
                           </p>
                           {cohortSessions.slice(0, 3).map((s) => (
                             <div
@@ -1340,7 +1337,7 @@ export default function CourseClassroomPage() {
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#EF863E] hover:underline"
                                 >
-                                  Join Session
+                                  Join class
                                   <ArrowRight className="h-3 w-3" />
                                 </a>
                               )}
@@ -1353,12 +1350,82 @@ export default function CourseClassroomPage() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* PHONES: the lesson buttons, always in reach of the thumb */}
+            <nav
+              aria-label="Lesson buttons"
+              className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-[#E5E7EB] bg-white px-3 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] lg:hidden dark:border-slate-800"
+            >
+              <div className="mx-auto flex max-w-xl items-center gap-2">
+                <SecondaryButton
+                  type="button"
+                  aria-label="Lesson before this one"
+                  disabled={!prevLesson}
+                  onClick={() => prevLesson && openLesson(prevLesson.id)}
+                  className="h-11 w-11 shrink-0 px-0"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </SecondaryButton>
+                <SecondaryButton
+                  type="button"
+                  onClick={() => setListOpen(true)}
+                  className="h-11 shrink-0 gap-1.5 px-3"
+                >
+                  <List className="h-4 w-4" />
+                  Lessons
+                </SecondaryButton>
+                {activeLesson && !activeLesson.completed ? (
+                  <PrimaryButton
+                    type="button"
+                    disabled={completingId === activeLesson.id}
+                    onClick={() => void handleMarkComplete(activeLesson)}
+                    className="h-11 min-w-0 flex-1 gap-1.5 px-2"
+                  >
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    {completingId === activeLesson.id ? "Saving..." : "I finished"}
+                  </PrimaryButton>
+                ) : activeLesson && nextLesson ? (
+                  <PrimaryButton
+                    type="button"
+                    onClick={() => openLesson(nextLesson.id)}
+                    className="h-11 min-w-0 flex-1 gap-1.5 px-2"
+                  >
+                    Continue
+                    <ArrowRight className="h-4 w-4 shrink-0" />
+                  </PrimaryButton>
+                ) : (
+                  <PrimaryButton
+                    type="button"
+                    onClick={openTasks}
+                    className="h-11 min-w-0 flex-1 gap-1.5 px-2"
+                  >
+                    <ClipboardCheck className="h-4 w-4 shrink-0" />
+                    Tasks
+                  </PrimaryButton>
+                )}
+              </div>
+            </nav>
+
+            <Sheet open={listOpen} onOpenChange={setListOpen}>
+              <SheetContent
+                side="left"
+                aria-describedby={undefined}
+                className="w-[88vw] max-w-sm p-0 dark:bg-slate-900"
+              >
+                <SheetHeader className="mb-0 border-b border-[#E5E7EB] py-4 pl-4 pr-14 dark:border-slate-800">
+                  <SheetTitle>Lessons</SheetTitle>
+                </SheetHeader>
+                <div className="flex-1 space-y-2 overflow-y-auto p-2 pb-[calc(16px+env(safe-area-inset-bottom))]">
+                  {lessonList}
+                </div>
+              </SheetContent>
+            </Sheet>
           </div>
         )}
 
         {/* Instant Auto-Graded Quiz & Answer Review Dialog */}
         <StudentQuizDialog
-          quiz={activeQuiz}
+          quiz={activeQuiz && (data?.quizzes.find((q) => q.id === activeQuiz.id) ?? activeQuiz)}
           initialMode={quizDialogMode}
           onClose={() => setActiveQuiz(null)}
           onSubmitted={async () => {
@@ -1366,78 +1433,11 @@ export default function CourseClassroomPage() {
           }}
         />
 
-        {/* Assignment Submission Modal */}
-        <Dialog
-          open={Boolean(submitTarget)}
-          onOpenChange={(open) => !open && setSubmitTarget(null)}
-        >
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle className="text-[#14265B] dark:text-slate-100">
-                Submit Assignment — {submitTarget?.title}
-              </DialogTitle>
-              <DialogDescription>
-                {submitTarget?.instructions || submitTarget?.description}
-              </DialogDescription>
-            </DialogHeader>
-            {submitTarget && (
-              <div className="space-y-2 text-xs">
-                {(submitTarget.allowedFileTypes?.length || submitTarget.maxFileSizeMb) && (
-                  <p className="text-[#64748B] dark:text-slate-400">
-                    Allowed file types:{" "}
-                    <strong>
-                      {(submitTarget.allowedFileTypes ?? []).join(", ").toUpperCase()}
-                    </strong>{" "}
-                    · Max size: <strong>{submitTarget.maxFileSizeMb ?? 15} MB</strong>
-                  </p>
-                )}
-                {submitTarget.starterFiles && submitTarget.starterFiles.length > 0 && (
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-2.5 space-y-1.5">
-                    <p className="text-[11px] font-bold uppercase text-[#14265B] dark:text-slate-200">
-                      Starter / Reference Files
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {submitTarget.starterFiles.map((sf, sfIdx) =>
-                        sf.url ? (
-                          <a
-                            key={sfIdx}
-                            href={sf.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs font-medium text-[#14265B] dark:text-slate-100 hover:bg-slate-100"
-                          >
-                            <Download className="h-3.5 w-3.5 text-[#EF863E]" />
-                            {sf.fileName}
-                          </a>
-                        ) : null
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-            <form onSubmit={handleSubmitAssignment} className="space-y-4">
-              <Textarea
-                rows={6}
-                value={submissionText}
-                onChange={(e) => setSubmissionText(e.target.value)}
-                placeholder="Write your assignment answer or paste your project URL..."
-                required
-              />
-              <DialogFooter>
-                <SecondaryButton
-                  type="button"
-                  onClick={() => setSubmitTarget(null)}
-                >
-                  Cancel
-                </SecondaryButton>
-                <PrimaryButton type="submit" disabled={submittingAssignment}>
-                  {submittingAssignment ? "Submitting..." : "Submit Assignment"}
-                </PrimaryButton>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <SubmitAssignmentDialog
+          assignment={submitTarget}
+          onClose={() => setSubmitTarget(null)}
+          onSubmitted={() => reload(true)}
+        />
       </DashboardShell>
     </DashboardRouteGuard>
   );

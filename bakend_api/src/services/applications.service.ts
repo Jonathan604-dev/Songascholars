@@ -20,7 +20,9 @@ import {
 } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
 import { calculateAgeYears } from "../validators/auth.validator.js";
+import { createCourseCohort, findCourseCohort } from "./course-cohort.js";
 import { cacheService, forgetSignIns } from "./cache.service.js";
+import { notifyUsers } from "./notifications.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export type ApplicationStatus =
@@ -148,10 +150,12 @@ export async function createApplicationDraft(
     id: string;
     program_id: string;
     status: string;
+    opens_at: string | Date | null;
+    deadline: string | Date | null;
     age_min: number;
     age_max: number;
   }>(
-    "SELECT id, program_id, status, age_min, age_max FROM opportunities WHERE id = $1",
+    "SELECT id, program_id, status, opens_at, deadline, age_min, age_max FROM opportunities WHERE id = $1",
     [opportunityId]
   );
   const opp = oppRes.rows[0];
@@ -162,6 +166,13 @@ export async function createApplicationDraft(
     throw new ValidationError(
       "Applications can only be started for open or closing-soon opportunities"
     );
+  }
+
+  if (opp.opens_at && new Date(opp.opens_at) > new Date()) {
+    throw new ValidationError("This course is not open for applications yet.");
+  }
+  if (opp.deadline && new Date(opp.deadline) < new Date()) {
+    throw new ValidationError("The last day to apply for this course has passed.");
   }
 
   // Enforce age 15-35 if user profile has date_of_birth
@@ -231,6 +242,7 @@ export async function createApplicationDraft(
     return row;
   });
 
+  cacheService.invalidatePrefix(`learning:student:${user.id}`);
   return created;
 }
 
@@ -442,18 +454,21 @@ export async function submitApplication(
     typeof app.personal_info?.dateOfBirth === "string"
       ? app.personal_info.dateOfBirth
       : null;
+  // The form and the profile can differ. The younger age decides, so typing an
+  // older age in the form does not remove the need for a guardian's consent.
   let dobToCheck = personalDob;
-  if (!dobToCheck) {
+  {
     const userRes = await query<{ date_of_birth: string | Date | null }>(
       "SELECT date_of_birth FROM users WHERE id = $1",
       [user.id]
     );
     const dbDob = userRes.rows[0]?.date_of_birth;
     if (dbDob) {
-      dobToCheck =
+      const profileDob =
         dbDob instanceof Date
           ? dbDob.toISOString().slice(0, 10)
           : String(dbDob).slice(0, 10);
+      if (!dobToCheck || profileDob > dobToCheck) dobToCheck = profileDob;
     }
   }
 
@@ -857,11 +872,36 @@ export async function applyApplicationDecision(
   return { id: app.id, status: input.status };
 }
 
+async function courseClassId(
+  tx: Pick<QueryExecutor, "query">,
+  courseId: string,
+  applicantId: string
+): Promise<string> {
+  // Locking the course stops two people from creating its class at the same time.
+  const courseRes = await tx.query<{
+    id: string;
+    title: string;
+    activity_id: string;
+    location: string | null;
+    course_meta_json: Record<string, unknown> | null;
+  }>(
+    `SELECT id, title, activity_id, location, course_meta_json
+     FROM opportunities WHERE id = $1 FOR UPDATE`,
+    [courseId]
+  );
+  const course = courseRes.rows[0];
+  if (!course) throw new NotFoundError("Course not found");
+  const cohort =
+    (await findCourseCohort(tx, course.id, applicantId)) ?? (await createCourseCohort(tx, course));
+  return cohort.id;
+}
+
 export async function enrollAcceptedApplicant(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined,
   applicationId: string,
-  cohortId: string
+  /** Without a class, the applicant joins the course's own class. */
+  cohortId?: string
 ) {
   const { transaction } = getDeps();
 
@@ -870,9 +910,10 @@ export async function enrollAcceptedApplicant(
       id: string;
       applicant_id: string;
       program_id: string;
+      opportunity_id: string;
       status: ApplicationStatus;
     }>(
-      "SELECT id, applicant_id, program_id, status FROM applications WHERE id = $1 FOR UPDATE",
+      "SELECT id, applicant_id, program_id, opportunity_id, status FROM applications WHERE id = $1 FOR UPDATE",
       [applicationId]
     );
     const app = appRes.rows[0];
@@ -880,12 +921,19 @@ export async function enrollAcceptedApplicant(
     assertReviewerProgramScope(user, scope, app.program_id);
     assertTransitionAllowed(app.status, "enrolled");
 
-    const cohortRes = await tx.query<{ id: string; capacity: number }>(
-      "SELECT id, capacity FROM cohorts WHERE id = $1 FOR UPDATE",
-      [cohortId]
+    const cohortRes = await tx.query<{ id: string; capacity: number; program_id: string }>(
+      `SELECT c.id, c.capacity, pa.program_id
+       FROM cohorts c
+       INNER JOIN program_activities pa ON pa.id = c.activity_id
+       WHERE c.id = $1
+       FOR UPDATE OF c`,
+      [cohortId ?? (await courseClassId(tx, app.opportunity_id, app.applicant_id))]
     );
     const cohort = cohortRes.rows[0];
     if (!cohort) throw new NotFoundError("Target cohort not found");
+    if (cohort.program_id !== app.program_id) {
+      throw new ValidationError("This class belongs to another program.");
+    }
 
     const countRes = await tx.query<{ count: number }>(
       "SELECT COUNT(*)::int AS count FROM enrollments WHERE cohort_id = $1 AND status = 'active'",
@@ -900,10 +948,13 @@ export async function enrollAcceptedApplicant(
       `
         INSERT INTO enrollments (participant_id, cohort_id, status, progress_percent)
         VALUES ($1, $2, 'active', 0)
+        ON CONFLICT (participant_id, cohort_id) DO UPDATE SET status = 'active', updated_at = NOW()
+        WHERE enrollments.status = 'withdrawn'
         RETURNING id
       `,
       [app.applicant_id, cohort.id]
     );
+    if (!enrollRes.rows[0]) throw new ConflictError("This learner is already in the class.");
 
     await tx.query(
       "UPDATE applications SET status = 'enrolled', updated_at = NOW() WHERE id = $1",
@@ -931,7 +982,7 @@ export async function enrollAcceptedApplicant(
     await tx.query(
       `
         INSERT INTO notifications (user_id, title, body, category, link)
-        VALUES ($1, 'Welcome to your Songa cohort!', 'Your enrollment is confirmed. Access your participant portal now.', 'Training', '/participant')
+        VALUES ($1, 'You are in!', 'Your place is confirmed. Open My Courses to start learning.', 'Training', '/applicant/my-courses')
       `,
       [app.applicant_id]
     );
@@ -955,6 +1006,7 @@ export async function enrollAcceptedApplicant(
   // The applicant may have become a participant.
   forgetSignIns();
 
+  realtimeService.joinCohortRoom(result.applicantId, result.cohortId);
   realtimeService.broadcastInvalidation({
     rooms: [`user:${result.applicantId}`, `cohort:${result.cohortId}`],
     entity: "applications",
@@ -982,7 +1034,11 @@ export async function getOwnProfile(userId: string) {
   const res = await query(
     `
       SELECT id, first_name, last_name, email, phone, country, date_of_birth,
-             role, status, education_level, school_or_institution, bio, created_at
+             role, status, education_level, school_or_institution, bio, avatar_url, created_at,
+             (SELECT MAX(al.created_at) FROM audit_logs al
+              WHERE al.user_id = users.id
+                AND al.action = 'account_deletion_requested'
+                AND al.created_at > NOW() - INTERVAL '30 days') AS deletion_requested_at
       FROM users
       WHERE id = $1
     `,
@@ -1003,6 +1059,7 @@ export async function updateOwnProfile(
     educationLevel?: string;
     schoolOrInstitution?: string;
     bio?: string;
+    avatarUrl?: string;
   }
 ) {
   const { query } = getDeps();
@@ -1016,10 +1073,11 @@ export async function updateOwnProfile(
           education_level = COALESCE($5, education_level),
           school_or_institution = COALESCE($6, school_or_institution),
           bio = COALESCE($7, bio),
+          avatar_url = NULLIF(COALESCE($8, avatar_url), ''),
           updated_at = NOW()
-      WHERE id = $8
+      WHERE id = $9
       RETURNING id, first_name, last_name, email, phone, country, role, status,
-                education_level, school_or_institution, bio, updated_at
+                education_level, school_or_institution, bio, avatar_url, updated_at
     `,
     [
       patch.firstName ?? null,
@@ -1029,11 +1087,76 @@ export async function updateOwnProfile(
       patch.educationLevel ?? null,
       patch.schoolOrInstitution ?? null,
       patch.bio ?? null,
+      patch.avatarUrl ?? null,
       userId,
     ]
   );
   cacheService.invalidatePrefix("coordinator:");
   return res.rows[0];
+}
+
+/** Tells the administrators that someone wants their account deleted. The account itself is not changed. */
+export async function requestAccountDeletion(userId: string) {
+  const { query } = getDeps();
+  const userRes = await query<{
+    first_name: string;
+    last_name: string;
+    email: string;
+    requested_at: string | Date | null;
+  }>(
+    `
+      SELECT first_name, last_name, email,
+             (SELECT MAX(al.created_at) FROM audit_logs al
+              WHERE al.user_id = users.id
+                AND al.action = 'account_deletion_requested'
+                AND al.created_at > NOW() - INTERVAL '30 days') AS requested_at
+      FROM users
+      WHERE id = $1
+    `,
+    [userId]
+  );
+  const person = userRes.rows[0];
+  if (!person) throw new NotFoundError("User not found");
+  if (person.requested_at) {
+    return {
+      requestedAt: new Date(person.requested_at).toISOString(),
+      alreadyRequested: true,
+    };
+  }
+
+  const name = `${person.first_name} ${person.last_name}`.trim();
+  const logRes = await query<{ created_at: string | Date }>(
+    `
+      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+      VALUES ($1, 'account_deletion_requested', 'users', $2, $3, 'success')
+      RETURNING created_at
+    `,
+    [userId, userId, `${name} asked for their account to be deleted`]
+  );
+
+  const adminRes = await query<{ id: string; role: string }>(
+    "SELECT id, role::text AS role FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active'"
+  );
+  for (const [role, link] of [
+    ["admin", "/admin/users"],
+    ["super_admin", "/super-admin/users"],
+  ] as const) {
+    await notifyUsers(
+      query,
+      adminRes.rows.filter((r) => r.role === role).map((r) => r.id),
+      {
+        title: "Account deletion request",
+        body: `${name} (${person.email}) asked for their account to be deleted.`,
+        category: "Account",
+        link,
+      }
+    );
+  }
+
+  return {
+    requestedAt: new Date(logRes.rows[0]?.created_at ?? Date.now()).toISOString(),
+    alreadyRequested: false,
+  };
 }
 
 export async function changeOwnPassword(
@@ -1062,9 +1185,9 @@ export async function changeOwnPassword(
   await query(
     `
       INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-      VALUES ($1, 'password_changed', 'auth', $1, 'User updated own account password', 'success')
+      VALUES ($1, 'password_changed', 'auth', $2, 'User updated own account password', 'success')
     `,
-    [userId]
+    [userId, userId]
   );
 
   return { ok: true };
@@ -1307,36 +1430,4 @@ export async function markAllNotificationsRead(userId: string) {
     [userId]
   );
   return { markedAllRead: true };
-}
-
-export async function createSupportTicket(
-  user: AuthenticatedRequestUser,
-  input: { subject: string; message: string }
-) {
-  const { query } = getDeps();
-  const userRes = await query<{ first_name: string; last_name: string; phone: string | null }>(
-    "SELECT first_name, last_name, phone FROM users WHERE id = $1",
-    [user.id]
-  );
-  const fullName = userRes.rows[0]
-    ? `${userRes.rows[0].first_name} ${userRes.rows[0].last_name}`
-    : user.email;
-
-  const res = await query<{ id: string }>(
-    `
-      INSERT INTO contact_messages (name, email, phone, subject, message, topic, status)
-      VALUES ($1, $2, $3, $4, $5, 'Support', 'new')
-      RETURNING id
-    `,
-    [fullName, user.email, userRes.rows[0]?.phone ?? null, input.subject, input.message]
-  );
-
-  realtimeService.broadcastInvalidation({
-    rooms: ["role:admin", "role:coordinator"],
-    entity: "cms",
-    scope: "role",
-    domainEvent: SOCKET_EVENTS.CMS_UPDATED,
-  });
-
-  return { ticketId: res.rows[0]?.id, status: "new" as const };
 }

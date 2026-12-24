@@ -10,7 +10,7 @@ import { DataTable } from "@/components/shared/DataTable";
 import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { FileUploadSimulated } from "@/components/forms/FileUploadSimulated";
+import { FileUpload } from "@/components/forms/FileUpload";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -252,7 +252,7 @@ export default function FinanceDocumentsPage() {
                 </div>
 
                 <FormField id="doc-up" label="File">
-                  <FileUploadSimulated
+                  <FileUpload
                     ownerId={user?.id ?? "usr_demo_finance"}
                     category={docCategory}
                     documents={stagedDocs}

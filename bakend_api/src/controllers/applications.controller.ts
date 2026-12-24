@@ -7,7 +7,6 @@ import {
   applyApplicationDecision,
   changeOwnPassword,
   createApplicationDraft,
-  createSupportTicket,
   enrollAcceptedApplicant,
   getApplicationById,
   getOwnProfile,
@@ -18,12 +17,14 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   recommendApplication,
+  requestAccountDeletion,
   submitApplication,
   updateApplicationDraft,
   updateOwnProfile,
   updateOwnSettings,
   withdrawApplication,
 } from "../services/applications.service.js";
+import { createSupportTicket } from "../services/support.service.js";
 import { UnauthorizedError } from "../utils/errors.js";
 
 function requireAuth(req: Request): AuthorizedRequest {
@@ -263,6 +264,19 @@ export async function updateOwnProfileController(
     const authReq = requireAuth(req);
     const updated = await updateOwnProfile(authReq.user!.id, req.body);
     res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function requestAccountDeletionController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authReq = requireAuth(req);
+    res.status(201).json(await requestAccountDeletion(authReq.user!.id));
   } catch (err) {
     next(err);
   }

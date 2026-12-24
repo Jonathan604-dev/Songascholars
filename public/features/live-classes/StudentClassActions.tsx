@@ -4,7 +4,9 @@ import * as React from "react";
 import { ExternalLink, PlayCircle } from "lucide-react";
 import { toast } from "sonner";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
+import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { isClassNow, isUpcomingClass } from "@/features/student/learner-data";
 import type { StudentSessionItem } from "@/features/student/useStudentWorkspace";
 import { liveClassesApi } from "@/lib/api/live-classes-api";
 import { resolveMediaPlayer } from "@/lib/utils/media-player";
@@ -12,15 +14,20 @@ import { resolveMediaPlayer } from "@/lib/utils/media-player";
 /** Book, join and watch buttons for one live class. */
 export function StudentClassActions({
   session: s,
+  now = new Date(),
   onChanged,
 }: {
   session: StudentSessionItem;
+  /** Pass a ticking time, so the buttons change when the class starts and ends. */
+  now?: Date;
   onChanged: () => Promise<unknown>;
 }) {
   const [busy, setBusy] = React.useState(false);
   const live = s.live ?? null;
-  const upcoming = s.status === "scheduled" || s.status === "rescheduled";
-  const canBook = upcoming && Boolean(live?.bookingOpen) && !live?.started;
+  const [askCancel, setAskCancel] = React.useState(false);
+  const upcoming = isUpcomingClass(s, now);
+  const started = Boolean(live?.started) || isClassNow(s, now);
+  const canBook = upcoming && Boolean(live?.bookingOpen) && !started;
   const left = live?.seats ? Math.max(0, live.seats - live.booked) : null;
 
   const change = async (book: boolean) => {
@@ -44,7 +51,7 @@ export function StudentClassActions({
           <PrimaryButton size="sm" asChild>
             <a href={s.meetingLink} target="_blank" rel="noreferrer">
               <ExternalLink className="h-4 w-4" />
-              <span>Join Meeting</span>
+              <span>Join class</span>
             </a>
           </PrimaryButton>
         )}
@@ -54,7 +61,7 @@ export function StudentClassActions({
               type="button"
               size="sm"
               loading={busy}
-              onClick={() => void change(false)}
+              onClick={() => setAskCancel(true)}
             >
               Cancel my place
             </SecondaryButton>
@@ -72,16 +79,25 @@ export function StudentClassActions({
         {live?.recordingUrl && <RecordingButton title={s.title} url={live.recordingUrl} />}
       </div>
       {upcoming && live?.bookingOpen && (
-        <p className="text-xs text-[#64748B]">
+        <p className="text-xs text-[#64748B] dark:text-slate-400">
           {live.mine
             ? "You have a place"
-            : live.started
+            : started
               ? "Booking is closed"
               : left === null
                 ? "Book to get the meeting link"
                 : `${left} ${left === 1 ? "place" : "places"} left`}
         </p>
       )}
+      <ConfirmationDialog
+        open={askCancel}
+        onOpenChange={setAskCancel}
+        title="Cancel your place?"
+        description={`Another student can take your place in "${s.title}".`}
+        confirmLabel="Yes, cancel it"
+        cancelLabel="Keep my place"
+        onConfirm={() => change(false)}
+      />
     </div>
   );
 }

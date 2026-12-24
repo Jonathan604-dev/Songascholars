@@ -299,7 +299,7 @@ export default function CoordinatorDashboardPage() {
                       {stats?.pendingReviews ?? 0} pending · {stats?.acceptedCount ?? 0} accepted
                     </p>
                   </div>
-                  <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#14265B] text-white">
+                  <span className="flex h-10 w-10 max-sm:hidden sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#14265B] text-white">
                     <FileCheck className="h-5 w-5" />
                   </span>
                 </CardContent>
@@ -318,7 +318,7 @@ export default function CoordinatorDashboardPage() {
                       {stats?.activeParticipants ?? 0} active · {stats?.averageProgressPercent ?? 0}% avg progress
                     </p>
                   </div>
-                  <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#EF863E] text-white">
+                  <span className="flex h-10 w-10 max-sm:hidden sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#EF863E] text-white">
                     <GraduationCap className="h-5 w-5" />
                   </span>
                 </CardContent>
@@ -337,7 +337,7 @@ export default function CoordinatorDashboardPage() {
                       {stats?.activeCohorts ?? 0} active · {stats?.assignedMentorsCount ?? 0} mentors
                     </p>
                   </div>
-                  <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#047857] text-white">
+                  <span className="flex h-10 w-10 max-sm:hidden sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#047857] text-white">
                     <Users className="h-5 w-5" />
                   </span>
                 </CardContent>
@@ -356,7 +356,7 @@ export default function CoordinatorDashboardPage() {
                       {stats?.completedSessionsCount ?? 0} completed · {stats?.attendanceRatePercent ?? 0}% attendance
                     </p>
                   </div>
-                  <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#1D4ED8] text-white">
+                  <span className="flex h-10 w-10 max-sm:hidden sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#1D4ED8] text-white">
                     <Calendar className="h-5 w-5" />
                   </span>
                 </CardContent>

@@ -35,6 +35,7 @@ export interface SafeUserProfile {
   educationLevel: string | null;
   schoolOrInstitution: string | null;
   bio: string | null;
+  avatarUrl: string | null;
   lastLoginAt: string | null;
   createdAt: string;
 }
@@ -53,6 +54,7 @@ interface DbUserRow {
   education_level: string | null;
   school_or_institution: string | null;
   bio: string | null;
+  avatar_url?: string | null;
   failed_login_attempts: number;
   locked_until: string | Date | null;
   last_login_at: string | Date | null;
@@ -106,6 +108,7 @@ function toSafeUser(row: DbUserRow): SafeUserProfile {
     educationLevel: row.education_level,
     schoolOrInstitution: row.school_or_institution,
     bio: row.bio,
+    avatarUrl: row.avatar_url ?? null,
     lastLoginAt: row.last_login_at
       ? new Date(row.last_login_at).toISOString()
       : null,

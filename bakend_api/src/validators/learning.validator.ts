@@ -427,8 +427,8 @@ export const createAnnouncementBodySchema = z
 export const sendDirectMessageBodySchema = z
   .object({
     recipientId: uuidSchema,
-    subject: z.string().trim().min(2).max(240),
-    body: z.string().trim().min(2).max(4000),
+    subject: z.string().trim().min(2).max(240).optional(),
+    body: z.string().trim().min(1).max(4000),
   })
   .strict();
 

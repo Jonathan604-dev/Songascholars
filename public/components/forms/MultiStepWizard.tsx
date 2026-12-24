@@ -51,7 +51,18 @@ export function MultiStepWizard({
   return (
     <div className="space-y-6">
       <nav aria-label="Progress steps">
-        <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="sm:hidden">
+          <p className="text-sm font-bold text-[#14265B]">
+            Step {currentStep + 1} of {steps.length}: {steps[currentStep]?.title}
+          </p>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#E5E7EB]">
+            <div
+              className="h-full rounded-full bg-[#EF863E]"
+              style={{ width: `${((currentStep + 1) / steps.length) * 100}%` }}
+            />
+          </div>
+        </div>
+        <ol className="hidden gap-2 sm:grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
           {steps.map((step, idx) => {
             const done = idx < currentStep;
             const active = idx === currentStep;
@@ -86,12 +97,12 @@ export function MultiStepWizard({
         </ol>
       </nav>
 
-      <div className="rounded-[12px] border border-[#E5E7EB] bg-white p-5 sm:p-6 shadow-sm">
+      <div className="rounded-[12px] border border-[#E5E7EB] bg-white p-4 sm:p-6 shadow-sm">
         {children}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 max-sm:*:flex-1">
           <Button
             type="button"
             variant="outline"

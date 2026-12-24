@@ -11,8 +11,6 @@ import {
   Clock,
   LogOut,
   Moon,
-  Radio,
-  RefreshCw,
   ShieldCheck,
   Sun,
   Trash2,
@@ -46,22 +44,18 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { auditService, notificationsService, usersService } from "@/lib/services";
+import { useNotifications } from "@/features/notifications/useNotifications";
+import { usersService } from "@/lib/services";
 import {
   liveAuthApi,
-  liveNotificationsApi,
   liveProfileApi,
 } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
-import {
-  subscribeCacheInvalidation,
-  subscribeLiveNotifications,
-} from "@/lib/realtime/socket-client";
 import { ROLES_CONFIG } from "@/lib/config/roles.config";
 import { siteConfig } from "@/lib/config/site.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { ALL_COUNTRIES } from "@/lib/utils/countries";
-import { formatDateTime } from "@/lib/utils/formatters";
+import { formatDateTime, formatPersonName } from "@/lib/utils/formatters";
 import { passwordSchema } from "@/lib/validations";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -69,17 +63,7 @@ import {
   getStoredThemeMode,
   type ThemeMode,
 } from "@/lib/utils/theme";
-import type { Notification, RoleKey } from "@/types";
-
-const NOTIFICATION_CATEGORIES: ("All" | Notification["category"])[] = [
-  "All",
-  "Application",
-  "Training",
-  "Event",
-  "System",
-  "Message",
-  "Finance",
-];
+import type { RoleKey } from "@/types";
 
 function NotificationsSkeleton() {
   return (
@@ -113,81 +97,17 @@ function NotificationsSkeleton() {
 export function SharedNotificationsPage({ role }: { role: RoleKey }) {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const [category, setCategory] = React.useState<"All" | Notification["category"]>("All");
+  const {
+    items: userNotifications,
+    loading,
+    failed,
+    markRead,
+    markAllRead,
+  } = useNotifications();
+  const [category, setCategory] = React.useState<string>("All");
   const [unreadOnly, setUnreadOnly] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = React.useState<Date | null>(null);
   const [markingAll, setMarkingAll] = React.useState(false);
-  const [markingId, setMarkingId] = React.useState<string | null>(null);
-
-  const syncNotifications = React.useCallback(
-    async (skipCache = false) => {
-      if (!user?.id || siteConfig.demoMode) {
-        setLoading(false);
-        return;
-      }
-      if (skipCache) setRefreshing(true);
-      try {
-        const res = await liveNotificationsApi.list<{
-          items?: Array<Record<string, unknown>>;
-        }>(user.id, skipCache);
-        const rows = Array.isArray(res?.items) ? res.items : [];
-        const mapped: Notification[] = rows.map((n) => ({
-          id: String(n.id),
-          userId: String(n.user_id ?? n.userId ?? user.id),
-          title: String(n.title ?? "Notification"),
-          body: String(n.body ?? ""),
-          category: (n.category as Notification["category"]) ?? "System",
-          read: Boolean(n.read_at ?? n.read),
-          link: n.link ? String(n.link) : undefined,
-          createdAt: String(n.created_at ?? n.createdAt ?? new Date().toISOString()),
-        }));
-        useDemoStore.getState().updateDb((prev) => ({
-          ...prev,
-          notifications: mapped,
-        }));
-        setLastSyncedAt(new Date());
-      } catch (err) {
-        if (skipCache) {
-          toast.error(
-            err instanceof Error ? err.message : "Failed to refresh notifications."
-          );
-        }
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [user?.id]
-  );
-
-  React.useEffect(() => {
-    void syncNotifications(false);
-  }, [syncNotifications]);
-
-  React.useEffect(() => {
-    const unsubNotif = subscribeLiveNotifications(() => {
-      void syncNotifications(true);
-    });
-    const unsubCache = subscribeCacheInvalidation((payload) => {
-      if (payload.entity === "notifications") {
-        void syncNotifications(true);
-      }
-    });
-    return () => {
-      unsubNotif();
-      unsubCache();
-    };
-  }, [syncNotifications]);
-
-  const userNotifications = React.useMemo(() => {
-    return state.db.notifications.filter(
-      (n) =>
-        n.userId === user?.id &&
-        (state.notificationPreferences[n.category] ?? true)
-    );
-  }, [state.db.notifications, state.notificationPreferences, user?.id]);
+  const filters = ["All", ...new Set(userNotifications.map((n) => String(n.category)))];
 
   const items = React.useMemo(() => {
     return userNotifications
@@ -219,18 +139,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                   onClick={async () => {
                     setMarkingAll(true);
                     try {
-                      if (!siteConfig.demoMode) {
-                        await liveNotificationsApi.markAllRead();
-                        await invalidateEntityCache("notifications");
-                      }
-                      await notificationsService.markAllRead(user.id);
-                      toast.success("All notifications marked as read.");
-                    } catch (err) {
-                      toast.error(
-                        err instanceof Error
-                          ? err.message
-                          : "Could not mark all notifications as read."
-                      );
+                      await markAllRead();
                     } finally {
                       setMarkingAll(false);
                     }
@@ -248,13 +157,13 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Total Notifications
+                      All
                     </p>
                     <p className="mt-1 font-serif text-3xl font-bold text-[#14265B]">
                       {totalCount}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      All active categories
+                      Notifications you received
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
@@ -273,7 +182,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                       {totalUnreadCount}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      Requiring your attention
+                      New for you
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
@@ -292,7 +201,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                       {totalReadCount}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      Reviewed alerts
+                      Already opened
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
@@ -305,7 +214,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
             {/* Category & Unread Filters */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-1.5">
-                {NOTIFICATION_CATEGORIES.map((cat) => (
+                {filters.map((cat) => (
                   <button
                     key={cat}
                     type="button"
@@ -337,8 +246,12 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
 
             {items.length === 0 ? (
               <EmptyState
-                title="No notifications in this view"
-                description="Updates from applications, sessions, and system events will appear here in real time."
+                title={failed ? "Could not load your notifications" : "Nothing here yet"}
+                description={
+                  failed
+                    ? "Check your internet connection. We will try again when it comes back."
+                    : "News about your applications, classes and messages will show here."
+                }
               />
             ) : (
               <div className="space-y-2.5">
@@ -367,7 +280,9 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                       <div className="flex items-center gap-2 shrink-0">
                         {item.link && (
                           <SecondaryButton size="sm" asChild>
-                            <Link href={item.link}>Open</Link>
+                            <Link href={item.link} onClick={() => void markRead(item.id)}>
+                              Open
+                            </Link>
                           </SecondaryButton>
                         )}
                         {!item.read && (
@@ -375,25 +290,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={markingId === item.id}
-                            onClick={async () => {
-                              setMarkingId(item.id);
-                              try {
-                                if (!siteConfig.demoMode) {
-                                  await liveNotificationsApi.markRead(item.id);
-                                  await invalidateEntityCache("notifications");
-                                }
-                                await notificationsService.markRead(item.id);
-                              } catch (err) {
-                                toast.error(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Could not mark notification as read."
-                                );
-                              } finally {
-                                setMarkingId(null);
-                              }
-                            }}
+                            onClick={() => void markRead(item.id)}
                           >
                             Mark read
                           </Button>
@@ -411,8 +308,34 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
   );
 }
 
+/** Makes a small square picture so it can be saved with the account. */
+async function toProfilePhoto(file: File): Promise<string> {
+  const picture = await createImageBitmap(file).catch(() => {
+    throw new Error("Please choose a PNG or JPG photo.");
+  });
+  const side = Math.min(picture.width, picture.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("This browser cannot prepare the photo.");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.drawImage(
+    picture,
+    (picture.width - side) / 2,
+    (picture.height - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    256,
+    256
+  );
+  picture.close();
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
 export function SharedProfilePage({ role }: { role: RoleKey }) {
-  const router = useRouter();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
 
@@ -425,10 +348,10 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
   );
   const [school, setSchool] = React.useState(user?.schoolOrInstitution ?? "");
   const [avatarPreview, setAvatarPreview] = React.useState(user?.avatarUrl ?? "");
+  const [savingPhoto, setSavingPhoto] = React.useState(false);
+  const [deletionRequestedAt, setDeletionRequestedAt] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [loadingProfile, setLoadingProfile] = React.useState(true);
-  const [refreshingProfile, setRefreshingProfile] = React.useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = React.useState<Date | null>(null);
 
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
@@ -439,12 +362,11 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const syncProfile = React.useCallback(
-    async (manual = false) => {
+    async () => {
       if (siteConfig.demoMode || !user?.id) {
         setLoadingProfile(false);
         return;
       }
-      if (manual) setRefreshingProfile(true);
       try {
         const p = await liveProfileApi.getProfile();
         if (!p) return;
@@ -454,7 +376,8 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
         setCountry(p.country ?? "Rwanda");
         setEducationLevel(p.education_level ?? "");
         setSchool(p.school_or_institution ?? "");
-        setLastSyncedAt(new Date());
+        setAvatarPreview(p.avatar_url ?? "");
+        setDeletionRequestedAt(p.deletion_requested_at ?? null);
         useDemoStore.getState().updateDb((prev) => ({
           ...prev,
           users: prev.users.map((u) =>
@@ -467,19 +390,17 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                   country: p.country ?? u.country,
                   educationLevel: p.education_level ?? "",
                   schoolOrInstitution: p.school_or_institution ?? "",
+                  avatarUrl: p.avatar_url ?? undefined,
                 }
               : u
           ),
         }));
       } catch (err) {
-        if (manual) {
-          toast.error(
-            err instanceof Error ? err.message : "Could not refresh profile."
-          );
-        }
+        toast.error(
+          err instanceof Error ? err.message : "Could not load your profile."
+        );
       } finally {
         setLoadingProfile(false);
-        setRefreshingProfile(false);
       }
     },
     [user?.id]
@@ -487,23 +408,48 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
 
   // Hydrate real profile directly from Neon PostgreSQL on mount
   React.useEffect(() => {
-    void syncProfile(false);
+    void syncProfile();
   }, [syncProfile]);
 
-  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select a PNG or JPG image.");
-      return;
+  const savePhoto = async (photo: string) => {
+    if (!user) return;
+    if (!siteConfig.demoMode) {
+      await liveProfileApi.updateProfile({ avatarUrl: photo });
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setAvatarPreview(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setAvatarPreview(photo);
+    useDemoStore.getState().updateDb((prev) => ({
+      ...prev,
+      users: prev.users.map((u) =>
+        u.id === user.id ? { ...u, avatarUrl: photo || undefined } : u
+      ),
+    }));
+  };
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setSavingPhoto(true);
+    try {
+      await savePhoto(await toProfilePhoto(file));
+      toast.success("Photo saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save your photo.");
+    } finally {
+      setSavingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setSavingPhoto(true);
+    try {
+      await savePhoto("");
+      toast.success("Photo removed.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove your photo.");
+    } finally {
+      setSavingPhoto(false);
+    }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -538,7 +484,6 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                   educationLevel: updated.education_level ?? educationLevel.trim(),
                   schoolOrInstitution:
                     updated.school_or_institution ?? school.trim(),
-                  avatarUrl: avatarPreview || u.avatarUrl,
                 }
               : u
           ),
@@ -627,7 +572,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <CardTitle>
-                      {firstName} {lastName}
+                      {formatPersonName(firstName, lastName)}
                     </CardTitle>
                     <Badge variant="outline">
                       {ROLES_CONFIG[role]?.shortLabel ?? role}
@@ -640,18 +585,31 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg"
-                  onChange={handleAvatarChange}
+                  accept="image/png,image/jpeg,image/webp"
+                  aria-label="Choose a profile photo"
+                  onChange={(e) => void handleAvatarChange(e)}
                   className="sr-only"
                 />
                 <SecondaryButton
                   type="button"
                   size="sm"
+                  loading={savingPhoto}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload className="h-4 w-4" />
-                  <span>Upload photo</span>
+                  <span>{avatarPreview ? "Change photo" : "Upload photo"}</span>
                 </SecondaryButton>
+                {avatarPreview && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={savingPhoto}
+                    onClick={() => void handleRemovePhoto()}
+                  >
+                    Remove
+                  </Button>
+                )}
               </div>
             </CardHeader>
 
@@ -780,10 +738,12 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           <Card className="border-[#B91C1C]/30">
             <CardHeader>
               <CardTitle className="text-[#B91C1C]">
-                Account Deactivation Request
+                Delete My Account
               </CardTitle>
               <CardDescription>
-                Requests deactivation of this platform account session.
+                {deletionRequestedAt
+                  ? `You asked for this on ${formatDateTime(deletionRequestedAt)}. An administrator will contact you by email.`
+                  : "Ask an administrator to delete your account. You can keep using it until they do."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -791,10 +751,11 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 type="button"
                 variant="destructive"
                 size="sm"
+                disabled={Boolean(deletionRequestedAt)}
                 onClick={() => setDeleteConfirmOpen(true)}
               >
                 <Trash2 className="h-4 w-4" />
-                <span>Request account deletion</span>
+                <span>{deletionRequestedAt ? "Request sent" : "Ask to delete my account"}</span>
               </Button>
             </CardContent>
           </Card>
@@ -805,28 +766,20 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           open={deleteConfirmOpen}
           onOpenChange={setDeleteConfirmOpen}
           variant="destructive"
-          title="Confirm account deactivation request?"
-          description="Your session will be signed out and the request will be recorded."
-          confirmLabel="Confirm request"
+          title="Ask to delete your account?"
+          description="An administrator will get your request. Your account, courses and certificates stay until they delete them."
+          confirmLabel="Send request"
           onConfirm={async () => {
-            if (!siteConfig.demoMode) {
-              try {
-                await liveAuthApi.logout();
-              } catch {
-                // Proceed to local sign-out
-              }
-            } else if (user) {
-              auditService.log({
-                userId: user.id,
-                action: "delete",
-                module: "users",
-                description: `Account deactivation request submitted for ${user.email}`,
-                status: "success",
-              });
+            try {
+              const res = await liveProfileApi.requestDeletion();
+              setDeletionRequestedAt(res.requestedAt);
+              setDeleteConfirmOpen(false);
+              toast.success("Your request was sent to the administrators.");
+            } catch (err) {
+              toast.error(
+                err instanceof Error ? err.message : "Could not send your request."
+              );
             }
-            state.setSession(null);
-            toast.success("Account deactivation request submitted.");
-            router.push("/login");
           }}
         />
       </DashboardShell>
@@ -834,22 +787,34 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
   );
 }
 
+const NOTIFICATION_CATEGORIES = [
+  "Application",
+  "Training",
+  "Event",
+  "System",
+  "Message",
+  "Finance",
+] as const;
+
+const CATEGORY_TEXT: Record<(typeof NOTIFICATION_CATEGORIES)[number], [string, string]> = {
+  Application: ["Applications", "News about applications you sent or look after"],
+  Training: ["Classes and lessons", "New lessons, quizzes, assignments and live classes"],
+  Event: ["Events", "News about events"],
+  System: ["Account", "News about your account and this website"],
+  Message: ["Messages", "When someone sends you a message"],
+  Finance: ["Finance", "News about payments and budgets"],
+};
+
 export function SharedSettingsPage({ role }: { role: RoleKey }) {
   const router = useRouter();
   const state = useDemoStore();
-  const categories = [
-    "Application",
-    "Training",
-    "Event",
-    "System",
-    "Message",
-    "Finance",
-  ] as const;
+  // Learners never get finance notifications.
+  const categories = NOTIFICATION_CATEGORIES.filter(
+    (cat) => cat !== "Finance" || role !== "applicant"
+  );
 
   const [loading, setLoading] = React.useState(!siteConfig.demoMode);
-  const [refreshing, setRefreshing] = React.useState(false);
   const [savingKey, setSavingKey] = React.useState<string | null>(null);
-  const [emailDigestEnabled, setEmailDigestEnabled] = React.useState(true);
   const [themeMode, setThemeMode] = React.useState<ThemeMode>(() =>
     getStoredThemeMode()
   );
@@ -863,12 +828,11 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
   } | null>(null);
   const [logoutAllConfirmOpen, setLogoutAllConfirmOpen] = React.useState(false);
 
-  const syncSettings = React.useCallback(async (manual = false) => {
+  const syncSettings = React.useCallback(async () => {
     if (siteConfig.demoMode) {
       setLoading(false);
       return;
     }
-    if (manual) setRefreshing(true);
     try {
       const res = await liveProfileApi.getSettings();
       if (!res) return;
@@ -880,28 +844,24 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
       }
       state.setCompactTables(prefs.compactTables);
       state.setReducedMotionPreference(prefs.reducedMotion);
-      setEmailDigestEnabled(prefs.emailDigestEnabled);
       const nextTheme: ThemeMode = prefs.themeMode === "dark" ? "dark" : "light";
       setThemeMode(nextTheme);
       applyThemeMode(nextTheme);
       setUpdatedAt(prefs.updatedAt);
       setAccountInfo(res.account ?? null);
     } catch (err) {
-      if (manual) {
-        toast.error(
-          err instanceof Error ? err.message : "Could not refresh settings."
-        );
-      }
+      toast.error(
+        err instanceof Error ? err.message : "Could not load your settings."
+      );
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Hydrate real settings and active sessions from Neon PostgreSQL
   React.useEffect(() => {
-    void syncSettings(false);
+    void syncSettings();
   }, [syncSettings]);
 
   const persistSetting = async (
@@ -956,10 +916,9 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <CardTitle>Notification Preferences</CardTitle>
+                    <CardTitle>Notifications</CardTitle>
                     <CardDescription>
-                      Choose which real-time notification categories appear in your
-                      inbox. Changes save by themselves.
+                      Choose what you want to hear about. Changes save by themselves.
                     </CardDescription>
                   </div>
                   {updatedAt && (
@@ -978,10 +937,10 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                   >
                     <div>
                       <p className="text-sm font-bold text-[#14265B]">
-                        {cat} notifications
+                        {CATEGORY_TEXT[cat][0]}
                       </p>
                       <p className="text-xs text-[#64748B]">
-                        Receive real-time in-app alerts for {cat.toLowerCase()} updates
+                        {CATEGORY_TEXT[cat][1]}
                       </p>
                     </div>
                     <Switch
@@ -992,57 +951,30 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                         void persistSetting(
                           `notif-${cat}`,
                           { notificationPreferences: { [cat]: v } },
-                          `${cat} notifications`
+                          CATEGORY_TEXT[cat][0]
                         );
                       }}
-                      aria-label={`Toggle ${cat} notifications`}
+                      aria-label={CATEGORY_TEXT[cat][0]}
                     />
                   </div>
                 ))}
-
-                <div className="flex items-center justify-between gap-4 border-t border-[#E5E7EB] pt-3">
-                  <div>
-                    <p className="text-sm font-bold text-[#14265B]">
-                      Email summary digest
-                    </p>
-                    <p className="text-xs text-[#64748B]">
-                      Receive periodic email summaries for unread portal updates
-                    </p>
-                  </div>
-                  <Switch
-                    disabled={savingKey === "emailDigest"}
-                    checked={emailDigestEnabled}
-                    onCheckedChange={(v) => {
-                      setEmailDigestEnabled(v);
-                      void persistSetting(
-                        "emailDigest",
-                        { emailDigestEnabled: v },
-                        "Email summary digest"
-                      );
-                    }}
-                    aria-label="Toggle email summary digest"
-                  />
-                </div>
               </CardContent>
             </Card>
 
             {/* Display Preferences */}
             <Card>
               <CardHeader>
-                <CardTitle>Display Preferences</CardTitle>
-                <CardDescription>
-                  Customize how dashboard tables and transitions appear across your
-                  account.
-                </CardDescription>
+                <CardTitle>Display</CardTitle>
+                <CardDescription>Choose how the website looks for you.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-4">
                   <div>
                     <p className="text-sm font-bold text-[#14265B]">
-                      Appearance Mode
+                      Light or dark
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Switch between Light Mode and Dark Mode across the platform
+                      Dark is easier on the eyes at night
                     </p>
                   </div>
                   <div className="inline-flex rounded-[8px] border border-[#E5E7EB] bg-[#F5F6FA] p-0.5">
@@ -1090,10 +1022,10 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                 <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] pb-3">
                   <div>
                     <p className="text-sm font-bold text-[#14265B]">
-                      Compact data tables
+                      Smaller tables
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Use tighter vertical row padding across dashboard tables
+                      Show more rows on the screen
                     </p>
                   </div>
                   <Switch
@@ -1104,19 +1036,19 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                       void persistSetting(
                         "compactTables",
                         { compactTables: v },
-                        "Compact data tables"
+                        "Smaller tables"
                       );
                     }}
-                    aria-label="Toggle compact data tables"
+                    aria-label="Smaller tables"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <p className="text-sm font-bold text-[#14265B]">
-                      Reduced motion preference
+                      Less movement
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Minimize non-essential transitions across dashboard panels
+                      Turn off most animations
                     </p>
                   </div>
                   <Switch
@@ -1127,10 +1059,10 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                       void persistSetting(
                         "reducedMotion",
                         { reducedMotion: v },
-                        "Reduced motion preference"
+                        "Less movement"
                       );
                     }}
-                    aria-label="Toggle reduced motion preference"
+                    aria-label="Less movement"
                   />
                 </div>
               </CardContent>

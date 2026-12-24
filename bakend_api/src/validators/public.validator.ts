@@ -54,7 +54,6 @@ export const contactSubmitBodySchema = z
         "Media",
         "Stories",
         "Scrunchies Order",
-        "Support",
       ])
       .default("General"),
   })

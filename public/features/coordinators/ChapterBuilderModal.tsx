@@ -480,7 +480,7 @@ export function ChapterBuilderModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl max-h-[92dvh] overflow-y-auto">
           <DialogHeader>
             <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
               <div>

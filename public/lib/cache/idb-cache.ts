@@ -163,6 +163,16 @@ export async function bumpCacheExpiry(
   }
 }
 
+/** The learner's own page data ("learning") also contains courses and applications. */
+const LEARNING_CONTAINS = new Set(["applications", "opportunities", "programs"]);
+
+function isAffected(cachedEntity: string, changedEntity: string): boolean {
+  return (
+    cachedEntity === changedEntity ||
+    (cachedEntity === "learning" && LEARNING_CONTAINS.has(changedEntity))
+  );
+}
+
 export async function invalidateEntityCache(
   entity: string,
   serverVersion?: number
@@ -171,7 +181,7 @@ export async function invalidateEntityCache(
 
   for (const [key, rec] of memoryCache.entries()) {
     if (
-      rec.entity === entity &&
+      isAffected(rec.entity, entity) &&
       (serverVersion === undefined || rec.serverVersion < serverVersion)
     ) {
       memoryCache.delete(key);
@@ -191,7 +201,7 @@ export async function invalidateEntityCache(
           if (!cursor) return;
           const rec = cursor.value as CachedRecord<unknown>;
           if (
-            rec.entity === entity &&
+            isAffected(rec.entity, entity) &&
             (serverVersion === undefined || rec.serverVersion < serverVersion)
           ) {
             cursor.delete();

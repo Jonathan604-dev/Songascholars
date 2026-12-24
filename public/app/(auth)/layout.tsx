@@ -17,7 +17,7 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden grid lg:grid-cols-12 bg-[#FFF7F0]">
+    <div data-app className="min-h-screen lg:h-screen lg:overflow-hidden grid lg:grid-cols-12 bg-[#FFF7F0]">
       {/* Desktop Deep Navy Brand Panel (minimal & clean, zero gradients) */}
       <aside className="hidden lg:flex lg:col-span-5 lg:h-screen flex-col bg-[#14265B] text-white border-r border-[#0E1B42] overflow-hidden">
         <div className="h-1.5 w-full shrink-0 bg-[#EF863E]" />

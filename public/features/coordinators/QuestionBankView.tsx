@@ -192,7 +192,7 @@ export function QuestionBankView() {
       )}
 
       <Dialog open={Boolean(editing)} onOpenChange={(open) => !open && setEditing(null)}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing?.id ? "Edit question" : "Add question"}</DialogTitle>
             <DialogDescription>

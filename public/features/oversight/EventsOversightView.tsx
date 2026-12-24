@@ -213,7 +213,7 @@ export function EventsOversightView({
           />
 
           <Dialog open={editOpen} onOpenChange={setEditOpen}>
-            <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+            <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>
                   {editing ? "Edit Event" : "Create Event"}

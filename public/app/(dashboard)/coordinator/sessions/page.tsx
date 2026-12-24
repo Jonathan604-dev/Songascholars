@@ -48,6 +48,7 @@ import {
   NO_BOOKING,
   parseSeats,
 } from "@/features/live-classes/BookingFields";
+import { ClassFeedbackButton, useClassFeedbackTotals } from "@/features/community/StaffClassFeedback";
 import { LiveClassButton } from "@/features/live-classes/LiveClassButton";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
@@ -91,6 +92,7 @@ function SessionsSkeleton() {
 
 export default function CoordinatorSessionsPage() {
   const state = useDemoStore();
+  const feedbackTotals = useClassFeedbackTotals();
   const user = getActiveDemoUser(state);
   const scope = React.useMemo(
     () => getCoordinatorScope(state.db, user?.id),
@@ -638,6 +640,7 @@ export default function CoordinatorSessionsPage() {
 
                         <div className="flex flex-wrap items-center gap-2">
                           {s.status !== "cancelled" && <LiveClassButton session={s} />}
+                          <ClassFeedbackButton session={s} total={feedbackTotals.get(s.id)} />
                           {(s.status === "scheduled" ||
                             s.status === "rescheduled") && (
                             <>

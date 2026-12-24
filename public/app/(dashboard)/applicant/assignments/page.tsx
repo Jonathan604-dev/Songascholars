@@ -1,368 +1,278 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  GraduationCap,
   HelpCircle,
   Send,
 } from "lucide-react";
-import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { StatusBadge } from "@/components/shared/StatusBadge";
-import { FormField } from "@/components/forms/FormField";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorState } from "@/components/shared/States";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
+import { assignmentStage, isOverdue, submitLabel } from "@/features/student/assignment-status";
 import {
-  StudentQuizDialog,
+  AssignmentHelp,
+  marksLabel,
+  SubmissionSummary,
+  SubmitAssignmentDialog,
+} from "@/features/student/AssignmentParts";
+import { classroomHref, countLabel } from "@/features/student/learner-data";
+import {
   quizActionLabel,
+  quizStage,
   quizUnavailableLabel,
-} from "@/features/student/StudentQuizDialog";
+  type TaskStage,
+} from "@/features/student/quiz-status";
+import { StudentQuizDialog } from "@/features/student/StudentQuizDialog";
 import {
   useStudentWorkspace,
   type StudentAssignmentItem,
   type StudentQuizItem,
 } from "@/features/student/useStudentWorkspace";
-import { liveLearningApi } from "@/lib/api/live-services";
-import { formatDate } from "@/lib/utils/formatters";
+import { cn } from "@/lib/utils/cn";
+import { formatDateTime } from "@/lib/utils/formatters";
+
+const STAGES: Record<TaskStage, { label: string; badge: BadgeProps["variant"] }> = {
+  todo: { label: "To do", badge: "orange" },
+  later: { label: "Opens later", badge: "neutral" },
+  waiting: { label: "Waiting for a grade", badge: "info" },
+  done: { label: "Done", badge: "success" },
+  closed: { label: "Closed", badge: "neutral" },
+};
+const STAGE_ORDER = Object.keys(STAGES) as TaskStage[];
+
+function stageOfAssignment(a: StudentAssignmentItem): TaskStage {
+  const stage = assignmentStage(a);
+  return stage === "graded" ? "done" : stage;
+}
+
+const mutedClass = "text-xs text-[#64748B] dark:text-slate-400";
+const titleClass = "font-serif text-base font-bold text-[#14265B] dark:text-slate-100";
+const rowClass =
+  "space-y-3 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 dark:border-slate-700 dark:bg-slate-900";
+
+function CourseLink({ cohortId, name }: { cohortId: string; name: string }) {
+  return (
+    <Link
+      href={`${classroomHref({ cohortId, nextLessonId: null })}?tab=tasks`}
+      className="inline-flex items-center text-xs font-semibold text-[#C26227] hover:underline pointer-coarse:min-h-8 dark:text-[#EF863E]"
+    >
+      {name}
+    </Link>
+  );
+}
+
+function TasksSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-24 w-full rounded-xl" />
+        ))}
+      </div>
+      <Skeleton className="h-10 w-full rounded-lg" />
+      <Skeleton className="h-52 w-full rounded-xl" />
+    </div>
+  );
+}
 
 export default function ApplicantAssignmentsPage() {
-  const { data, loading, reload } = useStudentWorkspace();
-  const [submitTarget, setSubmitTarget] =
-    React.useState<StudentAssignmentItem | null>(null);
-  const [responseText, setResponseText] = React.useState("");
-  const [submitting, setSubmitting] = React.useState(false);
+  const { data, loading, error, reload } = useStudentWorkspace();
+  const [submitTarget, setSubmitTarget] = React.useState<StudentAssignmentItem | null>(null);
+  const [activeQuiz, setActiveQuiz] = React.useState<StudentQuizItem | null>(null);
+  const [quizDialogMode, setQuizDialogMode] = React.useState<"take" | "review">("take");
+  const [tab, setTab] = React.useState<"all" | TaskStage>("all");
+  const [courseFilter, setCourseFilter] = React.useState("all");
 
-  const [activeQuiz, setActiveQuiz] = React.useState<StudentQuizItem | null>(
-    null
-  );
-  const [quizDialogMode, setQuizDialogMode] = React.useState<"take" | "review">(
-    "take"
-  );
+  const inCourse = (task: { cohortId: string }) =>
+    courseFilter === "all" || task.cohortId === courseFilter;
+  // Work to do first. The server already sorts assignments by their last day.
+  const byStage = <T extends { stage: TaskStage }>(a: T, b: T) =>
+    STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage);
+  const assignments = (data?.assignments ?? [])
+    .filter(inCourse)
+    .map((item) => ({ item, stage: stageOfAssignment(item) }))
+    .sort(byStage);
+  const quizzes = (data?.quizzes ?? [])
+    .filter(inCourse)
+    .map((item) => ({ item, stage: quizStage(item) }))
+    .sort(byStage);
 
-  const assignments = data?.assignments ?? [];
-  const quizzes = data?.quizzes ?? [];
+  const all = [...assignments, ...quizzes];
+  const countOf = (stage: TaskStage) => all.filter((t) => t.stage === stage).length;
+  const shown = <T extends { stage: TaskStage }>(tasks: T[]) =>
+    tasks.filter((t) => tab === "all" || t.stage === tab);
+  const shownAssignments = shown(assignments);
+  const shownQuizzes = shown(quizzes);
 
-  const stats = React.useMemo(() => {
-    const total = assignments.length;
-    const pending = assignments.filter((a) => !a.submission).length;
-    const submitted = assignments.filter(
-      (a) => a.submission && a.submission.score === null
-    ).length;
-    const graded = assignments.filter(
-      (a) => a.submission && a.submission.score !== null
-    ).length;
-    return { total, pending, submitted, graded };
-  }, [assignments]);
+  const kpiCards = [
+    { label: "All tasks", value: all.length, icon: ClipboardList },
+    { label: "To do", value: countOf("todo"), icon: Clock },
+    { label: "Waiting for a grade", value: countOf("waiting"), icon: Send },
+    { label: "Done", value: countOf("done"), icon: CheckCircle2 },
+  ];
+  const tabs = [
+    { id: "all" as const, label: "All", count: all.length },
+    ...STAGE_ORDER.map((id) => ({ id, label: STAGES[id].label, count: countOf(id) }))
+      // Keep the chosen tab when a live update empties it.
+      .filter((t) => t.count > 0 || t.id === tab),
+  ];
+  const courses = data?.enrolledCourses ?? [];
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!submitTarget || !responseText.trim()) {
-      toast.error("Please enter your response.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await liveLearningApi.submitAssignment(
-        submitTarget.id,
-        responseText.trim()
-      );
-      await reload(true);
-      toast.success(`"${submitTarget.title}" submitted.`);
-      setSubmitTarget(null);
-      setResponseText("");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not submit assignment."
-      );
-    } finally {
-      setSubmitting(false);
-    }
+  const openQuiz = (quiz: StudentQuizItem, mode: "take" | "review") => {
+    setQuizDialogMode(mode);
+    setActiveQuiz(quiz);
   };
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Assignments & Quizzes">
+      <DashboardShell role="applicant" pageTitle="Quizzes & Assignments">
         {loading && !data ? (
+          <TasksSkeleton />
+        ) : !data ? (
+          <ErrorState
+            title="Could not load your quizzes and assignments"
+            message={error ?? "Check your internet and try again."}
+            onRetry={() => void reload(true)}
+          />
+        ) : data.assignments.length + data.quizzes.length === 0 ? (
+          <Card>
+            <CardContent className="flex flex-col items-center py-14 text-center">
+              <GraduationCap className="mb-3 h-10 w-10 text-[#94A3B8]" />
+              <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+                No quizzes or assignments yet
+              </h2>
+              <p className="mb-4 mt-1 max-w-md text-sm text-[#64748B] dark:text-slate-400">
+                {courses.length > 0
+                  ? "When your teacher adds one, it will show here."
+                  : "Join a course first. Its quizzes and assignments will show here."}
+              </p>
+              <PrimaryButton size="sm" asChild>
+                <Link href={courses.length > 0 ? "/applicant/my-courses" : "/applicant/courses"}>
+                  {courses.length > 0 ? "Go to My Courses" : "Browse Courses"}
+                </Link>
+              </PrimaryButton>
+            </CardContent>
+          </Card>
+        ) : (
           <div className="space-y-6">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Card key={i}>
-                  <CardContent className="space-y-2 p-4">
-                    <Skeleton className="h-3.5 w-24" />
-                    <Skeleton className="h-8 w-14" />
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {kpiCards.map(({ label, value, icon: Icon }) => (
+                <Card key={label}>
+                  <CardContent className="space-y-1.5 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
+                        {label}
+                      </span>
+                      <Icon className="h-4 w-4 shrink-0 text-[#EF863E]" />
+                    </div>
+                    <p className="text-2xl font-bold text-[#14265B] dark:text-slate-100">{value}</p>
                   </CardContent>
                 </Card>
               ))}
             </div>
-            <Skeleton className="h-52 w-full rounded-[12px]" />
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {/* 4 Counting-Number KPI Cards */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card className="border-t-4 border-t-[#14265B]">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Total Assignments
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#14265B]">
-                      {stats.total}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
-                    <ClipboardList className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
 
-              <Card className="border-t-4 border-t-[#EF863E]">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Pending
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#C26227]">
-                      {stats.pending}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
-                    <Clock className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#2563EB]">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Submitted
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#1D4ED8]">
-                      {stats.submitted}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EFF6FF] text-[#1D4ED8]">
-                    <Send className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#047857]">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Graded
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#047857]">
-                      {stats.graded}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
-                    <CheckCircle2 className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {tabs.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={tab === t.id}
+                    onClick={() => setTab(t.id)}
+                    className={cn(
+                      "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors",
+                      tab === t.id
+                        ? "border-[#14265B] bg-[#14265B] text-white dark:border-[#EF863E]"
+                        : "border-[#E5E7EB] bg-white text-[#14265B] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                    )}
+                  >
+                    {t.label} ({t.count})
+                  </button>
+                ))}
+              </div>
+              {courses.length > 1 && (
+                <Select value={courseFilter} onValueChange={setCourseFilter}>
+                  <SelectTrigger className="w-full sm:w-[230px]" aria-label="Course">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All my courses</SelectItem>
+                    {courses.map((c) => (
+                      <SelectItem key={c.cohortId} value={c.cohortId}>
+                        {c.cohortName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
-            {/* Assignments List */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg text-[#14265B]">
-                  Course Assignments ({assignments.length})
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {assignments.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-[#64748B]">
-                    No assignments posted for your enrolled courses yet.
-                  </p>
-                ) : (
-                  assignments.map((a) => (
-                    <div
-                      key={a.id}
-                      className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 space-y-2.5"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <StatusBadge
-                              status={
-                                a.submission ? a.submission.status : "pending"
-                              }
-                            />
-                            <Badge variant="outline">{a.cohortName}</Badge>
-                            <span className="text-xs text-[#64748B]">
-                              Due {formatDate(a.dueDate)} · Max {a.maxScore} pts
-                            </span>
-                          </div>
-                          <h3 className="font-serif text-base font-bold text-[#14265B]">
-                            {a.title}
-                          </h3>
-                          <p className="text-sm text-[#475569]">
-                            {a.description}
-                          </p>
-                        </div>
-                        {!a.submission && (
-                          <PrimaryButton
-                            size="sm"
-                            onClick={() => {
-                              setSubmitTarget(a);
-                              setResponseText("");
-                            }}
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                            <span>Submit</span>
-                          </PrimaryButton>
-                        )}
-                      </div>
-                      {a.submission && (
-                        <div className="rounded-[8px] border border-[#E5E7EB] bg-white p-3 text-xs space-y-1">
-                          <p className="font-bold text-[#14265B]">
-                            Submitted {formatDate(a.submission.submittedAt)}
-                            {a.submission.score !== null
-                              ? ` · Score: ${a.submission.score}/${a.maxScore}`
-                              : " · Awaiting grading"}
-                          </p>
-                          {a.submission.feedback && (
-                            <p className="text-[#047857]">
-                              Feedback: {a.submission.feedback}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
+            {shownAssignments.length + shownQuizzes.length === 0 && (
+              <Card>
+                <CardContent className="py-10 text-center text-sm text-[#64748B] dark:text-slate-400">
+                  Nothing here right now.
+                </CardContent>
+              </Card>
+            )}
 
-            {/* Auto-Graded Quizzes */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg text-[#14265B]">
-                  <HelpCircle className="h-5 w-5 text-[#EF863E]" />
-                  <span>Course Quizzes ({quizzes.length})</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {quizzes.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-[#64748B]">
-                    No quizzes published for your enrolled courses yet.
-                  </p>
-                ) : (
-                  quizzes.map((q) => (
-                    <div
-                      key={q.id}
-                      className="flex flex-col justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="orange">
-                            {q.questionCount} questions
-                          </Badge>
-                          <Badge variant="outline">{q.cohortName}</Badge>
-                          {q.latestAttempt && q.latestAttempt.resultsReleased !== false && (
-                            <Badge variant="default">
-                              Last Score: {q.latestAttempt.score}/
-                              {q.latestAttempt.maxScore} (
-                              {q.latestAttempt.passed ? "Passed" : "Retry"})
-                            </Badge>
-                          )}
-                        </div>
-                        <h3 className="font-serif text-base font-bold text-[#14265B]">
-                          {q.title}
-                        </h3>
-                        {q.description && (
-                          <p className="text-xs text-[#64748B]">
-                            {q.description}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {q.latestAttempt && (
-                          <SecondaryButton
-                            size="sm"
-                            onClick={() => {
-                              setQuizDialogMode("review");
-                              setActiveQuiz(q);
-                            }}
-                          >
-                            View Result
-                          </SecondaryButton>
-                        )}
-                        <PrimaryButton
-                          size="sm"
-                          disabled={!quizActionLabel(q)}
-                          onClick={() => {
-                            setQuizDialogMode("take");
-                            setActiveQuiz(q);
-                          }}
-                        >
-                          {quizActionLabel(q) ?? quizUnavailableLabel(q)}
-                        </PrimaryButton>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
+            {shownAssignments.length > 0 && (
+              <Card>
+                <CardContent className="space-y-3 p-5">
+                  <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+                    <ClipboardList className="h-5 w-5 text-[#EF863E]" />
+                    Assignments ({shownAssignments.length})
+                  </h2>
+                  {shownAssignments.map(({ item, stage }) => (
+                    <AssignmentRow
+                      key={item.id}
+                      assignment={item}
+                      stage={stage}
+                      onSend={() => setSubmitTarget(item)}
+                    />
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+
+            {shownQuizzes.length > 0 && (
+              <Card>
+                <CardContent className="space-y-3 p-5">
+                  <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+                    <HelpCircle className="h-5 w-5 text-[#EF863E]" />
+                    Quizzes ({shownQuizzes.length})
+                  </h2>
+                  {shownQuizzes.map(({ item, stage }) => (
+                    <QuizRow key={item.id} quiz={item} stage={stage} onOpen={openQuiz} />
+                  ))}
+                </CardContent>
+              </Card>
+            )}
           </div>
         )}
 
-        {/* Submit Assignment Dialog */}
-        <Dialog
-          open={Boolean(submitTarget)}
-          onOpenChange={(open) => !open && setSubmitTarget(null)}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Submit Assignment</DialogTitle>
-              <DialogDescription>{submitTarget?.title}</DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <FormField id="as-body" label="Your Response" required>
-                <Textarea
-                  id="as-body"
-                  rows={6}
-                  value={responseText}
-                  onChange={(e) => setResponseText(e.target.value)}
-                  placeholder="Write your completed assignment response..."
-                />
-              </FormField>
-              <div className="flex justify-end gap-2">
-                <SecondaryButton
-                  type="button"
-                  size="sm"
-                  onClick={() => setSubmitTarget(null)}
-                >
-                  Cancel
-                </SecondaryButton>
-                <PrimaryButton type="submit" size="sm" loading={submitting}>
-                  Submit Assignment
-                </PrimaryButton>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        {/* Instant Auto-Graded Quiz & Answer Review Dialog */}
+        <SubmitAssignmentDialog
+          assignment={submitTarget}
+          onClose={() => setSubmitTarget(null)}
+          onSubmitted={() => reload(true)}
+        />
         <StudentQuizDialog
-          quiz={activeQuiz}
+          quiz={activeQuiz && (data?.quizzes.find((q) => q.id === activeQuiz.id) ?? activeQuiz)}
           initialMode={quizDialogMode}
           onClose={() => setActiveQuiz(null)}
           onSubmitted={async () => {
@@ -371,5 +281,116 @@ export default function ApplicantAssignmentsPage() {
         />
       </DashboardShell>
     </DashboardRouteGuard>
+  );
+}
+
+function AssignmentRow({
+  assignment: a,
+  stage,
+  onSend,
+}: {
+  assignment: StudentAssignmentItem;
+  stage: TaskStage;
+  onSend: () => void;
+}) {
+  const returned = a.submission?.status === "returned_for_revision";
+  const label = submitLabel(a);
+  return (
+    <article className={rowClass}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={STAGES[stage].badge}>
+              {returned && stage === "todo" ? "Change and send again" : STAGES[stage].label}
+            </Badge>
+            {stage === "todo" && isOverdue(a) && <Badge variant="danger">Late</Badge>}
+            <CourseLink cohortId={a.cohortId} name={a.cohortName} />
+          </div>
+          <h3 className={titleClass}>{a.title}</h3>
+          <p className="line-clamp-3 whitespace-pre-line text-sm text-[#475569] dark:text-slate-300">
+            {a.description}
+          </p>
+          <p className={mutedClass}>
+            {stage === "todo" && isOverdue(a)
+              ? `The last day was ${formatDateTime(a.dueDate)}. You can still send it.`
+              : `Send by ${formatDateTime(a.dueDate)}`}{" "}
+            · {marksLabel(a)}
+          </p>
+          {stage === "closed" && (
+            <p className={mutedClass}>
+              {a.tooLate ? "The time to send it is over." : "Your time in this course is over."}
+            </p>
+          )}
+        </div>
+        {label &&
+          (stage === "todo" ? (
+            <PrimaryButton size="sm" onClick={onSend}>
+              <Send className="h-3.5 w-3.5" />
+              <span>{label}</span>
+            </PrimaryButton>
+          ) : (
+            <SecondaryButton size="sm" onClick={onSend}>
+              {label}
+            </SecondaryButton>
+          ))}
+      </div>
+      <AssignmentHelp assignment={a} />
+      <SubmissionSummary assignment={a} />
+    </article>
+  );
+}
+
+function QuizRow({
+  quiz: q,
+  stage,
+  onOpen,
+}: {
+  quiz: StudentQuizItem;
+  stage: TaskStage;
+  onOpen: (quiz: StudentQuizItem, mode: "take" | "review") => void;
+}) {
+  const last = q.latestAttempt;
+  const label = quizActionLabel(q);
+  const triesLeft = (q.maxAttempts ?? 0) - q.attemptsCount;
+  const facts = [
+    countLabel(q.questionCount, "question"),
+    `${q.passingScore}% to pass`,
+    q.timeLimitMinutes ? countLabel(q.timeLimitMinutes, "minute") : "",
+    label && !q.passed && q.maxAttempts ? `${countLabel(triesLeft, "try", "tries")} left` : "",
+    label && q.availableUntil ? `Closes ${formatDateTime(q.availableUntil)}` : "",
+  ].filter(Boolean);
+  const Action = stage === "todo" ? PrimaryButton : SecondaryButton;
+  return (
+    <article className={cn(rowClass, "sm:flex sm:items-center sm:justify-between sm:gap-4 sm:space-y-0")}>
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={STAGES[stage].badge}>{STAGES[stage].label}</Badge>
+          <CourseLink cohortId={q.cohortId} name={q.cohortName} />
+        </div>
+        <h3 className={titleClass}>{q.title}</h3>
+        {q.description && (
+          <p className="text-sm text-[#475569] dark:text-slate-300">{q.description}</p>
+        )}
+        <p className={mutedClass}>{facts.join(" · ")}</p>
+        {last && last.resultsReleased !== false && last.gradingStatus !== "pending_manual" && (
+          <p className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+            Last score: {last.score}/{last.maxScore} ({last.passed ? "passed" : "not passed"})
+          </p>
+        )}
+        {!label && !q.passed && <p className={mutedClass}>{quizUnavailableLabel(q)}</p>}
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-2 max-sm:*:flex-1">
+        {last && (
+          <SecondaryButton size="sm" onClick={() => onOpen(q, "review")}>
+            See result
+          </SecondaryButton>
+        )}
+        {label && (
+          <Action size="sm" onClick={() => onOpen(q, "take")}>
+            {label}
+          </Action>
+        )}
+      </div>
+    </article>
   );
 }

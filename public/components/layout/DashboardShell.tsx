@@ -7,7 +7,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   ArrowDownCircle,
-  ArrowRight,
   ArrowUpCircle,
   Award,
   BarChart3,
@@ -61,7 +60,6 @@ import {
   Star,
   Target,
   TrendingUp,
-  Trophy,
   User as UserIcon,
   UserCheck,
   UserCog,
@@ -70,10 +68,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { LearnerBottomNav } from "@/components/layout/LearnerBottomNav";
 import { Logo } from "@/components/shared/Logo";
 import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { useNotifications } from "@/features/notifications/useNotifications";
+import { useHasCourse } from "@/features/student/student-status";
 import { brandConfig } from "@/lib/config/brand.config";
 import { siteConfig } from "@/lib/config/site.config";
 import { Button } from "@/components/ui/button";
@@ -101,6 +102,7 @@ import { clearPrivateIndexedDbCache } from "@/lib/cache/idb-cache";
 import { createEmptyLiveDatabase } from "@/lib/types/live-database";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
+import { formatPersonName } from "@/lib/utils/formatters";
 import type { RoleKey } from "@/types";
 
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -202,7 +204,12 @@ export function DashboardSidebar({
     return getCoordinatorPortalBaseRoute(activeUser, state.db.programs);
   }, [role, roleDef.baseRoute, activeUser, state.db.programs]);
 
+  const hasCourse =
+    useHasCourse(activeUser?.id) || activeUser?.role === "participant";
   const navItems = React.useMemo(() => {
+    if (role === "applicant" && !hasCourse) {
+      return roleDef.navItems.filter((item) => !item.needsCourse);
+    }
     if (role !== "coordinator" || effectiveBaseRoute === "/coordinator") {
       return roleDef.navItems;
     }
@@ -220,7 +227,7 @@ export function DashboardSidebar({
           }
         : {}),
     }));
-  }, [role, roleDef.navItems, effectiveBaseRoute]);
+  }, [role, roleDef.navItems, effectiveBaseRoute, hasCourse]);
 
   const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({
     "Course Management": true,
@@ -365,17 +372,23 @@ export function DashboardSidebar({
           </>
         )}
 
-        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
+        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4 [scrollbar-color:#3A5596_transparent] [scrollbar-width:thin]">
           {groupedSections.map((group) => (
             <div key={group.section} className="space-y-1">
-              {!isStudentPortal &&
-                (!collapsed ? (
-                  <p className="px-3 pb-1 text-[10px] font-bold tracking-widest text-white/50 uppercase">
-                    {group.section}
-                  </p>
-                ) : (
-                  <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
-                ))}
+              {!collapsed ? (
+                <p
+                  className={cn(
+                    "px-3 pb-1 font-bold",
+                    isStudentPortal
+                      ? "text-xs text-white/70"
+                      : "text-[10px] tracking-widest text-white/50 uppercase"
+                  )}
+                >
+                  {group.section}
+                </p>
+              ) : (
+                <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
+              )}
               {group.items.map((item) => {
                 const Icon = ICON_MAP[item.icon] ?? LayoutDashboard;
                 const basePath = item.href.split("?")[0];
@@ -495,28 +508,6 @@ export function DashboardSidebar({
               })}
             </div>
           ))}
-
-          {isStudentPortal && !collapsed && (
-            <div className="mx-1 mt-4 rounded-[12px] border border-white/10 bg-[#1B316E] p-4 text-center">
-              <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-[#EF863E]/20 text-[#EF863E]">
-                <Trophy className="h-5 w-5" />
-              </div>
-              <p className="font-serif text-sm font-bold text-white">
-                Keep Learning!
-              </p>
-              <p className="mt-0.5 text-[11px] text-white/75">
-                You&apos;re on the right path.
-              </p>
-              <Link
-                href="/applicant/learning-path"
-                onClick={onNavigate}
-                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#EF863E] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#D9702A]"
-              >
-                <span>View Progress</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          )}
         </nav>
 
         <div className="border-t border-white/10 p-2">
@@ -582,24 +573,22 @@ export function DashboardHeader({
   const router = useRouter();
   const [headerSearch, setHeaderSearch] = React.useState("");
   const isStudentPortal = role === "applicant";
-  const notifications = state.db.notifications.filter(
-    (n) =>
-      n.userId === user?.id &&
-      (state.notificationPreferences[n.category] ?? true)
-  );
+  const hasCourse = useHasCourse(user?.id);
+  const fullMenu = hasCourse || user?.role === "participant";
+  const { items, loading: loadingItems, markRead, markAllRead } = useNotifications();
 
   if (isStudentPortal) {
     return (
-      <header className="no-print sticky top-0 z-30 border-b border-[#E5E7EB] bg-white px-4 py-3 sm:px-6">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-1 items-center gap-3 min-w-0">
+      <header className="no-print sticky top-0 z-30 border-b border-[#E5E7EB] bg-white px-3 py-2 sm:px-6 sm:py-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex flex-1 items-center gap-2 min-w-0 sm:gap-3">
             <Button
               type="button"
               variant="outline"
               size="icon"
               onClick={onOpenMobileMenu}
               aria-label="Open navigation menu"
-              className="lg:hidden border-[#E5E7EB] text-[#14265B]"
+              className="shrink-0 lg:hidden border-[#E5E7EB] text-[#14265B]"
             >
               <Menu className="h-5 w-5" />
             </Button>
@@ -621,32 +610,20 @@ export function DashboardHeader({
                 type="search"
                 value={headerSearch}
                 onChange={(e) => setHeaderSearch(e.target.value)}
-                placeholder="Search courses, resources..."
-                className="h-10 w-full rounded-full border border-[#E5E7EB] bg-[#F5F6FA] pl-10 pr-4 text-sm text-[#1E293B] placeholder:text-[#64748B] focus:border-[#EF863E] focus:bg-white focus:outline-none"
+                placeholder="Search"
+                aria-label="Search courses"
+                className="h-10 w-full rounded-full border border-[#E5E7EB] bg-[#F5F6FA] pl-10 pr-2 sm:pr-4 text-sm text-[#1E293B] placeholder:text-[#64748B] focus:border-[#EF863E] focus:bg-white focus:outline-none"
               />
             </form>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 sm:gap-3">
             <NotificationDropdown
               tone="light"
-              notifications={notifications}
-              onMarkRead={(id) =>
-                state.updateDb((db) => ({
-                  ...db,
-                  notifications: db.notifications.map((n) =>
-                    n.id === id ? { ...n, read: true } : n
-                  ),
-                }))
-              }
-              onMarkAllRead={() =>
-                state.updateDb((db) => ({
-                  ...db,
-                  notifications: db.notifications.map((n) =>
-                    n.userId === user?.id ? { ...n, read: true } : n
-                  ),
-                }))
-              }
+              notifications={items}
+              loading={loadingItems}
+              onMarkRead={(id) => void markRead(id)}
+              onMarkAllRead={() => void markAllRead()}
               viewAllHref={`${effectiveBaseRoute}/notifications`}
             />
 
@@ -666,10 +643,12 @@ export function DashboardHeader({
                   <div className="hidden text-left md:block">
                     <p className="text-sm font-bold leading-tight text-[#14265B]">
                       {user
-                        ? `${user.firstName} ${user.lastName}`
-                        : "Songa Student"}
+                        ? formatPersonName(user.firstName, user.lastName)
+                        : "My account"}
                     </p>
-                    <p className="text-[11px] text-[#64748B]">Participant</p>
+                    <p className="text-[11px] text-[#64748B]">
+                      {fullMenu ? "Student" : "Applicant"}
+                    </p>
                   </div>
                   <ChevronDown className="hidden h-4 w-4 text-[#64748B] md:block" />
                 </button>
@@ -701,7 +680,7 @@ export function DashboardHeader({
   }
 
   return (
-    <header className="no-print sticky top-0 z-30 border-b border-[#9E4A18] bg-[#C26227] text-white shadow-sm px-4 py-3 sm:px-6">
+    <header className="no-print sticky top-0 z-30 border-b border-[#9E4A18] bg-[#C26227] text-white shadow-sm px-3 py-2 sm:px-6 sm:py-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Button
@@ -710,7 +689,7 @@ export function DashboardHeader({
             size="icon"
             onClick={onOpenMobileMenu}
             aria-label="Open navigation menu"
-            className="lg:hidden border-white/30 bg-white/15 text-white hover:bg-white/25 hover:text-white"
+            className="shrink-0 lg:hidden border-white/30 bg-white/15 text-white hover:bg-white/25 hover:text-white"
           >
             <Menu className="h-5 w-5" />
           </Button>
@@ -727,23 +706,10 @@ export function DashboardHeader({
         <div className="flex items-center gap-2 shrink-0">
           <NotificationDropdown
             tone="dark"
-            notifications={notifications}
-            onMarkRead={(id) =>
-              state.updateDb((db) => ({
-                ...db,
-                notifications: db.notifications.map((n) =>
-                  n.id === id ? { ...n, read: true } : n
-                ),
-              }))
-            }
-            onMarkAllRead={() =>
-              state.updateDb((db) => ({
-                ...db,
-                notifications: db.notifications.map((n) =>
-                  n.userId === user?.id ? { ...n, read: true } : n
-                ),
-              }))
-            }
+            notifications={items}
+            loading={loadingItems}
+            onMarkRead={(id) => void markRead(id)}
+            onMarkAllRead={() => void markAllRead()}
             viewAllHref={`${effectiveBaseRoute}/notifications`}
           />
 
@@ -763,7 +729,7 @@ export function DashboardHeader({
                   />
                 </span>
                 <span className="hidden md:inline text-sm font-bold text-white">
-                  {user ? `${user.firstName} ${user.lastName}` : roleDef.label}
+                  {user ? formatPersonName(user.firstName, user.lastName) : roleDef.label}
                 </span>
               </button>
             </DropdownMenuTrigger>
@@ -803,6 +769,16 @@ export function DashboardShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname() || "/";
+  // Staff see the title in the top bar. The student dashboard and classroom have their own heading.
+  const showTitle =
+    role === "applicant" &&
+    pathname !== "/applicant" &&
+    !pathname.startsWith("/applicant/my-courses/");
+  // The classroom has its own bar with the lesson buttons.
+  const showBottomNav = role === "applicant" && !pathname.startsWith("/applicant/my-courses/");
+  const user = getActiveDemoUser(useDemoStore());
+  const hasCourse = useHasCourse(user?.id) || user?.role === "participant";
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const collapsed = useDemoStore((s) => s.sidebarCollapsed);
   const setCollapsed = useDemoStore((s) => s.setSidebarCollapsed);
@@ -824,7 +800,10 @@ export function DashboardShell({
   };
 
   return (
-    <div className="flex min-h-screen w-full overflow-x-clip bg-[#F5F6FA] dark:bg-slate-950">
+    <div
+      data-app
+      className="flex min-h-screen w-full overflow-x-clip bg-[#F5F6FA] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] dark:bg-slate-950"
+    >
       <div className="hidden lg:block shrink-0">
         <div className="sticky top-0 h-screen">
           <DashboardSidebar
@@ -861,11 +840,22 @@ export function DashboardShell({
         />
         <main
           id="main-content"
-          className="flex-1 w-full min-w-0 px-3 py-4 sm:p-6"
+          className={cn(
+            "flex-1 w-full min-w-0 px-3 py-4 sm:p-6",
+            showBottomNav && "max-lg:pb-[calc(80px+env(safe-area-inset-bottom))]"
+          )}
         >
+          {showTitle && (
+            <h1 className="mb-4 font-serif text-2xl font-bold text-[#14265B] dark:text-slate-100">
+              {pageTitle}
+            </h1>
+          )}
           {children}
         </main>
       </div>
+      {showBottomNav && (
+        <LearnerBottomNav hasCourse={hasCourse} onOpenMenu={() => setMobileOpen(true)} />
+      )}
     </div>
   );
 }

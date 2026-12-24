@@ -10,12 +10,14 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
 import type { Notification } from "@/types";
 
 export interface NotificationDropdownProps {
   notifications: Notification[];
+  loading?: boolean;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   viewAllHref?: string;
@@ -24,6 +26,7 @@ export interface NotificationDropdownProps {
 
 export function NotificationDropdown({
   notifications,
+  loading = false,
   onMarkRead,
   onMarkAllRead,
   viewAllHref,
@@ -83,7 +86,13 @@ export function NotificationDropdown({
           )}
         </div>
         <ScrollArea className="max-h-72">
-          {notifications.length === 0 ? (
+          {loading ? (
+            <div className="space-y-3 p-4" aria-busy="true">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : notifications.length === 0 ? (
             <p className="p-6 text-center text-sm text-[#64748B]">
               No notifications yet.
             </p>

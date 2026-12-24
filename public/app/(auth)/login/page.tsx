@@ -229,7 +229,7 @@ function LoginPageContent() {
             />
             <Link
               href="/forgot-password"
-              className="text-xs font-bold text-[#14265B] hover:text-[#D9702A] transition-colors"
+              className="inline-flex items-center pointer-coarse:min-h-10 text-xs font-bold text-[#14265B] hover:text-[#D9702A] transition-colors"
             >
               Forgot password?
             </Link>

@@ -21,7 +21,7 @@ export function QuizAnswerField({
   const qType = q.type ?? "multiple_choice";
   return (
     <div
-      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-2.5"
+      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-2.5 sm:p-4"
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
@@ -48,7 +48,7 @@ export function QuizAnswerField({
               <label
                 key={optIdx}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs cursor-pointer transition-colors",
+                  "flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 text-sm cursor-pointer transition-colors",
                   checked
                     ? "border-[#EF863E] bg-orange-50/60 dark:bg-orange-950/30 font-semibold text-[#14265B] dark:text-slate-100"
                     : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -62,7 +62,7 @@ export function QuizAnswerField({
                     onChange(optIdx)
                   }
                 />
-                <span>{opt}</span>
+                <span className="min-w-0 break-words">{opt}</span>
               </label>
             );
           })}
@@ -72,7 +72,7 @@ export function QuizAnswerField({
       {qType === "multi_select" && (
         <div className="space-y-1.5">
           <p className="text-[11px] text-slate-500">
-            Select all correct answers:
+            Choose all the right answers:
           </p>
           {q.options.map((opt, optIdx) => {
             const selectedArr = Array.isArray(answer)
@@ -83,7 +83,7 @@ export function QuizAnswerField({
               <label
                 key={optIdx}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs cursor-pointer transition-colors",
+                  "flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 text-sm cursor-pointer transition-colors",
                   checked
                     ? "border-[#EF863E] bg-orange-50/60 dark:bg-orange-950/30 font-semibold text-[#14265B] dark:text-slate-100"
                     : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200"
@@ -99,7 +99,7 @@ export function QuizAnswerField({
                     onChange(next);
                   }}
                 />
-                <span>{opt}</span>
+                <span className="min-w-0 break-words">{opt}</span>
               </label>
             );
           })}
@@ -112,7 +112,7 @@ export function QuizAnswerField({
           onChange={(e) =>
             onChange(e.target.value)
           }
-          placeholder="Type your exact answer..."
+          placeholder="Write your answer..."
           className="bg-white dark:bg-slate-950"
         />
       )}
@@ -141,7 +141,7 @@ export function QuizAnswerField({
                 key={pIdx}
                 className="grid gap-2 sm:grid-cols-2 items-center"
               >
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
                   {leftLabel}
                 </span>
                 <select
@@ -149,9 +149,9 @@ export function QuizAnswerField({
                   onChange={(e) =>
                     onChange({ ...currentMap, [leftLabel]: e.target.value })
                   }
-                  className="h-9 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                  className="h-11 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
                 >
-                  <option value="">Select match...</option>
+                  <option value="">Choose...</option>
                   {(q.matchingRightOptions ?? []).map((rOpt, rIdx) => (
                     <option key={rIdx} value={rOpt}>
                       {rOpt}

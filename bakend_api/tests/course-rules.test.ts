@@ -1,8 +1,13 @@
 import type { QueryResult, QueryResultRow } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  assignmentGuide,
+  quizQuestionResults,
+  quizRelease,
+  savedAssignmentGuide,
   assertCanSelfEnroll,
   assertSeatAvailable,
+  courseAvailability,
   effectiveMaxAttempts,
   isAccessExpired,
   lockedLessonIds,
@@ -87,6 +92,34 @@ function useQuiz(overrides: Record<string, unknown> = {}) {
 
 afterEach(() => setLearningServiceDeps(null));
 
+describe("what a learner sees in the course list", () => {
+  const now = new Date("2026-06-01T00:00:00Z");
+  const base: EnrollableCourse = {
+    status: "open",
+    opens_at: "2026-01-01T00:00:00Z",
+    deadline: "2026-12-01T00:00:00Z",
+    age_min: 15,
+    age_max: 35,
+    gender_focus: "all",
+    course_meta_json: { enrolmentMode: "instant" },
+  };
+  const see = (c: Partial<EnrollableCourse>, dob: string | null = "2005-01-01", seats: number | null = 5) =>
+    courseAvailability({ ...base, ...c }, dob, seats, now);
+
+  it("gives the real reason when a course cannot be joined", () => {
+    expect(see({})).toBe("open");
+    expect(see({ status: "coming_soon" })).toBe("coming_soon");
+    expect(see({ status: "closed" })).toBe("closed");
+    expect(see({ opens_at: "2026-07-01T00:00:00Z" })).toBe("not_open_yet");
+    expect(see({ deadline: "2026-05-01T00:00:00Z" })).toBe("closed");
+    expect(see({}, "2016-01-01")).toBe("too_young");
+    expect(see({}, "1970-01-01")).toBe("too_old");
+    expect(see({}, "2005-01-01", 0)).toBe("full");
+    expect(see({ course_meta_json: {} }, "2005-01-01", 0)).toBe("open");
+    expect(see({}, null, null)).toBe("open");
+  });
+});
+
 describe("self-enrolment rules", () => {
   const now = new Date("2026-06-01T00:00:00Z");
   const course: EnrollableCourse = {
@@ -96,14 +129,17 @@ describe("self-enrolment rules", () => {
     age_min: 15,
     age_max: 35,
     gender_focus: "all",
-    course_meta_json: {},
+    course_meta_json: { enrolmentMode: "instant" },
   };
-  const person = { dateOfBirth: "2005-01-01", declaredGender: null };
+  const person = { dateOfBirth: "2005-01-01", declaredGender: null, guardianConsent: false };
   const check = (c: Partial<EnrollableCourse>, p = {}, confirm = false) => () =>
     assertCanSelfEnroll({ ...course, ...c }, { ...person, ...p }, confirm, now);
 
   it("accepts an eligible learner and rejects each broken rule", () => {
     expect(check({})).not.toThrow();
+    expect(check({ course_meta_json: {} })).toThrow(/apply for this course first/);
+    expect(check({}, { dateOfBirth: "2010-01-01" })).toThrow(/parent or guardian/);
+    expect(check({}, { dateOfBirth: "2010-01-01", guardianConsent: true })).not.toThrow();
     expect(check({ status: "closed" })).toThrow(/not open/);
     expect(check({ opens_at: "2026-07-01T00:00:00Z" })).toThrow(/not opened/);
     expect(check({ deadline: "2026-05-01T00:00:00Z" })).toThrow(/deadline/);
@@ -149,13 +185,12 @@ describe("self-enrolment rules", () => {
 });
 
 describe("quiz rules", () => {
-  it("hides correct answers until no attempts remain", async () => {
-    useQuiz();
+  it("hides correct answers until no attempts remain when marks are held back", async () => {
+    useQuiz({ show_results_immediately: false });
     const first = await attemptQuiz(learner, "quiz", { q1: 0 });
-    expect(first.review[0]).toMatchObject({ correct: false });
     expect(JSON.stringify(first)).not.toContain("correctIndex");
     const second = await attemptQuiz(learner, "quiz", { q1: 1 });
-    expect(second.review[0]).toMatchObject({ correct: true, correctIndex: 1 });
+    expect(second.review[0]).toMatchObject({ result: "right", correctIndex: 1 });
     await expect(attemptQuiz(learner, "quiz", { q1: 1 })).rejects.toThrow(/Maximum attempts/);
   });
 
@@ -285,4 +320,60 @@ it("accepts the completion rules the course editor sends", () => {
     },
   });
   expect(parsed.success).toBe(true);
+});
+
+describe("marks and marking guides", () => {
+  const release = (over: Partial<Parameters<typeof quizRelease>[0]> = {}) =>
+    quizRelease({
+      usedAttempts: 1,
+      maxAttempts: 3,
+      window: "open",
+      showResultsImmediately: true,
+      allowAnswerReview: true,
+      gradingStatus: "auto_graded",
+      ...over,
+    });
+
+  it("shows marks and the guide right after sending, unless staff hold them back", () => {
+    expect(release()).toEqual({ showResults: true, showAnswers: true });
+    expect(release({ usedAttempts: 0 }).showAnswers).toBe(false);
+    expect(release({ allowAnswerReview: false })).toEqual({ showResults: true, showAnswers: false });
+    const held = { showResultsImmediately: false };
+    expect(release(held)).toEqual({ showResults: false, showAnswers: false });
+    expect(release({ ...held, usedAttempts: 3 })).toEqual({ showResults: true, showAnswers: true });
+  });
+
+  it("sends the right answers with the marks", async () => {
+    useQuiz();
+    const res = await attemptQuiz(learner, "quiz", { q1: 0 });
+    expect(res.review[0]).toMatchObject({ correctIndex: 1, result: "wrong", marksAwarded: 0 });
+    useQuiz({ allow_answer_review: false });
+    const hidden = await attemptQuiz(learner, "quiz", { q1: 0 });
+    expect(JSON.stringify(hidden)).not.toContain("correctIndex");
+  });
+
+  it("gives the marks of written answers once a teacher has read them", () => {
+    const written = (id: string) => ({ id, type: "short_answer", prompt: id, marks: 4 });
+    const choice = { id: "c", prompt: "c", options: ["a", "b"], correctIndex: 0, marks: 2 };
+    const marks = (n: number, gradingStatus: string, score: number) =>
+      quizQuestionResults([choice, written("w1"), written("w2")].slice(0, n), { c: 0 }, {
+        gradingStatus,
+        score,
+      }).items.map((r) => [r.result, r.marksAwarded]);
+    expect(marks(2, "pending_manual", 2)).toEqual([["right", 2], ["waiting", null]]);
+    expect(marks(2, "graded", 5)).toEqual([["right", 2], ["checked", 3]]);
+    expect(marks(3, "graded", 5).slice(1)).toEqual([["checked", null], ["checked", null]]);
+    expect(marks(3, "graded", 10).slice(1)).toEqual([["checked", 4], ["checked", 4]]);
+  });
+
+  it("makes a marking guide that adds up to the marks of the assignment", () => {
+    for (const total of [1, 2, 7, 25, 100, 1000]) {
+      const guide = savedAssignmentGuide([], total);
+      expect(guide.reduce((sum, p) => sum + p.maxMarks, 0)).toBe(total);
+      expect(guide.every((p) => p.maxMarks >= 1)).toBe(true);
+    }
+    const own = [{ criterion: "A", maxMarks: 60 }, { criterion: "B", maxMarks: 40 }];
+    expect(savedAssignmentGuide(own, 50).map((p) => p.maxMarks)).toEqual([30, 20]);
+    expect(assignmentGuide(own, 50)).toEqual(own);
+  });
 });

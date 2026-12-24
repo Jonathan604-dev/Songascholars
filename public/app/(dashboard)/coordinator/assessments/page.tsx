@@ -51,6 +51,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { AssignmentBuilderModal } from "@/features/coordinators/AssignmentBuilderModal";
+import { WrittenAnswersMarker, type WrittenAnswer } from "@/features/coordinators/MarkingGuide";
 import { QuizBuilderModal } from "@/features/coordinators/QuizBuilderModal";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
@@ -156,11 +157,8 @@ interface HubQuizAttempt {
   learnerEmail: string;
   attemptNumber: number;
   answers: Record<string, unknown>;
-  shortAnswerQuestions: Array<{
-    id: string;
-    prompt: string;
-    marks: number;
-  }>;
+  shortAnswerQuestions: WrittenAnswer[];
+  autoScore: number;
   score: number;
   maxScore: number;
   percentage: number;
@@ -1318,7 +1316,7 @@ export default function CoordinatorAssessmentsPage() {
           if (!open) setGradingSub(null);
         }}
       >
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-[#14265B] dark:text-slate-100">
               Grade Assignment Submission
@@ -1508,7 +1506,7 @@ export default function CoordinatorAssessmentsPage() {
           if (!open) setGradingAttempt(null);
         }}
       >
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-[#14265B] dark:text-slate-100">
               Grade Quiz Attempt
@@ -1522,36 +1520,13 @@ export default function CoordinatorAssessmentsPage() {
 
           {gradingAttempt && (
             <div className="space-y-4">
-              {gradingAttempt.shortAnswerQuestions.length > 0 && (
-                <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#14265B] dark:text-slate-200">
-                    Short-Answer Responses
-                  </p>
-                  {gradingAttempt.shortAnswerQuestions.map((sq, idx) => {
-                    const ans = gradingAttempt.answers[sq.id];
-                    return (
-                      <div
-                        key={sq.id || idx}
-                        className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                            Q{idx + 1}: {sq.prompt}
-                          </p>
-                          <span className="text-[11px] text-slate-500 shrink-0">
-                            {sq.marks} pts
-                          </span>
-                        </div>
-                        <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-                          {typeof ans === "string" && ans.trim()
-                            ? ans
-                            : "No answer submitted."}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <WrittenAnswersMarker
+                key={gradingAttempt.id}
+                questions={gradingAttempt.shortAnswerQuestions}
+                answers={gradingAttempt.answers}
+                autoScore={gradingAttempt.autoScore}
+                onTotal={(total) => setAttemptScore(String(Math.round(total)))}
+              />
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField

@@ -11,6 +11,7 @@ import {
 import { getEffectivePermissionsForRole } from "../middlewares/rbac.middleware.js";
 import type { AuthenticatedRequestUser, RoleKey } from "../types/index.js";
 import {
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
@@ -29,6 +30,7 @@ import {
 } from "./s3.service.js";
 import { cohortCourseMetaSql, isAccessExpired } from "./course-rules.js";
 import { getLockedLessonIds } from "./learning.service.js";
+import { realtimeService } from "./realtime.service.js";
 
 export interface MediaServiceDeps {
   query: QueryExecutor["query"];
@@ -52,6 +54,20 @@ const PRIVILEGED_DOC_VIEW_ROLES = new Set<RoleKey>([
   "admin",
   "super_admin",
 ]);
+
+/** Staff who only see the files of the programs they are assigned to. */
+const PROGRAM_STAFF_ROLES = new Set<RoleKey>(["coordinator", "manager"]);
+
+/** The program of the application or the assignment a file `d` was sent for, or null. */
+const DOCUMENT_PROGRAM_SQL = `COALESCE(
+  (SELECT a.program_id FROM applications a WHERE a.id = d.application_id),
+  (SELECT pa.program_id
+     FROM submissions s
+     JOIN assignments asg ON asg.id = s.assignment_id
+     JOIN cohorts c ON c.id = asg.cohort_id
+     JOIN program_activities pa ON pa.id = c.activity_id
+    WHERE s.id = d.submission_id)
+)`;
 
 const PUBLIC_MEDIA_UPLOAD_ROLES = new Set<RoleKey>([
   "content_editor",
@@ -339,6 +355,7 @@ export async function confirmUpload(
     `,
     [verified.actualSizeBytes, doc.id]
   );
+  tellOwnerDocumentsChanged(doc.owner_id);
 
   await query(
     `
@@ -397,8 +414,39 @@ export async function deletePublicMedia(
   );
 }
 
+/** Shows a new or deleted file at once on the owner's other open pages. */
+function tellOwnerDocumentsChanged(ownerId: string): void {
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${ownerId}`],
+    entity: "documents",
+    scope: "user",
+  });
+}
+
+/** Files that belong to sent work or a sent application stay: staff still need them. */
+const DOCUMENT_IN_USE_SQL = `(
+  d.submission_id IS NOT NULL
+  OR EXISTS (
+    SELECT 1 FROM applications a WHERE a.id = d.application_id AND a.status <> 'draft'
+  )
+)`;
+
 export async function listDocuments(user: AuthenticatedRequestUser) {
   const query = getQuery();
+  if (PROGRAM_STAFF_ROLES.has(user.role)) {
+    const res = await query(
+      `
+        SELECT d.id, d.owner_id, d.application_id, d.transaction_id, d.submission_id,
+               d.file_name, d.size_bytes, d.mime_type, d.category, d.upload_status, d.created_at
+        FROM uploaded_documents d
+        WHERE d.owner_id = $1 OR ${DOCUMENT_PROGRAM_SQL} = ANY($2::uuid[])
+        ORDER BY d.created_at DESC
+        LIMIT 200
+      `,
+      [user.id, user.assignedProgramIds]
+    );
+    return res.rows;
+  }
   if (PRIVILEGED_DOC_VIEW_ROLES.has(user.role)) {
     const res = await query(
       `
@@ -414,11 +462,19 @@ export async function listDocuments(user: AuthenticatedRequestUser) {
 
   const res = await query(
     `
-      SELECT id, owner_id, application_id, transaction_id, submission_id,
-             file_name, size_bytes, mime_type, category, upload_status, created_at
-      FROM uploaded_documents
-      WHERE owner_id = $1
-      ORDER BY created_at DESC
+      SELECT d.id, d.owner_id, d.application_id, d.transaction_id, d.submission_id,
+             d.file_name, d.size_bytes, d.mime_type, d.category, d.upload_status, d.created_at,
+             ${DOCUMENT_IN_USE_SQL} AS in_use,
+             COALESCE(
+               (SELECT asg.title FROM submissions s
+                JOIN assignments asg ON asg.id = s.assignment_id WHERE s.id = d.submission_id),
+               (SELECT o.title FROM applications a
+                JOIN opportunities o ON o.id = a.opportunity_id WHERE a.id = d.application_id)
+             ) AS used_in
+      FROM uploaded_documents d
+      -- A file whose upload stopped half way cannot be opened, so it is not shown.
+      WHERE d.owner_id = $1 AND d.upload_status = 'uploaded'
+      ORDER BY d.created_at DESC
       LIMIT 200
     `,
     [user.id]
@@ -438,11 +494,13 @@ export async function getPrivateDocumentDownloadUrl(
     s3_key: string;
     file_name: string;
     upload_status: string;
+    program_id: string | null;
   }>(
     `
-      SELECT id, owner_id, s3_bucket, s3_key, file_name, upload_status
-      FROM uploaded_documents
-      WHERE id = $1
+      SELECT d.id, d.owner_id, d.s3_bucket, d.s3_key, d.file_name, d.upload_status,
+             ${DOCUMENT_PROGRAM_SQL} AS program_id
+      FROM uploaded_documents d
+      WHERE d.id = $1
     `,
     [documentId]
   );
@@ -453,7 +511,12 @@ export async function getPrivateDocumentDownloadUrl(
   }
 
   const isOwner = doc.owner_id === user.id;
-  const isPrivilegedReviewer = PRIVILEGED_DOC_VIEW_ROLES.has(user.role);
+  // Coordinators and managers never open files sent to another program.
+  const isOtherProgram =
+    PROGRAM_STAFF_ROLES.has(user.role) &&
+    Boolean(doc.program_id) &&
+    !user.assignedProgramIds.includes(String(doc.program_id));
+  const isPrivilegedReviewer = PRIVILEGED_DOC_VIEW_ROLES.has(user.role) && !isOtherProgram;
   if (!isOwner && !isPrivilegedReviewer && !(await isCourseFileForLearner(user, doc.id))) {
     throw new ForbiddenError(
       "You do not have permission to download this private document"
@@ -492,8 +555,10 @@ export async function deletePrivateDocument(
     owner_id: string;
     s3_bucket: string;
     s3_key: string;
+    in_use: boolean;
   }>(
-    "SELECT id, owner_id, s3_bucket, s3_key FROM uploaded_documents WHERE id = $1",
+    `SELECT d.id, d.owner_id, d.s3_bucket, d.s3_key, ${DOCUMENT_IN_USE_SQL} AS in_use
+     FROM uploaded_documents d WHERE d.id = $1`,
     [documentId]
   );
   const doc = res.rows[0];
@@ -508,9 +573,15 @@ export async function deletePrivateDocument(
       "You do not have permission to delete this document"
     );
   }
+  if (doc.in_use && !isAdmin) {
+    throw new ConflictError(
+      "This file is part of an application or an assignment you sent, so it cannot be deleted."
+    );
+  }
 
   await deleteS3Object({ bucket: doc.s3_bucket, key: doc.s3_key });
   await query("DELETE FROM uploaded_documents WHERE id = $1", [doc.id]);
+  tellOwnerDocumentsChanged(doc.owner_id);
   await query(
     `
       INSERT INTO audit_logs (user_id, action, module, target_id, description, status)

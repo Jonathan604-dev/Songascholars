@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Lato, Merriweather } from "next/font/google";
 import { Toaster } from "sonner";
 import { RouteHistoryTracker } from "@/components/auth/AuthBackButton";
@@ -59,6 +59,13 @@ export const metadata: Metadata = {
     shortcut: "/favicon.ico",
     apple: "/apple-icon.png",
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#14265B",
 };
 
 export default function RootLayout({

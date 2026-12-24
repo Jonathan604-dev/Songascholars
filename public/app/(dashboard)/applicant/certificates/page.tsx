@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Image from "next/image";
+import Link from "next/link";
 import {
   AlertCircle,
   Award,
@@ -13,13 +14,13 @@ import {
   Printer,
   Search,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { StatusBadge } from "@/components/shared/StatusBadge";
+import { CountCard } from "@/components/shared/CountCard";
+import { EmptyState, ErrorState } from "@/components/shared/States";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,31 +34,39 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { classroomHref, isCourseFinished } from "@/features/student/learner-data";
+import {
+  isReady,
+  useCertificateChecks,
+  type CourseCheck,
+} from "@/features/student/useCertificateChecks";
 import {
   useStudentWorkspace,
   type StudentCertificateItem,
 } from "@/features/student/useStudentWorkspace";
 import { liveLearningApi } from "@/lib/api/live-services";
 import { brandConfig } from "@/lib/config/brand.config";
-import { formatDate } from "@/lib/utils/formatters";
+import { formatDate, formatPersonName } from "@/lib/utils/formatters";
 import { downloadCertificatePdf } from "@/lib/utils/pdf-export";
 
+/** The server's checks in the words of the learner. */
+const CHECK_WORDS: Record<string, (r: CourseCheck) => string> = {
+  lessons: () => "Finish all lessons",
+  quizzes: () => "Pass the quizzes",
+  assignments: () => "Send the assignments",
+  score: (r) => `Get ${r.rules.minOverallScore}% or more in total`,
+};
+
 export default function ApplicantCertificatesPage() {
-  const { user, data, loading, reload } = useStudentWorkspace();
+  const { user, data, loading, error, reload } = useStudentWorkspace();
   const certificates = data?.certificates ?? [];
   const enrolledCourses = data?.enrolledCourses ?? [];
 
   const [previewCert, setPreviewCert] = React.useState<StudentCertificateItem | null>(
     null
   );
-  const [evaluatingCohortId, setEvaluatingCohortId] = React.useState<string | null>(
-    null
-  );
-  const [lastCheckResult, setLastCheckResult] = React.useState<{
-    cohortName: string;
-    eligible: boolean;
-    checks: Array<{ key: string; label: string; passed: boolean; detail: string }>;
-  } | null>(null);
+  const { results, checkingId, check } = useCertificateChecks(data, reload);
+  const [shownId, setShownId] = React.useState<string | null>(null);
 
   // Public verification lookup
   const [verifyCodeInput, setVerifyCodeInput] = React.useState("");
@@ -72,43 +81,17 @@ export default function ApplicantCertificatesPage() {
     message?: string;
   } | null>(null);
 
-  const studentFullName = user
-    ? `${user.firstName} ${user.lastName}`.trim()
-    : "Songa Scholar";
+  const studentFullName = formatPersonName(user?.firstName, user?.lastName);
 
-  const issuedCount = certificates.filter(
-    (c) => c.status === "issued" || c.status === "approved"
-  ).length;
-  const completedCoursesCount = enrolledCourses.filter(
-    (c) => c.enrollmentStatus === "completed" || c.progressPercent >= 100
-  ).length;
+  const ready = certificates.filter(isReady);
+  const readyIds = new Set(ready.map((c) => c.cohortId));
+  const coursesLeft = enrolledCourses.filter(
+    (c) => c.certificateEnabled !== false && !readyIds.has(c.cohortId)
+  );
 
-  const handleEvaluateCourse = async (cohortId: string, cohortName: string) => {
-    setEvaluatingCohortId(cohortId);
-    try {
-      const res = await liveLearningApi.evaluateCourseCompletion(cohortId);
-      setLastCheckResult({
-        cohortName,
-        eligible: res.eligible,
-        checks: res.checks,
-      });
-      if (res.eligible && res.certificate) {
-        await reload(true);
-        toast.success(
-          `Congratulations! Certificate ${res.certificate.verificationCode} has been issued.`
-        );
-      } else {
-        toast.info(
-          "Completion rules checked. Complete remaining requirements to unlock your certificate."
-        );
-      }
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not evaluate completion rules."
-      );
-    } finally {
-      setEvaluatingCohortId(null);
-    }
+  const showWhatIsLeft = async (cohortId: string) => {
+    if (await check(cohortId)) setShownId(cohortId);
+    else toast.error("Could not check your course. Please try again.");
   };
 
   const handleVerifyCode = async (e: React.FormEvent) => {
@@ -121,7 +104,7 @@ export default function ApplicantCertificatesPage() {
       setVerifyResult(res);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not verify certificate."
+        err instanceof Error ? err.message : "Could not check this code. Please try again."
       );
     } finally {
       setVerifying(false);
@@ -135,16 +118,18 @@ export default function ApplicantCertificatesPage() {
       cohortName: cert.cohortName,
       issuedDate: formatDate(cert.issuedAt || cert.createdAt),
       verificationCode: cert.verificationCode,
+      signatoryName: cert.signatoryName,
+      signatoryTitle: cert.signatoryTitle,
     });
-    toast.success("Official Certificate PDF downloaded.");
+    toast.success("Certificate downloaded.");
   };
 
   const handleCopyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      toast.success(`Verification code ${code} copied.`);
+      toast.success("Code copied.");
     } catch {
-      toast.info(`Verification code: ${code}`);
+      toast.info(`Code: ${code}`);
     }
   };
 
@@ -153,7 +138,7 @@ export default function ApplicantCertificatesPage() {
       <DashboardShell role="applicant" pageTitle="Certificates">
         {loading && !data ? (
           <div className="space-y-6">
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
               {Array.from({ length: 3 }).map((_, i) => (
                 <Skeleton key={i} className="h-24 w-full rounded-xl" />
               ))}
@@ -163,99 +148,60 @@ export default function ApplicantCertificatesPage() {
               <Skeleton className="h-48 w-full rounded-xl" />
             </div>
           </div>
+        ) : !data ? (
+          <ErrorState
+            title="Could not load your certificates"
+            message={error ?? "Please try again."}
+            onRetry={() => void reload(true)}
+          />
         ) : (
           <div className="space-y-6">
-            {/* 3 Counting-Number KPI Cards */}
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Card className="border-t-4 border-t-[#14265B] dark:bg-slate-900">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                      Certificates Earned
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#14265B] dark:text-slate-100">
-                      {issuedCount}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] dark:bg-slate-800 text-[#14265B] dark:text-slate-100">
-                    <Award className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#047857] dark:bg-slate-900">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                      Courses Completed
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#047857] dark:text-emerald-400">
-                      {completedCoursesCount}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] dark:bg-emerald-950/50 text-[#047857] dark:text-emerald-400">
-                    <CheckCircle2 className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#EF863E] dark:bg-slate-900">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                      Enrolled Courses
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#EF863E]">
-                      {enrolledCourses.length}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-orange-50 dark:bg-orange-950/40 text-[#EF863E]">
-                    <GraduationCap className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+              <CountCard label="My certificates" value={ready.length} icon={Award} />
+              <CountCard
+                label="Courses finished"
+                value={enrolledCourses.filter(isCourseFinished).length}
+                tone="green"
+                icon={CheckCircle2}
+              />
+              <CountCard
+                label="My courses"
+                value={enrolledCourses.length}
+                tone="orange"
+                icon={GraduationCap}
+              />
             </div>
 
-            {/* Issued Certificates Grid */}
-            {certificates.length === 0 ? (
-              <Card className="dark:bg-slate-900">
-                <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EEF2FF] dark:bg-slate-800 text-[#14265B] dark:text-slate-100">
-                    <Award className="h-6 w-6" />
-                  </div>
-                  <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                    No certificates issued yet
-                  </h3>
-                  <p className="mt-1 max-w-md text-sm text-[#64748B] dark:text-slate-400">
-                    Complete all required lessons, quizzes, and assignments in
-                    your enrolled course to automatically unlock your official
-                    Songa Scholars Foundation certificate.
-                  </p>
-                </CardContent>
-              </Card>
+            {ready.length === 0 ? (
+              <EmptyState
+                icon={<Award className="h-5 w-5" />}
+                title="No certificates yet"
+                description="Finish all the lessons, quizzes and assignments of a course. Your certificate then comes here by itself."
+                action={
+                  <PrimaryButton size="sm" asChild>
+                    <Link href={enrolledCourses.length ? "/applicant/my-courses" : "/applicant/courses"}>
+                      {enrolledCourses.length ? "Go to my courses" : "Browse Courses"}
+                    </Link>
+                  </PrimaryButton>
+                }
+              />
             ) : (
-              <div className="grid gap-6 md:grid-cols-2">
-                {certificates.map((cert) => {
-                  const canDownload =
-                    cert.status === "issued" || cert.status === "approved";
-                  return (
-                    <Card
-                      key={cert.id}
-                      className="flex flex-col justify-between border-t-4 border-t-[#EF863E] dark:bg-slate-900"
-                    >
+              <ul className="grid gap-6 md:grid-cols-2">
+                {ready.map((cert) => (
+                  <li key={cert.id}>
+                    <Card className="flex h-full flex-col justify-between border-t-4 border-t-[#EF863E]">
                       <CardHeader className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Badge variant="orange">{cert.programName}</Badge>
-                          <StatusBadge status={cert.status} />
-                        </div>
-                        <CardTitle className="font-serif text-xl text-[#14265B] dark:text-slate-100">
+                        <Badge variant="orange" className="w-fit">
+                          {cert.programName}
+                        </Badge>
+                        <CardTitle className="font-serif text-xl text-[#14265B]">
                           {cert.cohortName}
                         </CardTitle>
                       </CardHeader>
-                      <CardContent className="space-y-2 text-xs text-[#64748B] dark:text-slate-400">
-                        <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#14265B] dark:text-slate-100">
-                            <ShieldCheck className="h-4 w-4 text-[#047857]" />
+                      <CardContent className="space-y-2 text-xs text-[#64748B]">
+                        <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8FAFC] px-3 py-2">
+                          <span className="inline-flex min-w-0 items-center gap-1.5 break-all font-semibold text-[#14265B]">
+                            <ShieldCheck className="h-4 w-4 shrink-0 text-[#047857]" />
                             {cert.verificationCode}
                           </span>
                           <Button
@@ -263,129 +209,93 @@ export default function ApplicantCertificatesPage() {
                             variant="ghost"
                             size="sm"
                             onClick={() => void handleCopyCode(cert.verificationCode)}
-                            className="h-7 px-2 text-[11px] gap-1"
+                            className="h-7 gap-1 px-2 text-[11px]"
                           >
                             <Copy className="h-3 w-3" />
                             Copy
                           </Button>
                         </div>
-                        <p>
-                          Issued:{" "}
-                          {cert.issuedAt
-                            ? formatDate(cert.issuedAt)
-                            : "Pending final issuance"}
-                        </p>
+                        <p>Given on {formatDate(cert.issuedAt || cert.createdAt)}</p>
                       </CardContent>
-                      <CardFooter className="border-t border-[#E5E7EB] dark:border-slate-800 pt-3 flex flex-wrap justify-end gap-2">
-                        <SecondaryButton
-                          type="button"
-                          size="sm"
-                          disabled={!canDownload}
-                          onClick={() => setPreviewCert(cert)}
-                          className="gap-1.5"
-                        >
+                      <CardFooter className="flex flex-wrap justify-end gap-2 border-t border-[#E5E7EB] pt-3">
+                        <SecondaryButton type="button" size="sm" onClick={() => setPreviewCert(cert)}>
                           <Eye className="h-4 w-4" />
-                          <span>Preview &amp; Print</span>
+                          <span>See and print</span>
                         </SecondaryButton>
-                        <PrimaryButton
-                          type="button"
-                          size="sm"
-                          disabled={!canDownload}
-                          onClick={() => handleDownloadPdf(cert)}
-                          className="gap-1.5"
-                        >
+                        <PrimaryButton type="button" size="sm" onClick={() => handleDownloadPdf(cert)}>
                           <FileDown className="h-4 w-4" />
                           <span>Download PDF</span>
                         </PrimaryButton>
                       </CardFooter>
                     </Card>
-                  );
-                })}
-              </div>
+                  </li>
+                ))}
+              </ul>
             )}
 
-            {/* Check Course Completion Eligibility */}
-            {enrolledCourses.length > 0 && (
-              <Card className="dark:bg-slate-900">
+            {coursesLeft.length > 0 && (
+              <Card>
                 <CardHeader>
-                  <CardTitle className="text-base text-[#14265B] dark:text-slate-100 flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-[#EF863E]" />
-                    Course Completion &amp; Certificate Eligibility
-                  </CardTitle>
+                  <CardTitle className="text-lg text-[#14265B]">Next certificates</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {enrolledCourses.map((course) => {
-                      const alreadyIssued = certificates.some(
-                        (c) => c.cohortId === course.cohortId
-                      );
+                <CardContent>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {coursesLeft.map((course) => {
+                      const result = results[course.cohortId];
+                      const open = shownId === course.cohortId && result && !result.waitingForTeacher;
                       return (
-                        <div
-                          key={course.enrollmentId}
-                          className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-                        >
-                          <div>
-                            <p className="font-semibold text-[#14265B] dark:text-slate-100">
-                              {course.cohortName}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {course.completedLessons}/{course.totalLessons} lessons ·{" "}
-                              {course.progressPercent}% progress
-                            </p>
+                        <li key={course.enrollmentId} className="space-y-3 py-3">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-semibold text-[#14265B]">{course.cohortName}</p>
+                              <p className="text-xs text-[#64748B]">
+                                {result?.waitingForTeacher
+                                  ? "You did everything. Your teacher is checking your work. Your certificate comes here after that."
+                                  : course.totalLessons === 0
+                                    ? "The lessons are not here yet"
+                                    : `${course.completedLessons} of ${course.totalLessons} lessons finished`}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {!result?.waitingForTeacher && (
+                                <SecondaryButton
+                                  type="button"
+                                  size="sm"
+                                  aria-expanded={Boolean(open)}
+                                  loading={checkingId === course.cohortId}
+                                  onClick={() =>
+                                    open ? setShownId(null) : void showWhatIsLeft(course.cohortId)
+                                  }
+                                >
+                                  {open ? "Close" : "What is left?"}
+                                </SecondaryButton>
+                              )}
+                              <PrimaryButton size="sm" asChild>
+                                <Link href={classroomHref(course)}>Go to course</Link>
+                              </PrimaryButton>
+                            </div>
                           </div>
-                          {alreadyIssued ? (
-                            <Badge className="bg-emerald-700 text-white">
-                              Certificate Issued
-                            </Badge>
-                          ) : (
-                            <SecondaryButton
-                              type="button"
-                              size="sm"
-                              disabled={evaluatingCohortId === course.cohortId}
-                              onClick={() =>
-                                void handleEvaluateCourse(
-                                  course.cohortId,
-                                  course.cohortName
-                                )
-                              }
-                            >
-                              {evaluatingCohortId === course.cohortId
-                                ? "Checking..."
-                                : "Check Eligibility & Claim"}
-                            </SecondaryButton>
+                          {open && (
+                            <ul className="space-y-1.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 text-sm">
+                              {result.checks.map((c) => (
+                                <li key={c.key} className="flex items-start justify-between gap-3">
+                                  <span className="flex items-start gap-1.5 text-[#1E293B]">
+                                    {c.passed ? (
+                                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#047857]" />
+                                    ) : (
+                                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#C26227]" />
+                                    )}
+                                    {CHECK_WORDS[c.key]?.(result) ?? c.label}
+                                  </span>
+                                  <span className="shrink-0 text-xs text-[#64748B]">{c.detail}</span>
+                                </li>
+                              ))}
+                            </ul>
                           )}
-                        </div>
+                        </li>
                       );
                     })}
-                  </div>
-
-                  {lastCheckResult && (
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-2">
-                      <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                        Completion Rules — {lastCheckResult.cohortName}
-                      </p>
-                      <div className="space-y-1.5">
-                        {lastCheckResult.checks.map((c) => (
-                          <div
-                            key={c.key}
-                            className="flex items-center justify-between text-xs"
-                          >
-                            <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
-                              {c.passed ? (
-                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                              ) : (
-                                <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
-                              )}
-                              {c.label}
-                            </span>
-                            <span className="text-[11px] text-slate-500">
-                              {c.detail}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  </ul>
                 </CardContent>
               </Card>
             )}
@@ -395,7 +305,7 @@ export default function ApplicantCertificatesPage() {
               <CardHeader>
                 <CardTitle className="text-base text-[#14265B] dark:text-slate-100 flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-[#047857]" />
-                  Verify Official Songa Certificate
+                  Check a Certificate Code
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -408,12 +318,13 @@ export default function ApplicantCertificatesPage() {
                     <Input
                       value={verifyCodeInput}
                       onChange={(e) => setVerifyCodeInput(e.target.value)}
-                      placeholder="Enter verification code (e.g. SONGA-2026-XXXXXXXX)"
+                      aria-label="Certificate code"
+                      placeholder="Write the code of the certificate"
                       className="pl-9 text-xs"
                     />
                   </div>
                   <PrimaryButton type="submit" size="sm" disabled={verifying}>
-                    {verifying ? "Verifying..." : "Verify Code"}
+                    {verifying ? "Checking..." : "Check"}
                   </PrimaryButton>
                 </form>
 
@@ -429,10 +340,10 @@ export default function ApplicantCertificatesPage() {
                       <>
                         <p className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                           <CheckCircle2 className="h-4 w-4" />
-                          Verified Authentic Certificate — {verifyResult.verificationCode}
+                          This certificate is real: {verifyResult.verificationCode}
                         </p>
                         <p className="text-slate-700 dark:text-slate-200">
-                          Recipient: <strong>{verifyResult.learnerName}</strong> · Course:{" "}
+                          Name: <strong>{verifyResult.learnerName}</strong> · Course:{" "}
                           <strong>{verifyResult.courseTitle}</strong> ({verifyResult.programName})
                         </p>
                         {verifyResult.issuedAt && (
@@ -443,7 +354,7 @@ export default function ApplicantCertificatesPage() {
                       </>
                     ) : (
                       <p className="font-semibold text-red-700 dark:text-red-400">
-                        {verifyResult.message || "Certificate code not found."}
+                        {verifyResult.message || "We did not find this code."}
                       </p>
                     )}
                   </div>
@@ -461,15 +372,15 @@ export default function ApplicantCertificatesPage() {
           <DialogContent className="max-w-3xl">
             <DialogHeader>
               <DialogTitle className="text-[#14265B] dark:text-slate-100">
-                Official Certificate Preview
+                Your Certificate
               </DialogTitle>
               <DialogDescription>
-                Download as PDF or print directly for your portfolio.
+                Download it as a PDF or print it.
               </DialogDescription>
             </DialogHeader>
 
             {previewCert && (
-              <div className="rounded-xl border-4 border-[#14265B] bg-white p-6 sm:p-10 text-center space-y-5 shadow-sm">
+              <div className="certificate-paper rounded-xl border-4 border-[#14265B] bg-white p-6 sm:p-10 text-center space-y-5 shadow-sm">
                 <div className="border-2 border-[#EF863E] p-6 sm:p-8 space-y-4">
                   <div className="flex justify-center">
                     <Image
@@ -490,7 +401,7 @@ export default function ApplicantCertificatesPage() {
                   </div>
 
                   <p className="text-xs uppercase tracking-widest text-slate-500">
-                    This is proudly presented to
+                    This certificate is given to
                   </p>
 
                   <p className="font-serif text-2xl sm:text-3xl font-bold text-[#14265B] border-b-2 border-[#EF863E] inline-block pb-1 px-6">
@@ -498,12 +409,11 @@ export default function ApplicantCertificatesPage() {
                   </p>
 
                   <p className="text-sm text-slate-700 max-w-xl mx-auto">
-                    for successfully fulfilling all learning and assessment
-                    requirements for{" "}
+                    for finishing every part of the course{" "}
                     <strong className="text-[#14265B]">
                       {previewCert.cohortName}
                     </strong>{" "}
-                    under <strong>{previewCert.programName}</strong>.
+                    in <strong>{previewCert.programName}</strong>.
                   </p>
 
                   <div className="pt-6 grid grid-cols-2 gap-6 max-w-lg mx-auto text-xs text-slate-600">
@@ -511,20 +421,20 @@ export default function ApplicantCertificatesPage() {
                       <p className="font-bold text-[#14265B]">
                         {formatDate(previewCert.issuedAt || previewCert.createdAt)}
                       </p>
-                      <p className="text-[11px] text-slate-500">Date of Issue</p>
+                      <p className="text-[11px] text-slate-500">Date</p>
                     </div>
                     <div className="border-t border-slate-300 pt-2">
                       <p className="font-bold text-[#14265B]">
-                        Songa Scholars Foundation
+                        {previewCert.signatoryName || "Songa Scholars Foundation"}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Authorized Signature
+                        {(previewCert.signatoryName && previewCert.signatoryTitle) || "Signature"}
                       </p>
                     </div>
                   </div>
 
                   <p className="pt-2 text-[11px] font-mono text-slate-500">
-                    Verification ID: {previewCert.verificationCode}
+                    Certificate code: {previewCert.verificationCode}
                   </p>
                 </div>
               </div>
@@ -538,7 +448,7 @@ export default function ApplicantCertificatesPage() {
                 className="gap-1.5"
               >
                 <Printer className="h-4 w-4" />
-                Print Certificate
+                Print
               </SecondaryButton>
               {previewCert && (
                 <PrimaryButton

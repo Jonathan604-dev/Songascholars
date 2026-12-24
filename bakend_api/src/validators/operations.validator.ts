@@ -115,6 +115,7 @@ export const createOpportunityBodySchema = z
     prerequisites: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
     targetAudience: z.string().trim().max(500).optional(),
     isFree: z.boolean().default(true),
+    enrolmentMode: z.enum(["apply", "instant"]).optional(),
     priceAmount: z.number().min(0).max(10000000).default(0),
     maxLearners: z.number().int().min(1).max(10000).nullable().optional(),
     endDate: z.string().datetime().nullable().optional(),

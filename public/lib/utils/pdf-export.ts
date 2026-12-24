@@ -15,17 +15,52 @@ export interface AttendancePdfOptions {
   rows: AttendancePdfRow[];
 }
 
-function escapePdfText(input: string): string {
-  // Strip non-ASCII chars for Helvetica WinAnsiEncoding compatibility and escape PDF specials
-  const ascii = input
+function toPdfLetters(input: string): string {
+  return input
     .replace(/[\u2013\u2014]/g, "-")
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[^\x20-\x7E]/g, " ");
-  return ascii
+    .normalize("NFC")
+    .replace(/[^\x20-\x7E\u00A0-\u00FF]/g, (c) =>
+      c.normalize("NFD").replace(/[^\x20-\x7E]/g, "") || " "
+    );
+}
+
+// Letter widths of the two built-in fonts (characters 32 to 126), needed to centre text.
+const DIGITS = Array<number>(10).fill(556);
+const REGULAR_WIDTHS = [
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, ...DIGITS, 278,
+  278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833,
+  722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333,
+  556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500,
+  278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+const BOLD_WIDTHS = [
+  278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, ...DIGITS, 333,
+  333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833,
+  722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333,
+  556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556,
+  333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+
+function textWidth(text: string, size: number, bold: boolean): number {
+  const widths = bold ? BOLD_WIDTHS : REGULAR_WIDTHS;
+  let sum = 0;
+  for (const letter of toPdfLetters(text)) {
+    // An accented letter is as wide as the letter without the accent.
+    const plain = letter.normalize("NFD").charCodeAt(0);
+    sum += widths[plain - 32] ?? 600;
+  }
+  return (sum * size) / 1000;
+}
+
+function escapePdfText(input: string): string {
+  // Accents such as é are written as codes; accents the font does not have are left out (ū becomes u).
+  return toPdfLetters(input)
     .replace(/\\/g, "\\\\")
     .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)");
+    .replace(/\)/g, "\\)")
+    .replace(/[\u00A0-\u00FF]/g, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`);
 }
 
 function truncateText(input: string, maxLen: number): string {
@@ -300,9 +335,12 @@ export interface CertificatePdfOptions {
   cohortName: string;
   issuedDate: string;
   verificationCode: string;
+  /** Who signs. Without a name the foundation signs. */
+  signatoryName?: string | null;
+  signatoryTitle?: string | null;
 }
 
-export function downloadCertificatePdf(options: CertificatePdfOptions): void {
+export function buildCertificatePdfBytes(options: CertificatePdfOptions): Uint8Array {
   // Landscape A4: 842 x 595
   const w = 842;
   const h = 595;
@@ -316,53 +354,62 @@ export function downloadCertificatePdf(options: CertificatePdfOptions): void {
 
   // Top Header Band
   cmds.push(`0.078 0.149 0.357 rg 46 ${h - 126} ${w - 92} 80 re f`);
-  cmds.push("1 1 1 rg");
-  cmds.push(`BT /F2 22 Tf 190 ${h - 82} Td (${escapePdfText("SONGA SCHOLARS FOUNDATION")}) Tj ET`);
-  cmds.push("0.937 0.525 0.243 rg");
-  cmds.push(`BT /F2 11 Tf 295 ${h - 106} Td (${escapePdfText("PREPARATION BEFORE OPPORTUNITY")}) Tj ET`);
 
-  // Certificate Heading
-  cmds.push("0.078 0.149 0.357 rg");
-  cmds.push(`BT /F2 28 Tf 215 ${h - 185} Td (${escapePdfText("CERTIFICATE OF COMPLETION")}) Tj ET`);
+  const NAVY = "0.078 0.149 0.357";
+  const ORANGE = "0.761 0.384 0.153";
+  const GREY = "0.392 0.455 0.545";
+  /** Writes text around the middle `cx`. Long text gets smaller until it fits. */
+  const centred = (
+    text: string,
+    y: number,
+    size: number,
+    color: string,
+    { bold = false, cx = w / 2, max = w - 160 } = {}
+  ) => {
+    const fitted = Math.min(size, (size * max) / Math.max(1, textWidth(text, size, bold)));
+    const x = cx - textWidth(text, fitted, bold) / 2;
+    cmds.push(
+      `${color} rg BT /${bold ? "F2" : "F1"} ${fitted.toFixed(2)} Tf ${x.toFixed(2)} ${y} Td (${escapePdfText(text)}) Tj ET`
+    );
+  };
 
-  cmds.push("0.392 0.455 0.545 rg");
-  cmds.push(`BT /F1 13 Tf 310 ${h - 225} Td (${escapePdfText("THIS CERTIFIES THAT")}) Tj ET`);
+  centred("SONGA SCHOLARS FOUNDATION", h - 82, 22, "1 1 1", { bold: true });
+  centred("PREPARATION BEFORE OPPORTUNITY", h - 106, 11, "0.937 0.525 0.243", { bold: true });
+  centred("CERTIFICATE OF COMPLETION", h - 185, 28, NAVY, { bold: true });
+  centred("This certificate is given to", h - 222, 13, GREY);
+  centred(options.studentName, h - 262, 30, NAVY, { bold: true, max: w - 200 });
+  cmds.push(`${ORANGE} RG 2 w 220 ${h - 276} m ${w - 220} ${h - 276} l S`);
+  centred("for finishing every part of the course", h - 306, 13, GREY);
+  centred(options.cohortName, h - 340, 22, ORANGE, { bold: true });
+  centred(options.programName, h - 366, 13, NAVY, { bold: true });
 
-  // Student Name
-  cmds.push("0.078 0.149 0.357 rg");
-  const safeName = truncateText(options.studentName.toUpperCase(), 42);
-  const nameX = Math.max(80, Math.round((w - safeName.length * 14) / 2));
-  cmds.push(`BT /F2 26 Tf ${nameX} ${h - 270} Td (${escapePdfText(safeName)}) Tj ET`);
-  cmds.push(`0.761 0.384 0.153 RG 2 w 220 ${h - 282} m ${w - 220} ${h - 282} l S`);
-
-  // Course / Program Body
-  cmds.push("0.118 0.161 0.231 rg");
-  cmds.push(`BT /F1 13 Tf 235 ${h - 320} Td (${escapePdfText("has successfully completed all requirements for")}) Tj ET`);
-
-  const safeCohort = truncateText(options.cohortName, 58);
-  const cohortX = Math.max(80, Math.round((w - safeCohort.length * 10) / 2));
-  cmds.push("0.761 0.384 0.153 rg");
-  cmds.push(`BT /F2 18 Tf ${cohortX} ${h - 355} Td (${escapePdfText(safeCohort)}) Tj ET`);
-
-  const safeProg = truncateText(options.programName, 64);
-  const progX = Math.max(80, Math.round((w - safeProg.length * 7.5) / 2));
-  cmds.push("0.078 0.149 0.357 rg");
-  cmds.push(`BT /F2 13 Tf ${progX} ${h - 385} Td (${escapePdfText(safeProg)}) Tj ET`);
-
-  // Footer: Issue Date & Verification Code
-  cmds.push(`0.886 0.910 0.941 RG 1 w 90 120 m ${w - 90} 120 l S`);
-  cmds.push("0.392 0.455 0.545 rg");
-  cmds.push(`BT /F2 10 Tf 100 95 Td (${escapePdfText(`ISSUED: ${options.issuedDate}`)}) Tj ET`);
-  cmds.push(`BT /F2 10 Tf 520 95 Td (${escapePdfText(`VERIFICATION CODE: ${options.verificationCode}`)}) Tj ET`);
-  cmds.push("0.078 0.149 0.357 rg");
-  cmds.push(`BT /F1 9 Tf 100 72 Td (${escapePdfText("Songa Scholars Foundation - Kigali, Rwanda | Official E-Learning Credential")}) Tj ET`);
+  // Date on the left, signature on the right
+  for (const cx of [250, w - 250]) {
+    cmds.push(`0.796 0.835 0.882 RG 1 w ${cx - 110} 134 m ${cx + 110} 134 l S`);
+  }
+  centred(options.issuedDate, 142, 13, NAVY, { bold: true, cx: 250, max: 216 });
+  centred("Date", 119, 10, GREY, { cx: 250, max: 216 });
+  const signer = options.signatoryName?.trim();
+  centred(signer || "Songa Scholars Foundation", 142, 13, NAVY, {
+    bold: true,
+    cx: w - 250,
+    max: 216,
+  });
+  centred(
+    signer ? options.signatoryTitle?.trim() || "Songa Scholars Foundation" : "Kigali, Rwanda",
+    119,
+    10,
+    GREY,
+    { cx: w - 250, max: 216 }
+  );
+  centred(`Certificate code: ${options.verificationCode}`, 70, 10, GREY);
 
   const stream = cmds.join("\n");
   const objects = [
     "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
     "2 0 obj\n<< /Type /Pages /Kids [5 0 R] /Count 1 >>\nendobj\n",
-    "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-    "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",
+    "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
+    "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n",
     `5 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
     `6 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`,
   ];
@@ -395,6 +442,11 @@ export function downloadCertificatePdf(options: CertificatePdfOptions): void {
     pos += chunk.length;
   }
 
+  return output;
+}
+
+export function downloadCertificatePdf(options: CertificatePdfOptions): void {
+  const output = buildCertificatePdfBytes(options);
   const blob = new Blob([output.buffer as ArrayBuffer], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

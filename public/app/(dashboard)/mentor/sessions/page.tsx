@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ClassFeedbackButton, useClassFeedbackTotals } from "@/features/community/StaffClassFeedback";
 import { LiveClassButton } from "@/features/live-classes/LiveClassButton";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
 import { learningService } from "@/lib/services";
@@ -37,6 +38,7 @@ import type { TrainingSession } from "@/types";
 
 export default function MentorSessionsPage() {
   const state = useDemoStore();
+  const feedbackTotals = useClassFeedbackTotals();
   const user = getActiveDemoUser(state);
   const scope = React.useMemo(
     () => getMentorScope(state.db, user?.id),
@@ -230,6 +232,7 @@ export default function MentorSessionsPage() {
                       </div>
                       <div className="flex flex-wrap gap-2 shrink-0">
                         {s.status !== "cancelled" && <LiveClassButton session={s} />}
+                          <ClassFeedbackButton session={s} total={feedbackTotals.get(s.id)} />
                         <Button
                           type="button"
                           variant="outline"

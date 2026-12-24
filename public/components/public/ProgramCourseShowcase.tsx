@@ -154,7 +154,7 @@ export function ProgramCourseShowcase({
       router.push(`/login?next=${encodeURIComponent(targetPath)}`);
       return;
     }
-    if (user.role === "applicant") {
+    if (user.role === "applicant" || user.role === "participant") {
       router.push(targetPath);
       return;
     }
@@ -426,7 +426,7 @@ export function ProgramCourseShowcase({
         open={Boolean(detailCourse)}
         onOpenChange={(open) => !open && setDetailCourse(null)}
       >
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] max-w-3xl overflow-y-auto">
           {detailCourse && (
             <div className="space-y-5">
               <CoverFlyerBanner

@@ -685,7 +685,7 @@ export default function CoordinatorEventsPage() {
 
         {/* Create / Edit Event Dialog */}
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+          <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {editing ? "Edit Program Event" : "Create New Program Event"}
@@ -879,7 +879,7 @@ export default function CoordinatorEventsPage() {
           open={Boolean(rsvpEvent)}
           onOpenChange={(isOpen) => !isOpen && setRsvpEvent(null)}
         >
-          <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+          <DialogContent className="max-h-[85dvh] max-w-lg overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Event Registrations</DialogTitle>
               <DialogDescription>

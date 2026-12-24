@@ -676,7 +676,9 @@ export async function submitPublicContact(input: {
 
 export async function registerForPublicEvent(
   slug: string,
-  input: { name: string; email: string; phone?: string }
+  input: { name: string; email: string; phone?: string },
+  /** The signed-in learner, when the place is taken inside the portal. */
+  userId: string | null = null
 ) {
   const normalizedEmail = input.email.trim().toLowerCase();
   const { transaction } = getDeps();
@@ -725,11 +727,11 @@ export async function registerForPublicEvent(
 
     const inserted = await tx.query<{ id: string }>(
       `
-        INSERT INTO event_registrations (event_id, name, email, phone)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO event_registrations (event_id, name, email, phone, user_id)
+        VALUES ($1, $2, $3, $4, $5)
         RETURNING id
       `,
-      [event.id, input.name.trim(), normalizedEmail, input.phone?.trim() || null]
+      [event.id, input.name.trim(), normalizedEmail, input.phone?.trim() || null, userId]
     );
 
     return {
@@ -781,6 +783,7 @@ export async function joinOpportunityWaitlist(
     `,
     [opp.id, normalizedEmail]
   );
+  cacheService.invalidatePrefix("learning:student:");
 
   realtimeService.broadcastInvalidation({
     rooms: ["role:coordinator", "role:admin"],

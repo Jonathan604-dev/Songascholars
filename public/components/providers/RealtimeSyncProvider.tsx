@@ -311,7 +311,7 @@ export function RealtimeSyncProvider() {
     const userId = session.userId;
     void syncMentorWorkspace(userId).catch(() => {});
     const unsubscribe = subscribeCacheInvalidation((event) => {
-      if (["learning", "programs", "applications"].includes(String(event.entity))) {
+      if (["learning", "programs", "applications", "messages"].includes(String(event.entity))) {
         void syncMentorWorkspace(userId).catch(() => {});
       }
     });

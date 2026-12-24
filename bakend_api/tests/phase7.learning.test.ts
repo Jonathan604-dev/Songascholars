@@ -210,6 +210,12 @@ describe("Phase 7: Cohort Learning Delivery, Anti-IDOR & Anonymous Feedback", ()
         return ok(sub ? [sub] : []) as unknown as QueryResult<T>;
       }
 
+      if (sql.startsWith("SELECT ts.cohort_id, ts.status::text AS status, (ts.status = 'completed'")) {
+        return ok([
+          { cohort_id: cohortA, status: "completed", over: true, attendance: "present" },
+        ]) as unknown as QueryResult<T>;
+      }
+
       if (sql.startsWith("INSERT INTO session_feedback")) {
         const u = users.get(String(params[0]));
         const fb = {
@@ -251,6 +257,10 @@ describe("Phase 7: Cohort Learning Delivery, Anti-IDOR & Anonymous Feedback", ()
             verification_code: params[0],
           },
         ]) as unknown as QueryResult<T>;
+      }
+
+      if (sql === "SELECT role::text AS role FROM users WHERE id = $1 AND status = 'active'") {
+        return ok([{ role: "participant" }]) as unknown as QueryResult<T>;
       }
 
       if (sql.startsWith("INSERT INTO direct_messages")) {

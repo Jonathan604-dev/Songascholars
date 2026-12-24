@@ -1,4 +1,5 @@
 // Phase 10: Live backend API service adapters wired to apiFetch + IndexedDB SWR cache + Socket.IO hygiene.
+import type { QuizReviewEntry } from "@/features/assessment/QuizReviewList";
 import type { StudentQuizQuestion } from "@/features/student/useStudentWorkspace";
 import { apiFetch } from "./client";
 import { clearPrivateIndexedDbCache } from "../cache/idb-cache";
@@ -178,7 +179,8 @@ export const liveApplicationsApi = {
       entity: "applications",
       body: { note, visibleToApplicant },
     }),
-  enroll: (id: string, cohortId: string) =>
+  /** Without a class, the applicant joins the class of the course they applied for. */
+  enroll: (id: string, cohortId?: string) =>
     apiFetch(`/applications/${id}/enroll`, {
       method: "POST",
       entity: "applications",
@@ -243,14 +245,18 @@ export interface LiveDocumentRow {
   category: string;
   upload_status: string;
   created_at: string;
+  /** Part of a sent application or assignment, so it cannot be deleted. */
+  in_use?: boolean;
+  /** The course applied for, or the assignment, this file was added to. */
+  used_in?: string | null;
 }
 
 export const liveDocumentsApi = {
-  listMine: (userId: string) =>
+  listMine: (userId: string, skipCache = false) =>
     apiFetch<{ documents: LiveDocumentRow[] }>("/media/documents", {
       entity: "documents",
       userScope: userId,
-      skipCache: true,
+      skipCache,
     }),
   remove: (id: string) =>
     apiFetch<{ deleted: true }>(`/media/documents/${id}`, {
@@ -310,11 +316,14 @@ export const liveLearningApi = {
         entity: "learning",
       }
     ),
-  submitAssignment: (assignmentId: string, textResponse: string) =>
+  submitAssignment: (
+    assignmentId: string,
+    answer: { textResponse?: string; documentId?: string }
+  ) =>
     apiFetch(`/learning/assignments/${assignmentId}/submit`, {
       method: "POST",
       entity: "learning",
-      body: { textResponse },
+      body: answer,
     }),
   startQuiz: (quizId: string) =>
     apiFetch<{ secondsRemaining: number | null; questions: StudentQuizQuestion[] }>(
@@ -323,6 +332,7 @@ export const liveLearningApi = {
     ),
   attemptQuiz: (quizId: string, answers: Record<string, unknown>) =>
     apiFetch<{
+      attemptId: string | null;
       resultsReleased?: boolean;
       answersReleased?: boolean;
       score: number;
@@ -330,47 +340,30 @@ export const liveLearningApi = {
       percent: number;
       passed: boolean;
       gradingStatus?: string;
-      review: Array<{
-        questionId: string;
-        type?: string;
-        prompt?: string;
-        options?: string[];
-        selectedAnswer: unknown;
-        correctIndex?: number | null;
-        correctIndices?: number[] | null;
-        acceptedAnswers?: string[] | null;
-        matchingPairs?: Array<{ left: string; right: string }> | null;
-        correct: boolean;
-        marksAwarded?: number;
-        maxMarks?: number;
-        explanation?: string | null;
-      }>;
+      review: QuizReviewEntry[];
     }>(`/learning/quizzes/${quizId}/attempt`, {
       method: "POST",
       entity: "learning",
       body: { answers },
     }),
-  sendDirectMessage: (payload: {
-    recipientId: string;
-    subject: string;
-    body: string;
-  }) =>
+  sendDirectMessage: (payload: { recipientId: string; body: string }) =>
     apiFetch("/learning/messages", {
       method: "POST",
-      entity: "learning",
+      entity: "messages",
       body: payload,
     }),
-  markDirectMessageRead: (messageId: string) =>
-    apiFetch(`/learning/messages/${messageId}/read`, {
-      method: "PATCH",
-      entity: "learning",
+  /** Marks everything this person wrote to me as read. */
+  markConversationRead: (peerId: string) =>
+    apiFetch<{ marked: number }>(`/learning/messages/from/${peerId}/read`, {
+      method: "POST",
+      entity: "messages",
     }),
   listDirectMessages: <T = { items: Array<Record<string, unknown>> }>(
     userId: string,
     skipCache = false
   ) =>
     apiFetch<T>("/learning/messages", {
-      entity: "learning",
+      entity: "messages",
       userScope: userId,
       skipCache,
     }),
@@ -389,14 +382,9 @@ export const liveLearningApi = {
     skipCache = false
   ) =>
     apiFetch<T>("/learning/messages/contacts", {
-      entity: "learning",
+      entity: "messages",
       userScope: userId,
       skipCache,
-    }),
-  createSupportTicket: (payload: { subject: string; message: string }) =>
-    apiFetch("/support/tickets", {
-      method: "POST",
-      body: payload,
     }),
   listMyCohorts: (userId: string) =>
     apiFetch("/learning/cohorts/mine", { entity: "learning", userScope: userId }),
@@ -443,6 +431,11 @@ export const liveLearningApi = {
     apiFetch<{
       cohortId: string;
       eligible: boolean;
+      /** Everything is done, but a teacher still has to mark something. */
+      waitingForTeacher: boolean;
+      justIssued: boolean;
+      rules: { minOverallScore: number };
+      metrics: { overallScore: number };
       checks: Array<{ key: string; label: string; passed: boolean; detail: string }>;
       certificate: { id: string; verificationCode: string; status: string } | null;
     }>(`/learning/cohorts/${cohortId}/evaluate-completion`, {
@@ -1042,9 +1035,16 @@ export const liveProfileApi = {
       education_level: string | null;
       school_or_institution: string | null;
       bio: string | null;
+      avatar_url: string | null;
+      deletion_requested_at: string | null;
       role: string;
       status: string;
     }>("/users/me/profile", { skipCache: true }),
+  requestDeletion: () =>
+    apiFetch<{ requestedAt: string; alreadyRequested: boolean }>(
+      "/users/me/deletion-request",
+      { method: "POST" }
+    ),
   updateProfile: (patch: {
     firstName?: string;
     lastName?: string;
@@ -1053,6 +1053,8 @@ export const liveProfileApi = {
     educationLevel?: string;
     schoolOrInstitution?: string;
     bio?: string;
+    /** A small picture as a data URL; empty removes the photo. */
+    avatarUrl?: string;
   }) =>
     apiFetch<{
       id: string;
@@ -1064,6 +1066,7 @@ export const liveProfileApi = {
       education_level: string | null;
       school_or_institution: string | null;
       bio: string | null;
+      avatar_url: string | null;
     }>("/users/me/profile", {
       method: "PATCH",
       body: patch,

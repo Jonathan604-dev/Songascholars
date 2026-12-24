@@ -1,5 +1,5 @@
 // Phase 7: Authenticated learning delivery routes (Participant & Mentor portals).
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import {
   approveCertificateController,
   approveLearnerCertificateController,
@@ -62,7 +62,9 @@ import {
   upsertBatchAttendanceController,
   getMentorWorkspaceController,
 } from "../controllers/learning.controller.js";
-import { authenticate } from "../middlewares/auth.middleware.js";
+import { authenticate, type AuthenticatedRequest } from "../middlewares/auth.middleware.js";
+import { markConversationRead } from "../services/learning.service.js";
+import { handle } from "./handle.js";
 import { authorize } from "../middlewares/rbac.middleware.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import { uuidParamSchema } from "../validators/common.validator.js";
@@ -99,6 +101,12 @@ export const learningRoutes = Router();
 
 // SECURITY: Every route under /api/v1/learning requires authentication
 learningRoutes.use(authenticate);
+
+/** Administrators may write to every learner although they do not edit training. */
+const authorizeAnnouncements: RequestHandler = (req, res, next) => {
+  if ((req as AuthenticatedRequest).user?.role === "admin") return next();
+  void authorize("training", "create")(req, res, next);
+};
 
 // 1. Cohorts, Progress & Unified Student E-Learning Workspace
 learningRoutes.get("/student/workspace", getStudentWorkspaceController);
@@ -379,11 +387,16 @@ learningRoutes.post(
 learningRoutes.get("/announcements", listAnnouncementsController);
 learningRoutes.post(
   "/announcements",
-  authorize("training", "create"),
+  authorizeAnnouncements,
   validateRequest({ body: createAnnouncementBodySchema }),
   createAnnouncementController
 );
 learningRoutes.get("/messages", listDirectMessagesController);
+learningRoutes.post(
+  "/messages/from/:id/read",
+  validateRequest({ params: uuidParamSchema }),
+  handle((user, req) => markConversationRead(user, String(req.params.id)))
+);
 learningRoutes.get("/messages/contacts", listMessageContactsController);
 learningRoutes.post(
   "/messages",

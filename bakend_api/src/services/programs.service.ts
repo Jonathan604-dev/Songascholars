@@ -23,7 +23,7 @@ import {
   notifyCourseReview,
   writeCourseAudit,
 } from "./course-review.service.js";
-import { notifyUsers } from "./notifications.service.js";
+import { notifyCourseOpened, notifyUsers } from "./notifications.service.js";
 import {
   COURSE_COHORT_ORDER_SQL,
   QUIZ_IN_PROGRESS,
@@ -32,6 +32,7 @@ import {
   decideCourseTransition,
   publishStatusForStatusChange,
   publishStatusSql,
+  assignmentGuide,
   readCourseReview,
   type CoursePublishStatus,
   type CourseReview,
@@ -406,6 +407,7 @@ function buildCourseMetaPatch(input: Record<string, unknown>): Record<string, un
     "prerequisites",
     "targetAudience",
     "isFree",
+    "enrolmentMode",
     "priceAmount",
     "maxLearners",
     "endDate",
@@ -647,6 +649,7 @@ export async function updateOpportunity(
       review
     );
   }
+  if (nextStatus) await notifyCourseOpened(query, opp.id);
   return updated.rows[0];
 }
 
@@ -822,7 +825,7 @@ export async function getCoordinatorCoursesSummary(
                 AVG(e.progress_percent)::float AS avg_progress
          FROM cohorts c
          INNER JOIN program_activities pa ON pa.id = c.activity_id
-         LEFT JOIN enrollments e ON e.cohort_id = c.id
+         LEFT JOIN enrollments e ON e.cohort_id = c.id AND e.status <> 'withdrawn'
          WHERE pa.program_id = ANY($1::uuid[])
          GROUP BY 1`,
         [programIds]
@@ -1096,7 +1099,8 @@ export async function getCoordinatorOverview(
           c.id, c.name, c.status, c.start_date, c.end_date, c.location, c.capacity,
           pa.id AS activity_id, pa.name AS activity_name,
           p.id AS program_id, p.name AS program_name,
-          COALESCE((SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id), 0) AS enrolled_count,
+          COALESCE((SELECT COUNT(*)::int FROM enrollments e
+             WHERE e.cohort_id = c.id AND e.status <> 'withdrawn'), 0) AS enrolled_count,
           COALESCE((SELECT COUNT(*)::int FROM cohort_mentors cm WHERE cm.cohort_id = c.id), 0) AS mentor_count
         FROM cohorts c
         INNER JOIN program_activities pa ON pa.id = c.activity_id
@@ -1572,7 +1576,8 @@ export async function listCoordinatorMentors(
           `SELECT
              c.id, c.name, c.status::text AS status, c.location, c.capacity,
              p.id AS program_id, p.name AS program_name, pa.name AS activity_name,
-             COALESCE((SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id), 0) AS enrolled_count
+             COALESCE((SELECT COUNT(*)::int FROM enrollments e
+             WHERE e.cohort_id = c.id AND e.status <> 'withdrawn'), 0) AS enrolled_count
            FROM cohorts c
            INNER JOIN program_activities pa ON pa.id = c.activity_id
            INNER JOIN programs p ON p.id = pa.program_id
@@ -2413,7 +2418,8 @@ export async function getCourseStructurePreview(
   const cohortRes = await query<Record<string, unknown>>(
     `
       SELECT c.id, c.name, c.status::text AS status, c.start_date, c.end_date,
-        (SELECT COUNT(*)::int FROM enrollments e WHERE e.cohort_id = c.id) AS enrolled_count,
+        (SELECT COUNT(*)::int FROM enrollments e
+             WHERE e.cohort_id = c.id AND e.status <> 'withdrawn') AS enrolled_count,
         COALESCE(ARRAY(SELECT cm.mentor_id::text FROM cohort_mentors cm WHERE cm.cohort_id = c.id), '{}') AS mentor_ids
       FROM cohorts c
       WHERE ${cohortCourseIdSql("c")} = $1::uuid
@@ -2580,7 +2586,7 @@ export async function getCourseStructurePreview(
       : ["pdf", "docx", "pptx", "zip", "png", "jpg"],
     maxFileSizeMb: Number(a.max_file_size_mb ?? 15),
     starterFiles: Array.isArray(a.starter_files_json) ? a.starter_files_json : [],
-    rubric: Array.isArray(a.rubric_json) ? a.rubric_json : [],
+    rubric: assignmentGuide(a.rubric_json, a.max_score),
   });
 
   const mappedChapters = chapters.map((ch) => {
@@ -2801,6 +2807,7 @@ export async function updateCoursePublishStatus(
     courseId,
     `"${row.title}" moved from ${current} to ${publishStatus}`
   );
+  if (publishStatus === "published") await notifyCourseOpened(query, courseId);
 
   cacheService.invalidatePrefix("programs:");
   cacheService.invalidatePrefix("coordinator:");

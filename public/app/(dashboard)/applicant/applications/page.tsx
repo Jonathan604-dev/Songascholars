@@ -4,24 +4,34 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  CheckCircle2,
   Clock,
   Compass,
   FileText,
   GraduationCap,
+  PenLine,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { ColumnDef } from "@tanstack/react-table";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { PrimaryButton } from "@/components/shared/ActionButtons";
+import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import { DataTable } from "@/components/shared/DataTable";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CountCard } from "@/components/shared/CountCard";
+import { ErrorState } from "@/components/shared/States";
+import {
+  applicationLabel,
+  applicationNext,
+  canWithdraw,
+  isWaitingForAnswer,
+  needsLearner,
+} from "@/features/student/application-status";
+import { applicationHref } from "@/features/student/course-application";
+import { classroomHref } from "@/features/student/learner-data";
 import {
   useStudentWorkspace,
   type StudentApplicationItem,
@@ -33,37 +43,27 @@ import { formatDate } from "@/lib/utils/formatters";
 
 export default function ApplicantApplicationsPage() {
   const compactTables = useDemoStore((s) => s.compactTables);
-  const { data, loading, reload } = useStudentWorkspace();
+  const { data, loading, error, reload } = useStudentWorkspace();
   const [withdrawTarget, setWithdrawTarget] =
     React.useState<StudentApplicationItem | null>(null);
 
   const applications = data?.applications ?? [];
 
-  const enrolledByProgram = React.useMemo(
-    () =>
-      new Map(
-        (data?.enrolledCourses ?? []).map((c) => [c.programId, c.cohortId])
-      ),
+  const joinedByCourse = React.useMemo(
+    () => new Map((data?.enrolledCourses ?? []).map((c) => [c.courseId, c])),
     [data?.enrolledCourses]
   );
 
   const counts = React.useMemo(() => {
     return {
       total: applications.length,
-      pending: applications.filter((a) =>
-        ["submitted", "under_review", "information_required", "waitlisted"].includes(
-          a.status
-        )
-      ).length,
-      accepted: applications.filter((a) => a.status === "accepted").length,
+      pending: applications.filter((a) => isWaitingForAnswer(a.status)).length,
+      needsMe: applications.filter((a) => needsLearner(a.status)).length,
       enrolled: applications.filter((a) => a.status === "enrolled").length,
     };
   }, [applications]);
 
-  const canWithdraw = (status: string) =>
-    ["submitted", "under_review", "information_required", "waitlisted"].includes(
-      status
-    );
+  const asked = applications.filter((a) => a.status === "information_required");
 
   const columns: ColumnDef<StudentApplicationItem, unknown>[] = [
     {
@@ -89,14 +89,25 @@ export default function ApplicantApplicationsPage() {
     },
     {
       accessorKey: "submittedAt",
-      header: "Submitted",
+      header: "Sent",
       cell: ({ row }) =>
-        row.original.submittedAt ? formatDate(row.original.submittedAt) : "Draft",
+        row.original.submittedAt ? formatDate(row.original.submittedAt) : "Not sent yet",
     },
     {
-      accessorKey: "status",
+      id: "status",
+      // The words on the screen, so that search finds them
+      accessorFn: (a) => applicationLabel(a.status),
       header: "Status",
-      cell: ({ row }) => <StatusBadge status={row.original.status} />,
+      cell: ({ row }) => (
+        <div className="max-w-[240px] space-y-1">
+          <StatusBadge
+            status={row.original.status}
+            labelOverride={applicationLabel(row.original.status)}
+            className="normal-case"
+          />
+          <p className="text-xs text-[#64748B]">{applicationNext(row.original.status)}</p>
+        </div>
+      ),
     },
     {
       accessorKey: "updatedAt",
@@ -122,12 +133,17 @@ export default function ApplicantApplicationsPage() {
             </div>
             <Skeleton className="h-64 w-full rounded-[12px]" />
           </div>
+        ) : !data ? (
+          <ErrorState
+            title="Could not load your applications"
+            message={error ?? "Please try again."}
+            onRetry={() => void reload(true)}
+          />
         ) : (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-[#64748B]">
-                Track every course application submitted to Songa Leadership
-                Academy and Songa Girls Initiative.
+                See the answer to every course you applied for.
               </p>
               <PrimaryButton size="sm" asChild>
                 <Link href="/applicant/courses">
@@ -137,72 +153,28 @@ export default function ApplicantApplicationsPage() {
               </PrimaryButton>
             </div>
 
-            {/* 4 Counting-Number KPI Cards */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card className="border-t-4 border-t-[#14265B]">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Total Applications
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#14265B]">
-                      {counts.total}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
-                    <FileText className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#EF863E]">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Pending Review
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#C26227]">
-                      {counts.pending}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
-                    <Clock className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#047857]">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Accepted
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#047857]">
-                      {counts.accepted}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
-                    <CheckCircle2 className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#2563EB]">
-                <CardContent className="flex items-start justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Enrolled
-                    </p>
-                    <p className="mt-1 font-serif text-3xl font-bold text-[#1D4ED8]">
-                      {counts.enrolled}
-                    </p>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EFF6FF] text-[#1D4ED8]">
-                    <GraduationCap className="h-5 w-5" />
-                  </span>
-                </CardContent>
-              </Card>
+              <CountCard label="All applications" value={counts.total} icon={FileText} />
+              <CountCard label="Waiting for us" value={counts.pending} tone="blue" icon={Clock} />
+              <CountCard label="Waiting for you" value={counts.needsMe} tone="orange" icon={PenLine} />
+              <CountCard label="Joined" value={counts.enrolled} tone="green" icon={GraduationCap} />
             </div>
+
+            {asked.map((app) => (
+              <div
+                key={app.id}
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border-2 border-[#EF863E] p-4"
+              >
+                <p className="text-sm text-[#1E293B]">
+                  <span className="font-bold text-[#14265B]">{app.opportunityTitle}:</span> we need
+                  something more from you.
+                </p>
+                <PrimaryButton size="sm" asChild>
+                  <Link href={applicationHref(app)}>See what we need</Link>
+                </PrimaryButton>
+              </div>
+            ))}
 
             <DataTable
               data={applications}
@@ -210,19 +182,28 @@ export default function ApplicantApplicationsPage() {
               compact={compactTables}
               searchPlaceholder="Search by reference or course..."
               emptyTitle="No applications yet"
-              emptyDescription="Browse courses and click Apply to Start to submit your first application."
+              emptyDescription="Open Browse Courses and press Apply on the course you want."
               rowActions={(app) => {
-                const cohortId = enrolledByProgram.get(app.programId);
+                const joined = joinedByCourse.get(app.opportunityId);
                 return (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {app.status === "enrolled" && cohortId && (
+                    {app.status === "enrolled" && joined && (
                       <PrimaryButton size="sm" asChild>
-                        <Link href={`/applicant/my-courses/${cohortId}`}>
-                          <span>Classroom</span>
+                        <Link href={classroomHref(joined)}>
+                          <span>Go to course</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </PrimaryButton>
                     )}
+                    <SecondaryButton size="sm" asChild>
+                      <Link href={applicationHref(app)}>
+                        {app.status === "draft"
+                          ? "Finish it"
+                          : app.status === "information_required"
+                            ? "Answer"
+                            : "Open"}
+                      </Link>
+                    </SecondaryButton>
                     {canWithdraw(app.status) && (
                       <Button
                         type="button"
@@ -233,12 +214,6 @@ export default function ApplicantApplicationsPage() {
                         Withdraw
                       </Button>
                     )}
-                    {!canWithdraw(app.status) &&
-                      !(app.status === "enrolled" && cohortId) && (
-                        <Badge variant="outline">
-                          {app.status.replace(/_/g, " ")}
-                        </Badge>
-                      )}
                   </div>
                 );
               }}
@@ -250,14 +225,17 @@ export default function ApplicantApplicationsPage() {
           open={Boolean(withdrawTarget)}
           onOpenChange={(open) => !open && setWithdrawTarget(null)}
           variant="destructive"
-          title={`Withdraw application ${withdrawTarget?.reference}?`}
-          description="Your application will be withdrawn."
+          title="Withdraw this application?"
+          description={`We will stop looking at your application for "${withdrawTarget?.opportunityTitle ?? "this course"}".`}
           confirmLabel="Withdraw"
           onConfirm={async () => {
             if (!withdrawTarget) return;
             try {
               await liveApplicationsApi.withdraw(withdrawTarget.id);
-              await invalidateEntityCache("applications");
+              await Promise.all([
+                invalidateEntityCache("applications"),
+                invalidateEntityCache("learning"),
+              ]);
               await reload(true);
               toast.success("Application withdrawn.");
               setWithdrawTarget(null);

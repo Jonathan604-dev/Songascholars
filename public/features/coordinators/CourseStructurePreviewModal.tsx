@@ -205,7 +205,7 @@ export function CourseStructurePreviewModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[#14265B] dark:text-slate-100">
             <Eye className="h-5 w-5 text-[#EF863E]" />

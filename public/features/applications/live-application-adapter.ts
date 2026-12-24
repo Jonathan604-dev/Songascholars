@@ -45,7 +45,6 @@ function mapDocument(row: Row, ownerId: string): UploadedDocument {
     category: str(row.category, "Other") as UploadedDocument["category"],
     uploadStatus: "uploaded",
     uploadedAt: str(pick(row, "uploadedAt", "created_at")),
-    simulated: true,
   };
 }
 

@@ -12,7 +12,9 @@ import { installed, orIfNotInstalled } from "../utils/missing-table.js";
 import { writeCourseAudit } from "./course-review.service.js";
 import {
   cohortCourseIdSql,
+  courseAvailability,
   publishStatusSql,
+  quizQuestionResults,
   toLearnerQuestion,
   type QuizQuestion,
 } from "./course-rules.js";
@@ -404,8 +406,14 @@ interface StudentCourseRow {
   title: string;
   summary: string;
   program_id: string;
-  level: string | null;
-  open: boolean;
+  status: string;
+  opens_at: string | Date | null;
+  deadline: string | Date | null;
+  age_min: number;
+  age_max: number;
+  gender_focus: string | null;
+  course_meta_json: Record<string, unknown> | null;
+  date_of_birth: string | null;
   cohort_id: string | null;
   enrollment_status: string | null;
   progress_percent: number | null;
@@ -413,13 +421,15 @@ interface StudentCourseRow {
 
 async function loadStudentCourses(query: Query, userId: string) {
   const res = await query<StudentCourseRow>(
-    `SELECT o.id, o.title, o.summary, o.program_id, o.course_meta_json->>'level' AS level,
-            (o.status IN ('open', 'closing_soon') AND o.deadline > NOW()) AS open,
+    `SELECT o.id, o.title, o.summary, o.program_id, o.course_meta_json,
+            o.status::text AS status, o.opens_at, o.deadline, o.age_min, o.age_max,
+            o.gender_focus::text AS gender_focus,
+            (SELECT u.date_of_birth::text FROM users u WHERE u.id = $1) AS date_of_birth,
             mine.cohort_id, mine.status AS enrollment_status, mine.progress_percent
      FROM opportunities o
      LEFT JOIN LATERAL (
        SELECT e.cohort_id, e.status::text AS status, e.progress_percent
-       FROM enrollments e INNER JOIN cohorts c ON c.id = e.cohort_id
+       FROM enrollments e INNER JOIN cohorts c ON c.id = e.cohort_id AND e.status <> 'withdrawn'
        WHERE e.participant_id = $1 AND ${cohortCourseIdSql("c")} = o.id
        ORDER BY e.progress_percent DESC, e.created_at DESC LIMIT 1
      ) mine ON TRUE
@@ -432,8 +442,8 @@ async function loadStudentCourses(query: Query, userId: string) {
     title: r.title,
     summary: r.summary,
     programId: r.program_id,
-    level: toCourseLevel(r.level),
-    open: r.open,
+    level: toCourseLevel(r.course_meta_json?.level),
+    open: courseAvailability(r, r.date_of_birth, null) === "open",
     cohortId: r.cohort_id,
     progressPercent: Number(r.progress_percent ?? 0),
     state:
@@ -488,7 +498,6 @@ export async function getMyGuidance(user: AuthenticatedRequestUser) {
           description: p.description,
           programName: p.program_name,
           courses: steps,
-          nextCourseId: steps.find((s) => s.state !== "completed")?.id ?? null,
         };
       })
       .filter((p) => p.courses.length > 0),
@@ -567,5 +576,20 @@ export async function submitPlacement(
   if (saved.rows.length === 0) {
     throw new ConflictError(`You can take this test again ${RETAKE_DAYS} days after your last try.`);
   }
-  return { percent, level };
+  const results = quizQuestionResults(test.questions_json, answers, {
+    gradingStatus: "auto_graded",
+    score: 0,
+  });
+  // Marks and the marking guide are shown once, right after the test.
+  return {
+    percent,
+    level,
+    score: results.autoScore,
+    maxScore: results.items.reduce((sum, r) => sum + r.maxMarks, 0),
+    review: test.questions_json.map((q, i) => ({
+      ...toLearnerQuestion(q, true),
+      selectedAnswer: answers[q.id] ?? null,
+      ...results.items[i]!,
+    })),
+  };
 }

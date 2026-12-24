@@ -63,6 +63,7 @@ export function AiChat({
   placeholder,
   onSend,
   disabled = false,
+  draft,
 }: {
   messages: AiMessage[];
   aiName: string;
@@ -70,8 +71,10 @@ export function AiChat({
   /** Resolves to false when sending failed, so the text is put back. */
   onSend: (text: string) => Promise<boolean>;
   disabled?: boolean;
+  /** Keeps a message that is not sent yet when the page is closed or loaded again. */
+  draft?: { read: () => string | null; write: (value: string | null) => void };
 }) {
-  const [text, setText] = React.useState("");
+  const [text, setText] = React.useState(() => draft?.read() ?? "");
   const [waitingFor, setWaitingFor] = React.useState<string | null>(null);
   const end = React.useRef<HTMLDivElement>(null);
 
@@ -85,13 +88,14 @@ export function AiChat({
     setWaitingFor(message);
     setText("");
     const ok = await onSend(message);
-    if (!ok) setText((current) => current || message);
+    if (ok) draft?.write(null);
+    else setText((current) => current || message);
     setWaitingFor(null);
   };
 
   return (
     <div className="space-y-4">
-      <div className="max-h-[50vh] min-h-[160px] overflow-y-auto pr-1" aria-live="polite">
+      <div className="max-h-[50dvh] min-h-[160px] overflow-y-auto pr-1" aria-live="polite">
         <AiMessages
           aiName={aiName}
           messages={
@@ -110,7 +114,10 @@ export function AiChat({
       >
         <Textarea
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            draft?.write(e.target.value || null);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();

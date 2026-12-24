@@ -289,9 +289,9 @@ describe("Phase 6: Applications Intake, Review Workflow, Safeguarding & Atomic E
         ]) as unknown as QueryResult<T>;
       }
 
-      if (sql.includes("FROM cohorts WHERE id = $1 FOR UPDATE")) {
+      if (sql.includes("FOR UPDATE OF c")) {
         if (params[0] === cohortId) {
-          return ok([{ id: cohortId, capacity: 25 }]) as unknown as QueryResult<T>;
+          return ok([{ id: cohortId, capacity: 25, program_id: programId }]) as unknown as QueryResult<T>;
         }
         return ok() as unknown as QueryResult<T>;
       }
@@ -320,7 +320,7 @@ describe("Phase 6: Applications Intake, Review Workflow, Safeguarding & Atomic E
       }
 
       if (sql.startsWith("UPDATE users SET first_name = COALESCE")) {
-        const u = users.get(String(params[7]));
+        const u = users.get(String(params[8]));
         if (u && params[6] !== null) {
           u.bio = String(params[6]);
         }

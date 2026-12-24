@@ -8,14 +8,25 @@ import {
   listNotificationsController,
   markAllNotificationsReadController,
   markNotificationReadController,
+  requestAccountDeletionController,
   updateOwnProfileController,
   updateOwnSettingsController,
 } from "../controllers/applications.controller.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
+import { authorize } from "../middlewares/rbac.middleware.js";
+import {
+  addToMySupportTicket,
+  answerSupportTicket,
+  closeMySupportTicket,
+  getSupportTicketForStaff,
+  listMySupportTickets,
+} from "../services/support.service.js";
+import { handle } from "./handle.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import {
   changeOwnPasswordBodySchema,
   createSupportTicketBodySchema,
+  supportMessageBodySchema,
   updateOwnProfileBodySchema,
   updateOwnSettingsBodySchema,
 } from "../validators/applications.validator.js";
@@ -34,6 +45,7 @@ usersSelfServiceRoutes.post(
   validateRequest({ body: changeOwnPasswordBodySchema }),
   changeOwnPasswordController
 );
+usersSelfServiceRoutes.post("/me/deletion-request", requestAccountDeletionController);
 usersSelfServiceRoutes.get("/me/settings", getOwnSettingsController);
 usersSelfServiceRoutes.patch(
   "/me/settings",
@@ -57,4 +69,31 @@ supportRoutes.post(
   "/tickets",
   validateRequest({ body: createSupportTicketBodySchema }),
   createSupportTicketController
+);
+supportRoutes.get(
+  "/tickets",
+  handle(async (user) => ({ items: await listMySupportTickets(user) }))
+);
+supportRoutes.post(
+  "/tickets/:id/messages",
+  validateRequest({ params: uuidParamSchema, body: supportMessageBodySchema }),
+  handle((user, req) => addToMySupportTicket(user, String(req.params.id), req.body.message), 201)
+);
+supportRoutes.post(
+  "/tickets/:id/close",
+  validateRequest({ params: uuidParamSchema }),
+  handle((user, req) => closeMySupportTicket(user, String(req.params.id)))
+);
+// The Songa team reads and answers a request
+supportRoutes.get(
+  "/tickets/:id",
+  authorize("messages", "edit"),
+  validateRequest({ params: uuidParamSchema }),
+  handle((_user, req) => getSupportTicketForStaff(String(req.params.id)))
+);
+supportRoutes.post(
+  "/tickets/:id/answer",
+  authorize("messages", "edit"),
+  validateRequest({ params: uuidParamSchema, body: supportMessageBodySchema }),
+  handle((user, req) => answerSupportTicket(user, String(req.params.id), req.body.message), 201)
 );

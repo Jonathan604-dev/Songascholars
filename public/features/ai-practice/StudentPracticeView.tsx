@@ -1,333 +1,343 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeft, MessageSquare } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { CheckCircle2, Clock, MessageSquare, MessagesSquare, Send } from "lucide-react";
 import { toast } from "sonner";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
+import { ErrorState } from "@/components/shared/States";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AiChat, AiMessages, AiNotice, SupportNotice } from "@/features/ai-practice/AiChat";
-import {
-  aiPracticeApi,
-  type AiConversation,
-  type MyAi,
-  type PracticeFeedback,
-} from "@/lib/api/ai-practice-api";
+import { AiNotice } from "@/features/ai-practice/AiChat";
+import { errorText, PracticeRoom } from "@/features/ai-practice/PracticeRoom";
+import { aiPracticeApi, type MyAi, type PastPractice } from "@/lib/api/ai-practice-api";
+import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
+import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 
-const RESULT = {
-  met: { label: "Done well", variant: "success" },
-  partly: { label: "Partly", variant: "warning" },
-  not_yet: { label: "Not yet", variant: "neutral" },
-} as const;
+const PAGE = "/applicant/practice";
+const FIRST_PAST = 5;
 
-const errorText = (err: unknown) =>
-  err instanceof Error && err.message ? err.message : "Please try again.";
+const CLOSED: Record<
+  NonNullable<MyAi["reason"]>,
+  { title: string; text: string; link?: { href: string; label: string } }
+> = {
+  no_course: {
+    title: "Join a course first",
+    text: "Practice opens when you are in a course.",
+    link: { href: "/applicant/courses", label: "Browse Courses" },
+  },
+  not_open: {
+    title: "Practice is not open yet",
+    text: "Your program has not opened practice yet. It will show here when it is ready.",
+    link: { href: "/applicant/my-courses", label: "Go to My Courses" },
+  },
+  no_birth_date: {
+    title: "We need your date of birth",
+    text: "Practice depends on your age, and your account has no date of birth. Please ask the Songa team to add it.",
+    link: { href: "/applicant/support", label: "Contact the Songa team" },
+  },
+  under_18: {
+    title: "Practice is for learners aged 18 and over",
+    text: "In your program, practice with the AI is not open for learners under 18.",
+    link: { href: "/applicant/my-courses", label: "Go to My Courses" },
+  },
+};
 
-function PageSkeleton() {
+export function PracticeSkeleton() {
   return (
-    <div className="space-y-3" aria-busy="true">
-      <Skeleton className="h-10 w-64" />
-      <Skeleton className="h-32 w-full rounded-xl" />
-      <Skeleton className="h-32 w-full rounded-xl" />
+    <div className="space-y-6" aria-busy="true">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[1, 2, 3, 4].map((n) => (
+          <Skeleton key={n} className="h-20 w-full rounded-xl" />
+        ))}
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Skeleton className="h-48 w-full rounded-xl" />
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </div>
     </div>
   );
 }
 
-export function StudentPracticeView() {
+/** Shows what this browser saved last time at once, then the newest data. */
+function useMyPractice() {
+  const userId = getActiveDemoUser(useDemoStore())?.id;
   const [mine, setMine] = React.useState<MyAi | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [openId, setOpenId] = React.useState<string | null>(null);
+
+  const load = React.useCallback(async () => {
+    try {
+      setMine(await aiPracticeApi.getMine(userId));
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, [userId]);
+
+  React.useEffect(() => {
+    let active = true;
+    if (userId) {
+      void aiPracticeApi.getSavedMine(userId).then((saved) => {
+        if (active && saved) setMine((current) => current ?? saved);
+      });
+    }
+    void load();
+    const stop = subscribeCacheInvalidation((event) => {
+      if (event.entity === "practice" || event.entity === "learning") void load();
+    });
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [load, userId]);
+  return { mine, error, load };
+}
+
+export function StudentPracticeView() {
+  const router = useRouter();
+  const chatId = useSearchParams().get("chat");
+  const open = (id: string) => router.push(`${PAGE}?chat=${encodeURIComponent(id)}`);
+  return chatId ? (
+    <PracticeRoom key={chatId} id={chatId} onBack={() => router.push(PAGE)} onOpen={open} />
+  ) : (
+    <PracticeList onOpen={open} />
+  );
+}
+
+function PracticeList({ onOpen }: { onOpen: (id: string) => void }) {
+  const { mine, error, load } = useMyPractice();
   const [startingId, setStartingId] = React.useState<string | null>(null);
 
-  const load = React.useCallback(
-    () =>
-      aiPracticeApi
-        .getMine()
-        .then(setMine)
-        .catch((err) => setError(errorText(err))),
-    []
-  );
-  React.useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (openId) {
-    return (
-      <PracticeRoom
-        key={openId}
-        id={openId}
-        onBack={() => {
-          setOpenId(null);
-          void load();
-        }}
+  if (!mine) {
+    return error ? (
+      <ErrorState
+        title="Could not load your practice"
+        message={error}
+        onRetry={() => void load()}
       />
-    );
-  }
-  if (error) {
-    return (
-      <p role="alert" className="text-sm font-semibold text-[#B91C1C]">
-        {error}
-      </p>
-    );
-  }
-  if (!mine) return <PageSkeleton />;
-  if (!mine.available || (mine.scenarios.length === 0 && mine.history.length === 0)) {
-    return (
-      <Card>
-        <CardContent className="py-12 text-center text-sm text-[#64748B]">
-          {mine.available
-            ? "There is nothing to practise yet. Please check again later."
-            : "Practice is not available for you right now."}
-        </CardContent>
-      </Card>
+    ) : (
+      <PracticeSkeleton />
     );
   }
 
   const start = async (scenarioId: string) => {
     setStartingId(scenarioId);
     try {
-      setOpenId((await aiPracticeApi.start(scenarioId)).id);
+      onOpen((await aiPracticeApi.start(scenarioId)).id);
     } catch (err) {
       toast.error(errorText(err));
-    } finally {
       setStartingId(null);
+      void load();
     }
   };
+
+  const closed = mine.reason ? CLOSED[mine.reason] : null;
+  const messagesLeft = mine.programs.reduce((sum, p) => sum + p.messagesLeft, 0);
+  const kpiCards = [
+    ...(mine.available
+      ? [{ label: "Practices for you", value: mine.scenarios.length, icon: MessagesSquare }]
+      : []),
+    { label: "Finished", value: mine.totals.finished, icon: CheckCircle2 },
+    { label: "Not finished", value: mine.totals.unfinished, icon: Clock },
+    ...(mine.available
+      ? [{ label: "Messages left today", value: messagesLeft, icon: Send }]
+      : []),
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="max-w-2xl space-y-2">
-        <p className="text-sm text-[#475569] dark:text-slate-300">
-          Practise a real conversation with an AI partner. When you finish, you get feedback. Only
-          you see it, and it does not affect any grade.
-        </p>
-        <AiNotice />
-      </div>
+      {closed && (
+        <Card>
+          <CardContent className="flex flex-col items-center py-12 text-center">
+            <MessageSquare className="mb-3 h-10 w-10 text-[#94A3B8]" />
+            <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+              {closed.title}
+            </h2>
+            <p className="mb-4 mt-1 max-w-md text-sm text-[#64748B] dark:text-slate-400">
+              {closed.text}
+            </p>
+            {closed.link && (
+              <PrimaryButton size="sm" asChild>
+                <Link href={closed.link.href}>{closed.link.label}</Link>
+              </PrimaryButton>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
-      <ul className="grid gap-4 md:grid-cols-2">
-        {mine.scenarios.map((s) => {
-          const program = mine.programs.find((p) => p.id === s.programId);
-          return (
-            <li key={s.id}>
-              <Card className="h-full">
-                <CardContent className="flex h-full flex-col gap-3 p-5">
-                  <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                    {s.title}
-                  </h2>
-                  <p className="flex-1 text-sm text-[#475569] dark:text-slate-300">{s.situation}</p>
-                  <p className="text-xs text-[#64748B]">You practise: {s.criteria.join(", ")}</p>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-[#64748B]">
-                      {program?.messagesLeft ?? 0} messages left today
-                    </span>
-                    <PrimaryButton
-                      type="button"
-                      size="sm"
-                      loading={startingId === s.id}
-                      disabled={startingId !== null || !program?.messagesLeft}
-                      onClick={() => void start(s.id)}
-                    >
-                      <MessageSquare className="h-4 w-4" />
-                      <span>Start</span>
-                    </PrimaryButton>
-                  </div>
-                </CardContent>
-              </Card>
-            </li>
-          );
-        })}
-      </ul>
-
-      {mine.history.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-            Your past practice
-          </h2>
-          <ul className="divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-900">
-            {mine.history.map((h) => (
-              <li key={h.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div>
-                  <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
-                    {h.title}
-                  </p>
-                  <p className="text-xs text-[#64748B]">
-                    {formatDate(h.updatedAt)}, {h.status === "finished" ? "finished" : "not finished"}
-                  </p>
+      {(mine.available || mine.history.length > 0) && (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {kpiCards.map(({ label, value, icon: Icon }) => (
+            <Card key={label}>
+              <CardContent className="space-y-1.5 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
+                    {label}
+                  </span>
+                  <Icon className="h-4 w-4 shrink-0 text-[#EF863E]" />
                 </div>
-                <SecondaryButton type="button" size="sm" onClick={() => setOpenId(h.id)}>
-                  {h.status === "finished" ? "See feedback" : "Continue"}
-                </SecondaryButton>
-              </li>
+                <p className="text-2xl font-bold text-[#14265B] dark:text-slate-100">{value}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {mine.available && (
+        <>
+          <div className="max-w-2xl space-y-2">
+            <p className="text-sm text-[#475569] dark:text-slate-300">
+              Practise a real conversation with an AI partner. When you finish, you get feedback. It
+              does not affect any grade.
+            </p>
+            <AiNotice />
+          </div>
+          {mine.scenarios.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center text-sm text-[#64748B] dark:text-slate-400">
+                There is nothing to practise yet. New practices will show here.
+              </CardContent>
+            </Card>
+          ) : (
+            <ul className="grid gap-4 md:grid-cols-2">
+              {mine.scenarios.map((s) => (
+                <li key={s.id}>
+                  <ScenarioCard
+                    scenario={s}
+                    program={mine.programs.find((p) => p.id === s.programId)}
+                    showProgram={mine.programs.length > 1}
+                    past={mine.history.filter((h) => h.scenarioId === s.id)}
+                    starting={startingId === s.id}
+                    busy={startingId !== null}
+                    onStart={() => void start(s.id)}
+                    onOpen={onOpen}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      <PastPractices history={mine.history} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function ScenarioCard({
+  scenario,
+  program,
+  showProgram,
+  past,
+  starting,
+  busy,
+  onStart,
+  onOpen,
+}: {
+  scenario: MyAi["scenarios"][number];
+  program: MyAi["programs"][number] | undefined;
+  showProgram: boolean;
+  past: PastPractice[];
+  starting: boolean;
+  busy: boolean;
+  onStart: () => void;
+  onOpen: (id: string) => void;
+}) {
+  const unfinished = past.find((p) => p.canContinue);
+  const last = past.find((p) => p.status === "finished");
+  const StartButton = unfinished ? SecondaryButton : PrimaryButton;
+  return (
+    <Card className="h-full">
+      <CardContent className="flex h-full flex-col gap-3 p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+            {scenario.title}
+          </h2>
+          {showProgram && program && <Badge variant="neutral">{program.name}</Badge>}
+        </div>
+        <p className="text-sm text-[#475569] dark:text-slate-300">{scenario.situation}</p>
+        <div className="flex-1 text-xs text-[#64748B] dark:text-slate-400">
+          <p className="font-semibold">You practise:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {scenario.criteria.map((c) => (
+              <li key={c}>{c}</li>
             ))}
           </ul>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function PracticeRoom({ id, onBack }: { id: string; onBack: () => void }) {
-  const [conversation, setConversation] = React.useState<AiConversation | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const [finishing, setFinishing] = React.useState(false);
-
-  React.useEffect(() => {
-    let active = true;
-    aiPracticeApi
-      .getConversation(id)
-      .then((res) => {
-        if (active) setConversation(res);
-      })
-      .catch((err) => {
-        if (active) setError(errorText(err));
-      });
-    return () => {
-      active = false;
-    };
-  }, [id]);
-
-  const back = (
-    <SecondaryButton type="button" size="sm" onClick={onBack}>
-      <ArrowLeft className="h-4 w-4" />
-      <span>Back</span>
-    </SecondaryButton>
-  );
-  if (error) {
-    return (
-      <div className="space-y-4">
-        {back}
-        <p role="alert" className="text-sm font-semibold text-[#B91C1C]">
-          {error}
-        </p>
-      </div>
-    );
-  }
-  if (!conversation) return <PageSkeleton />;
-
-  const send = async (text: string) => {
-    try {
-      const res = await aiPracticeApi.send(id, text);
-      setConversation((prev) =>
-        prev
-          ? {
-              ...prev,
-              concern: prev.concern || res.concern,
-              messages: [
-                ...prev.messages,
-                { role: "student", content: text },
-                { role: "ai", content: res.reply },
-              ],
-            }
-          : prev
-      );
-      return true;
-    } catch (err) {
-      toast.error(errorText(err));
-      return false;
-    }
-  };
-
-  const finish = async () => {
-    setFinishing(true);
-    try {
-      const { feedback } = await aiPracticeApi.finish(id);
-      setConversation((prev) => (prev ? { ...prev, status: "finished", feedback } : prev));
-    } catch (err) {
-      toast.error(errorText(err));
-    } finally {
-      setFinishing(false);
-    }
-  };
-
-  const sent = conversation.messages.filter((m) => m.role === "student").length;
-
-  return (
-    <div className="max-w-3xl space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        {back}
-        <h2 className="font-serif text-xl font-bold text-[#14265B] dark:text-slate-100">
-          {conversation.title}
-        </h2>
-      </div>
-      {conversation.concern && <SupportNotice />}
-      {conversation.feedback && <Feedback feedback={conversation.feedback} />}
-      <Card>
-        <CardContent className="space-y-4 p-5">
-          {conversation.status === "finished" ? (
-            <AiMessages messages={conversation.messages} aiName="AI partner" />
-          ) : (
-            <>
-              <AiChat
-                messages={conversation.messages}
-                aiName="AI partner"
-                placeholder="Write what you would say"
-                onSend={send}
-                disabled={finishing}
-              />
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-4 dark:border-slate-700">
-                <p className="text-xs text-[#64748B]">
-                  {sent < 2
-                    ? "Send at least 2 messages, then finish to get feedback."
-                    : "Finish when you are ready for feedback."}
-                </p>
-                <SecondaryButton
-                  type="button"
-                  size="sm"
-                  loading={finishing}
-                  disabled={sent < 2 || finishing}
-                  onClick={() => void finish()}
-                >
-                  Finish and get feedback
-                </SecondaryButton>
-              </div>
-            </>
+        </div>
+        {last && last.skills > 0 && (
+          <p className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
+            Last time: {last.skillsDone} of {last.skills} skills done well
+          </p>
+        )}
+        {program?.limitReached && (
+          <p className="text-xs text-[#64748B] dark:text-slate-400">
+            {program.limitReached === "month"
+              ? "Your program has used all AI messages for this month. Please come back next month."
+              : "You have used all your messages for today. Please come back tomorrow."}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {unfinished && (
+            <PrimaryButton type="button" size="sm" onClick={() => onOpen(unfinished.id)}>
+              <MessageSquare className="h-4 w-4" />
+              <span>Continue</span>
+            </PrimaryButton>
           )}
-        </CardContent>
-      </Card>
-      <AiNotice />
-    </div>
-  );
-}
-
-function Feedback({ feedback }: { feedback: PracticeFeedback }) {
-  return (
-    <Card>
-      <CardContent className="space-y-4 p-5">
-        <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-          Your feedback
-        </h3>
-        <p className="text-sm text-[#475569] dark:text-slate-300">{feedback.summary}</p>
-        <ul className="space-y-3">
-          {feedback.criteria.map((c, i) => (
-            <li key={i} className="space-y-1 text-sm">
-              <p className="flex flex-wrap items-center gap-2 font-semibold text-[#14265B] dark:text-slate-100">
-                {c.criterion}
-                <Badge variant={RESULT[c.result].variant}>{RESULT[c.result].label}</Badge>
-              </p>
-              <p className="text-[#475569] dark:text-slate-300">{c.comment}</p>
-            </li>
-          ))}
-        </ul>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {[
-            { title: "What went well", items: feedback.strengths },
-            { title: "Try next time", items: feedback.nextSteps },
-          ].map((list) => (
-            <div key={list.title}>
-              <h4 className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
-                {list.title}
-              </h4>
-              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-[#475569] dark:text-slate-300">
-                {list.items.map((item, i) => (
-                  <li key={i}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          <StartButton
+            type="button"
+            size="sm"
+            loading={starting}
+            disabled={busy || !program?.messagesLeft}
+            onClick={onStart}
+          >
+            {unfinished ? "Start a new one" : last ? "Practise again" : "Start"}
+          </StartButton>
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function PastPractices({
+  history,
+  onOpen,
+}: {
+  history: PastPractice[];
+  onOpen: (id: string) => void;
+}) {
+  const [showAll, setShowAll] = React.useState(false);
+  if (history.length === 0) return null;
+  return (
+    <section className="space-y-3">
+      <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
+        Your past practice
+      </h2>
+      <ul className="divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-900">
+        {(showAll ? history : history.slice(0, FIRST_PAST)).map((h) => (
+          <li key={h.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">{h.title}</p>
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
+                {formatDate(h.updatedAt)},{" "}
+                {h.status === "finished"
+                  ? `${h.skillsDone} of ${h.skills} skills done well`
+                  : "not finished"}
+              </p>
+            </div>
+            <SecondaryButton type="button" size="sm" onClick={() => onOpen(h.id)}>
+              {h.status === "finished" ? "See feedback" : h.canContinue ? "Continue" : "Read"}
+            </SecondaryButton>
+          </li>
+        ))}
+      </ul>
+      {history.length > FIRST_PAST && (
+        <SecondaryButton type="button" size="sm" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? "Show less" : `Show all (${history.length})`}
+        </SecondaryButton>
+      )}
+    </section>
   );
 }

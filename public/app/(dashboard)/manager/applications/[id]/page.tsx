@@ -23,6 +23,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ApplicationDocuments } from "@/features/applications/ApplicationDocuments";
+import { useApplicationRecord } from "@/features/applications/useApplicationRecord";
 import { getManagerScope } from "@/features/managers/manager-selectors";
 import {
   applicationsService,
@@ -31,6 +33,9 @@ import {
 } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { calculateAge, formatDateTime } from "@/lib/utils/formatters";
+
+/** The applicant joins the class of the course they applied for. */
+const COURSE_CLASS = "course";
 
 export default function ManagerApplicationDetailPage() {
   const params = useParams<{ id: string }>();
@@ -42,14 +47,20 @@ export default function ManagerApplicationDetailPage() {
   );
 
   const application = scope.applications.find((a) => a.id === params.id);
+  const record = useApplicationRecord(application?.id, user?.id, application?.updatedAt);
   const [revealedMinor, setRevealedMinor] = React.useState(false);
   const [decisionNote, setDecisionNote] = React.useState("");
   const [pendingDecision, setPendingDecision] = React.useState<
     "accepted" | "waitlisted" | "rejected" | null
   >(null);
-  const [cohortId, setCohortId] = React.useState(scope.cohorts[0]?.id ?? "");
+  const [cohortId, setCohortId] = React.useState(COURSE_CLASS);
   const [enrollConfirmOpen, setEnrollConfirmOpen] = React.useState(false);
 
+  const programCohorts = scope.cohorts.filter((c) =>
+    scope.activities.some(
+      (a) => a.id === c.activityId && a.programId === application?.programId
+    )
+  );
   if (!application) {
     return (
       <DashboardRouteGuard allowedRole="manager">
@@ -159,26 +170,27 @@ export default function ManagerApplicationDetailPage() {
                   <strong>How to serve:</strong>{" "}
                   {application.motivation.howToServe}
                 </p>
+                <ApplicationDocuments documents={record.documents} status={record.status} />
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">
-                  Coordinator Review Notes ({application.reviewNotes.length})
+                  Coordinator Review Notes ({record.reviewNotes.length})
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-xs">
-                {application.reviewNotes.length === 0 ? (
+                {record.reviewNotes.length === 0 ? (
                   <p className="text-[#64748B]">No review notes recorded yet.</p>
                 ) : (
-                  application.reviewNotes.map((n) => (
+                  record.reviewNotes.map((n) => (
                     <div
                       key={n.id}
                       className="rounded-[8px] border border-[#E5E7EB] bg-[#F5F6FA] p-3"
                     >
                       <p className="font-bold text-[#14265B]">
-                        {n.authorRole} · {formatDateTime(n.createdAt)}
+                        {n.authorRole.replace(/_/g, " ")} · {formatDateTime(n.createdAt)}
                       </p>
                       <p className="mt-1">{n.note}</p>
                     </div>
@@ -235,16 +247,17 @@ export default function ManagerApplicationDetailPage() {
               <Card className="border-2 border-[#15803D]">
                 <CardHeader>
                   <CardTitle className="text-lg text-[#15803D]">
-                    Enroll Into Cohort
+                    Add to Class
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <Select value={cohortId} onValueChange={setCohortId}>
-                    <SelectTrigger>
+                    <SelectTrigger aria-label="Class">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {scope.cohorts.map((c) => (
+                      <SelectItem value={COURSE_CLASS}>This course&apos;s class</SelectItem>
+                      {programCohorts.map((c) => (
                         <SelectItem key={c.id} value={c.id}>
                           {c.name}
                         </SelectItem>
@@ -256,7 +269,7 @@ export default function ManagerApplicationDetailPage() {
                     className="w-full"
                     onClick={() => setEnrollConfirmOpen(true)}
                   >
-                    Enroll Applicant
+                    Add to Class
                   </PrimaryButton>
                 </CardContent>
               </Card>
@@ -285,17 +298,17 @@ export default function ManagerApplicationDetailPage() {
         <ConfirmationDialog
           open={enrollConfirmOpen}
           onOpenChange={setEnrollConfirmOpen}
-          title="Enroll accepted applicant into cohort?"
-          description="Creates an active cohort enrollment and upgrades the user to Participant."
-          confirmLabel="Confirm Enrollment"
+          title="Add this student to the class?"
+          description="The student can open the lessons at once."
+          confirmLabel="Add to Class"
           onConfirm={async () => {
-            if (!user || !cohortId) return;
+            if (!user) return;
             await operationsService.enrollApplicantIntoCohort({
               applicationId: application.id,
-              cohortId,
+              cohortId: cohortId === COURSE_CLASS ? undefined : cohortId,
               actorId: user.id,
             });
-            toast.success("Applicant enrolled and upgraded to Participant.");
+            toast.success("Added to the class. The student can start learning.");
           }}
         />
       </DashboardShell>

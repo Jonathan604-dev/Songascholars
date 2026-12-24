@@ -6,6 +6,7 @@ import type { AuthenticatedRequestUser } from "../types/index.js";
 import { NotFoundError, ValidationError } from "../utils/errors.js";
 import { cacheService } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
+import { announceContactMessageChange } from "./support.service.js";
 
 export interface CmsServiceDeps {
   query: QueryExecutor["query"];
@@ -592,6 +593,8 @@ export async function updateContactMessage(
     `,
     [patch.status ?? null, patch.assignedTo ?? null, patch.internalNotes ?? null, messageId]
   );
-  if (res.rows.length === 0) throw new NotFoundError("Contact message not found");
-  return res.rows[0];
+  const updated = res.rows[0];
+  if (!updated) throw new NotFoundError("Contact message not found");
+  await announceContactMessageChange(updated);
+  return updated;
 }

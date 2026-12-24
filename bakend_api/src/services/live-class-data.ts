@@ -6,8 +6,22 @@ type Query = QueryExecutor["query"];
 
 /** Start of a session as a real moment. Times are Kigali time; an unreadable time gives NULL. */
 export function classStartSql(alias: string): string {
-  return `(CASE WHEN ${alias}.start_time ~ '^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$'
-    THEN (${alias}.date + ${alias}.start_time::time) AT TIME ZONE 'Africa/Kigali' END)`;
+  return classTimeSql(alias, "start_time");
+}
+
+function classTimeSql(alias: string, column: "start_time" | "end_time"): string {
+  return `(CASE WHEN ${alias}.${column} ~ '^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$'
+    THEN (${alias}.date + ${alias}.${column}::time) AT TIME ZONE 'Africa/Kigali' END)`;
+}
+
+/** End of a session. Without a readable end time the class lasts until the end of its day. */
+export function classEndSql(alias: string): string {
+  return `COALESCE(${classTimeSql(alias, "end_time")}, (${alias}.date + 1)::timestamp AT TIME ZONE 'Africa/Kigali')`;
+}
+
+/** Planned length of a session in minutes, or 0 when its times cannot be read. */
+export function classMinutesSql(alias: string): string {
+  return `GREATEST(0, COALESCE(EXTRACT(EPOCH FROM (${classTimeSql(alias, "end_time")} - ${classStartSql(alias)})) / 60, 0))::int`;
 }
 
 /** Places held by students who are still active in the classroom. */

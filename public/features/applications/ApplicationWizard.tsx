@@ -6,7 +6,7 @@ import { CheckCircle2, Printer, Save } from "lucide-react";
 import { toast } from "sonner";
 import { MultiStepWizard } from "@/components/forms/MultiStepWizard";
 import { FormField } from "@/components/forms/FormField";
-import { FileUploadSimulated } from "@/components/forms/FileUploadSimulated";
+import { FileUpload } from "@/components/forms/FileUpload";
 import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { Badge } from "@/components/ui/badge";
@@ -1287,7 +1287,7 @@ function ApplicationWizardForm({
               </Select>
             </FormField>
 
-            <FileUploadSimulated
+            <FileUpload
               ownerId={user?.id ?? "usr_demo_applicant"}
               category={docCategory}
               documents={documents}

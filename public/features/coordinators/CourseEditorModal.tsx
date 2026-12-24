@@ -53,6 +53,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AssignmentGuideEditor,
+  cleanGuide,
+  QuizGuideEditor,
+  quizReleaseText,
+  STANDARD_GUIDE,
+  type GuidePart,
+} from "@/features/coordinators/MarkingGuide";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import {
   COURSE_FILE_ACCEPT,
@@ -63,7 +71,7 @@ import {
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { canPublishCourses } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { slugify } from "@/lib/utils/formatters";
+import { endOfDayIso, slugify } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
 import type { Program, ProgramActivity, Cohort } from "@/types";
 
@@ -186,11 +194,6 @@ interface DraftQuiz {
   questions: DraftQuizQuestion[];
 }
 
-interface DraftRubricItem {
-  criterion: string;
-  maxMarks: number;
-}
-
 interface DraftAssignment {
   tempId: string;
   existingId?: string;
@@ -208,7 +211,7 @@ interface DraftAssignment {
   maxFileSizeMb: string;
   starterFiles: DraftLessonAttachment[];
   uploadingStarter?: boolean;
-  rubric: DraftRubricItem[];
+  rubric: GuidePart[];
 }
 
 type WizardStep =
@@ -334,6 +337,7 @@ export function CourseEditorModal({
   const [location, setLocation] = React.useState("Kigali, Rwanda");
   const [mode, setMode] = React.useState<"in_person" | "online" | "hybrid">("online");
   const [isFree, setIsFree] = React.useState(true);
+  const [enrolmentMode, setEnrolmentMode] = React.useState<"apply" | "instant">("apply");
   const [priceAmount, setPriceAmount] = React.useState("0");
   const [maxLearners, setMaxLearners] = React.useState("");
   const [startDate, setStartDate] = React.useState("");
@@ -500,6 +504,7 @@ export function CourseEditorModal({
         (editingCourse.mode as "in_person" | "online" | "hybrid") || "online"
       );
       setIsFree(meta.isFree !== false);
+      setEnrolmentMode(meta.enrolmentMode === "instant" ? "instant" : "apply");
       setPriceAmount(String(meta.priceAmount ?? 0));
       setMaxLearners(meta.maxLearners ? String(meta.maxLearners) : "");
       setStartDate(
@@ -554,7 +559,8 @@ export function CourseEditorModal({
       setDeletedAssignmentIds([]);
 
       // Pre-load full existing curriculum (Chapters, Lessons, Quizzes, Assignments) from Neon
-      let cancelled = false;
+      // This effect runs again while loading, so only closing or opening another course stops it.
+      const replaced = () => initializedKeyRef.current !== initKey;
       setLoadingCurriculum(true);
       void liveCoordinatorApi
         .getCourseStructure<{
@@ -631,7 +637,7 @@ export function CourseEditorModal({
                 url?: string;
                 documentId?: string;
               }>;
-              rubric?: Array<{ criterion?: string; maxMarks?: number }>;
+              rubric?: Array<{ criterion?: string; maxMarks?: number; description?: string }>;
             }>;
           }>;
           generalLessons?: Array<{
@@ -701,11 +707,11 @@ export function CourseEditorModal({
               url?: string;
               documentId?: string;
             }>;
-            rubric?: Array<{ criterion?: string; maxMarks?: number }>;
+            rubric?: Array<{ criterion?: string; maxMarks?: number; description?: string }>;
           }>;
         }>(editingCourse.id)
         .then((structure) => {
-          if (cancelled || !structure) return;
+          if (replaced() || !structure) return;
           if (structure.cohort?.id) {
             setEditingCohortId(structure.cohort.id);
           }
@@ -851,8 +857,9 @@ export function CourseEditorModal({
                 ? a.rubric.map((r) => ({
                     criterion: String(r.criterion ?? ""),
                     maxMarks: Number(r.maxMarks ?? 10),
+                    ...(r.description ? { description: String(r.description) } : {}),
                   }))
-                : [{ criterion: "Completeness & Quality", maxMarks: 50 }],
+                : STANDARD_GUIDE,
           }));
 
           setDraftChapters(mappedChapters);
@@ -868,13 +875,10 @@ export function CourseEditorModal({
         })
         .catch(() => undefined)
         .finally(() => {
-          if (!cancelled) setLoadingCurriculum(false);
+          if (!replaced()) setLoadingCurriculum(false);
         });
-
-      return () => {
-        cancelled = true;
-      };
     } else {
+      setLoadingCurriculum(false);
       setActivityId(activities[0]?.id ?? "");
       setTitle("");
       setSubtitle("");
@@ -899,6 +903,7 @@ export function CourseEditorModal({
       setLocation("Kigali, Rwanda");
       setMode("online");
       setIsFree(true);
+      setEnrolmentMode("apply");
       setPriceAmount("0");
       setMaxLearners("");
       setStartDate("");
@@ -1331,7 +1336,7 @@ export function CourseEditorModal({
             rubric:
               asg.rubric?.length
                 ? asg.rubric
-                : [{ criterion: "Completeness & Quality", maxMarks: 100 }],
+                : STANDARD_GUIDE,
           };
         }
       );
@@ -1689,8 +1694,7 @@ export function CourseEditorModal({
 
     const safeIsoDate = (raw: string, fallbackDaysFromNow: number) => {
       if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-        const d = new Date(`${raw}T23:59:59.000Z`);
-        if (!Number.isNaN(d.getTime())) return d.toISOString();
+        if (!Number.isNaN(Date.parse(raw))) return endOfDayIso(raw);
       }
       return new Date(Date.now() + fallbackDaysFromNow * 86400000).toISOString();
     };
@@ -1729,6 +1733,7 @@ export function CourseEditorModal({
         benefits: splitLinesOnly(benefitsText),
         genderFocus,
         isFree,
+        enrolmentMode: isFree ? enrolmentMode : "apply",
         priceAmount: isFree ? 0 : Math.max(0, Number(priceAmount) || 0),
         maxLearners: maxLearners.trim()
           ? Math.max(1, Math.round(Number(maxLearners) || 60))
@@ -2129,12 +2134,6 @@ export function CourseEditorModal({
           // Sync Step 5 Assignments
           const assignmentTasks = validAssignments.map((asg) => limit(async () => {
             const realChapId = realChapterIdByTemp.get(asg.chapterTempId);
-            const cleanRubric = asg.rubric
-              .filter((r) => r.criterion.trim() && r.maxMarks > 0)
-              .map((r) => ({
-                criterion: r.criterion.trim(),
-                maxMarks: Number(r.maxMarks),
-              }));
             const realLessonId = asg.lessonTempId
               ? synced.get(asg.lessonTempId) ?? asg.lessonTempId
               : undefined;
@@ -2169,7 +2168,7 @@ export function CourseEditorModal({
                 ...(sf.url ? { url: sf.url } : {}),
                 ...(sf.documentId ? { documentId: sf.documentId } : {}),
               })),
-              rubric: cleanRubric,
+              rubric: cleanGuide(asg.rubric),
             };
             const asgId = asg.existingId ?? synced.get(asg.tempId);
             try {
@@ -2344,7 +2343,7 @@ export function CourseEditorModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[840px] max-h-[92vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[840px] max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-[#14265B] dark:text-slate-100">
             {editingCourse ? `Edit Course — ${editingCourse.title}` : "Create New Course"}
@@ -3646,7 +3645,7 @@ export function CourseEditorModal({
                         </div>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium text-[#14265B] dark:text-slate-200">
-                            Show Results Immediately
+                            Show marks right after sending
                           </span>
                           <Switch
                             checked={qz.showResultsImmediately}
@@ -3663,7 +3662,7 @@ export function CourseEditorModal({
                         </div>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium text-[#14265B] dark:text-slate-200">
-                            Allow Answer Review
+                            Show the marking guide with the marks
                           </span>
                           <Switch
                             checked={qz.allowAnswerReview}
@@ -3679,6 +3678,10 @@ export function CourseEditorModal({
                           />
                         </div>
                       </div>
+
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        {quizReleaseText(qz.showResultsImmediately, qz.allowAnswerReview)}
+                      </p>
 
                       {/* Questions inside Quiz */}
                       <div className="space-y-2 border-t border-slate-200 dark:border-slate-700 pt-2">
@@ -3983,6 +3986,40 @@ export function CourseEditorModal({
                           </div>
                         ))}
                       </div>
+
+                      {qz.questions.length > 0 && (
+                        <details className="rounded-lg border border-slate-200 bg-white p-3 text-xs dark:border-slate-700 dark:bg-slate-950">
+                          <summary className="cursor-pointer font-semibold text-[#14265B] dark:text-slate-100">
+                            Marking guide (made from your questions)
+                          </summary>
+                          <div className="mt-2.5">
+                            <QuizGuideEditor
+                              questions={qz.questions.map((qq) => ({
+                                ...qq,
+                                options: qq.type === "true_false" ? ["True", "False"] : qq.options,
+                                acceptedAnswers: qq.acceptedAnswer
+                                  .split(",")
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                              }))}
+                              onNote={(questionId, explanation) =>
+                                setDraftQuizzes((prev) =>
+                                  prev.map((x) =>
+                                    x.tempId === qz.tempId
+                                      ? {
+                                          ...x,
+                                          questions: x.questions.map((item) =>
+                                            item.id === questionId ? { ...item, explanation } : item
+                                          ),
+                                        }
+                                      : x
+                                  )
+                                )
+                              }
+                            />
+                          </div>
+                        </details>
+                      )}
                     </div>
                   ))
                 )}
@@ -4025,10 +4062,7 @@ export function CourseEditorModal({
                         allowedFileTypesText: "pdf, docx, pptx, zip, png, jpg",
                         maxFileSizeMb: "15",
                         starterFiles: [],
-                        rubric: [
-                          { criterion: "Quality & Completeness", maxMarks: 60 },
-                          { criterion: "Clarity & Presentation", maxMarks: 40 },
-                        ],
+                        rubric: STANDARD_GUIDE,
                       },
                     ]);
                   }}
@@ -4268,6 +4302,16 @@ export function CourseEditorModal({
                           )
                         }
                         className="bg-white dark:bg-slate-950 text-xs"
+                      />
+
+                      <AssignmentGuideEditor
+                        parts={asg.rubric}
+                        maxScore={Math.max(1, Number(asg.maxScore) || 100)}
+                        onChange={(rubric) =>
+                          setDraftAssignments((prev) =>
+                            prev.map((x) => (x.tempId === asg.tempId ? { ...x, rubric } : x))
+                          )
+                        }
                       />
 
                       {/* Upload Limits & Starter / Reference Files */}
@@ -4525,6 +4569,26 @@ export function CourseEditorModal({
                         value={priceAmount}
                         onChange={(e) => setPriceAmount(e.target.value)}
                       />
+                    </FormField>
+                  )}
+                  {isFree && (
+                    <FormField
+                      id="s-join"
+                      label="How students join"
+                      hint="Students under 18 always need a parent or guardian to agree."
+                    >
+                      <Select
+                        value={enrolmentMode}
+                        onValueChange={(v) => setEnrolmentMode(v as "apply" | "instant")}
+                      >
+                        <SelectTrigger id="s-join">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="apply">Apply first</SelectItem>
+                          <SelectItem value="instant">Start at once</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </FormField>
                   )}
                 </div>
@@ -5093,7 +5157,7 @@ export function CourseEditorModal({
         open={Boolean(previewLesson)}
         onOpenChange={(openState) => !openState && setPreviewLesson(null)}
       >
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           {previewLesson && (
             <>
               <DialogHeader>

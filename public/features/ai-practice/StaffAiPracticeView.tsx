@@ -164,7 +164,7 @@ function Concerns({ concerns, reload }: { concerns: Concern[]; reload: () => Pro
         ))}
       </ul>
       <Dialog open={open !== null} onOpenChange={(isOpen) => !isOpen && setOpen(null)}>
-        <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[88dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{open?.studentName}</DialogTitle>
             <DialogDescription>{open?.title}</DialogDescription>
@@ -423,7 +423,7 @@ function Scenarios({
       )}
 
       <Dialog open={draft !== null} onOpenChange={(open) => !open && setDraft(null)}>
-        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit practice" : "New practice"}</DialogTitle>
             <DialogDescription>

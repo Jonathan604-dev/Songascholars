@@ -138,7 +138,7 @@ export const decisionApplicationBodySchema = z
 
 export const enrollApplicationBodySchema = z
   .object({
-    cohortId: uuidSchema,
+    cohortId: uuidSchema.optional(),
   })
   .strict();
 
@@ -151,6 +151,16 @@ export const updateOwnProfileBodySchema = z
     educationLevel: z.string().trim().max(120).optional(),
     schoolOrInstitution: z.string().trim().max(200).optional(),
     bio: z.string().trim().max(1000).optional(),
+    // A small picture made by the browser. Empty removes the photo.
+    avatarUrl: z
+      .union([
+        z.literal(""),
+        z
+          .string()
+          .max(100_000)
+          .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/, "Invalid photo"),
+      ])
+      .optional(),
   })
   .strict();
 
@@ -189,4 +199,8 @@ export const createSupportTicketBodySchema = z
     subject: z.string().trim().min(3).max(240),
     message: z.string().trim().min(10).max(4000),
   })
+  .strict();
+
+export const supportMessageBodySchema = z
+  .object({ message: z.string().trim().min(1).max(4000) })
   .strict();

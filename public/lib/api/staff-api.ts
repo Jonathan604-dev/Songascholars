@@ -83,6 +83,7 @@ export const liveStaffApi = {
     send("/programs/coordinator/mentors/assignment", "POST", "learning", body),
   updateEnrollment: (id: string, body: Body) =>
     send(`/programs/coordinator/enrollments/${id}`, "PATCH", "learning", body),
+  listAnnouncements: (userId: string) => get("/learning/announcements", "learning", userId),
   createAnnouncement: (body: Body) => send("/learning/announcements", "POST", "learning", body),
   approveCertificate: (id: string) =>
     send(`/learning/certificates/${id}/approve`, "POST", "learning", {}),

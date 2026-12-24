@@ -94,7 +94,13 @@ export async function getEffectivePermissionsForRole(
   role: RoleKey
 ): Promise<RolePermissionMap> {
   const matrix = await loadPermissionMatrix();
-  return matrix[role] ?? {};
+  const own = matrix[role] ?? {};
+  // Joining a first course turns an applicant into a participant. They keep the same
+  // rights on their own applications, so they can apply for more courses.
+  if (role === "participant" && !own.applications && matrix.applicant?.applications) {
+    return { ...own, applications: matrix.applicant.applications };
+  }
+  return own;
 }
 
 export function authorize(

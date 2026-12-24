@@ -12,7 +12,12 @@ export type RealtimeEntity =
   | "finance"
   | "notifications"
   | "permissions"
-  | "shop";
+  | "shop"
+  | "practice"
+  | "messages"
+  | "support"
+  | "documents"
+  | "community";
 
 export type RealtimeScope = "public" | "user" | "cohort" | "program" | "role";
 
@@ -70,8 +75,11 @@ export function broadcastInvalidation(params: {
     scope: params.scope,
   };
 
-  cacheService.invalidatePrefix("coordinator:");
-  cacheService.invalidatePrefix("learning:");
+  // These are never kept in the server cache, so other pages keep theirs.
+  if (!["practice", "support", "documents", "community"].includes(params.entity)) {
+    cacheService.invalidatePrefix("coordinator:");
+    cacheService.invalidatePrefix("learning:");
+  }
 
   emitToRooms(params.rooms, SOCKET_EVENTS.CACHE_INVALIDATE, payload);
   if (params.domainEvent) {
@@ -93,7 +101,19 @@ export function disconnectUser(userId: string): void {
   ioInstance?.in(`user:${userId}`).disconnectSockets(true);
 }
 
+/** Adds someone's open connections to a classroom they have just joined, so they get its live updates. */
+export function joinCohortRoom(userId: string, cohortId: string): void {
+  ioInstance?.in(`user:${userId}`).socketsJoin(`cohort:${cohortId}`);
+}
+
+/** Stops the live updates of a classroom for someone who left it. */
+export function leaveCohortRoom(userId: string, cohortId: string): void {
+  ioInstance?.in(`user:${userId}`).socketsLeave(`cohort:${cohortId}`);
+}
+
 export const realtimeService = {
+  joinCohortRoom,
+  leaveCohortRoom,
   disconnectUser,
   setSocketServer,
   setRealtimeObserver,

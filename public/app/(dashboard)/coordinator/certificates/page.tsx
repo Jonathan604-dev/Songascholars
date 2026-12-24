@@ -41,7 +41,9 @@ import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { brandConfig } from "@/lib/config/brand.config";
 import {
   subscribeCacheInvalidation,
+  subscribeConnected,
   subscribeLiveNotifications,
+  subscribeStaffActivity,
 } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
@@ -70,6 +72,8 @@ interface CertificateQueueItem {
   certificateStatus: string | null;
   verificationCode: string | null;
   issuedAt: string | null;
+  signatoryName: string | null;
+  signatoryTitle: string | null;
   enrolledAt: string;
 }
 
@@ -140,9 +144,14 @@ export default function CoordinatorCertificatesPage() {
     const unsubNotif = subscribeLiveNotifications(() => {
       void loadQueue(true);
     });
+    // A learner finished something, or got a certificate automatically
+    const unsubActivity = subscribeStaffActivity(() => void loadQueue(true));
+    const unsubConnected = subscribeConnected(() => void loadQueue(true));
     return () => {
       unsubCache();
       unsubNotif();
+      unsubActivity();
+      unsubConnected();
     };
   }, [loadQueue]);
 
@@ -157,7 +166,7 @@ export default function CoordinatorCertificatesPage() {
       await invalidateEntityCache("learning");
       await loadQueue(true);
       toast.success(
-        `Certificate approved & issued for ${item.learnerName} (${res.verificationCode}).`
+        `Certificate given to ${item.learnerName} (${res.verificationCode}).`
       );
     } catch (err) {
       toast.error(
@@ -178,8 +187,10 @@ export default function CoordinatorCertificatesPage() {
       cohortName: item.cohortName,
       issuedDate: formatDate(item.issuedAt || item.enrolledAt),
       verificationCode: item.verificationCode,
+      signatoryName: item.signatoryName,
+      signatoryTitle: item.signatoryTitle,
     });
-    toast.success("Official Certificate PDF downloaded.");
+    toast.success("Certificate downloaded.");
   };
 
   const handleCopyCode = async (code: string) => {
@@ -235,13 +246,13 @@ export default function CoordinatorCertificatesPage() {
       accent: "text-[#14265B] dark:text-slate-100",
     },
     {
-      label: "Ready / Pending Approval",
+      label: "Finished, Not Issued",
       value: stats.pendingApproval,
       icon: Award,
       accent: "text-[#EF863E]",
     },
     {
-      label: "Approved & Issued",
+      label: "Issued",
       value: stats.approvedIssued,
       icon: CheckCircle2,
       accent: "text-emerald-700 dark:text-emerald-400",
@@ -256,8 +267,8 @@ export default function CoordinatorCertificatesPage() {
 
   const tabs: Array<{ id: FilterTab; label: string; count: number }> = [
     { id: "all", label: "All Learners", count: stats.totalLearners },
-    { id: "pending", label: "Pending Approval", count: stats.pendingApproval },
-    { id: "issued", label: "Approved & Issued", count: stats.approvedIssued },
+    { id: "pending", label: "Finished, Not Issued", count: stats.pendingApproval },
+    { id: "issued", label: "Issued", count: stats.approvedIssued },
     { id: "in_progress", label: "In Progress", count: stats.inProgress },
   ];
 
@@ -298,10 +309,10 @@ export default function CoordinatorCertificatesPage() {
 
             <div>
               <h2 className="font-serif text-xl font-bold text-[#14265B] dark:text-slate-100">
-                Certificate Approvals &amp; Issuance
+                Certificates
               </h2>
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Review course completion (lessons, quizzes, and assignments) and approve official Songa Scholars Foundation certificates once all requirements are met.
+                Learners get their certificate automatically when they finish a course. If someone finished but has none, a teacher may still have to mark their work, or their total mark is too low. You can also give it yourself here.
               </p>
             </div>
 
@@ -413,11 +424,11 @@ export default function CoordinatorCertificatesPage() {
                               </span>
                               {isIssued ? (
                                 <Badge className="bg-emerald-700 text-white text-[10px]">
-                                  Approved &amp; Issued
+                                  Issued
                                 </Badge>
                               ) : canApprove ? (
                                 <Badge className="bg-[#EF863E] text-white text-[10px]">
-                                  Ready for Approval
+                                  Finished, Not Issued
                                 </Badge>
                               ) : (
                                 <Badge variant="outline" className="text-[10px]">
@@ -513,16 +524,16 @@ export default function CoordinatorCertificatesPage() {
                                 }
                                 title={
                                   canApprove
-                                    ? "Approve and issue official certificate"
+                                    ? "Give this learner the certificate now"
                                     : "Learner must complete all lessons, quizzes, and assignments first"
                                 }
                                 className="gap-1.5 text-xs"
                               >
                                 <Award className="h-3.5 w-3.5" />
                                 {isBusy
-                                  ? "Approving..."
+                                  ? "Giving..."
                                   : canApprove
-                                  ? "Approve & Issue Certificate"
+                                  ? "Give Certificate"
                                   : "Requirements Incomplete"}
                               </PrimaryButton>
                             )}

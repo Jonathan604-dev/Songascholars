@@ -48,7 +48,7 @@ export function LessonHelper({
         <span>Ask about this lesson</span>
       </SecondaryButton>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Study helper</DialogTitle>
             <DialogDescription>Ask about &ldquo;{lesson.title}&rdquo;.</DialogDescription>

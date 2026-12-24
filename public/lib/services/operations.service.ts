@@ -160,7 +160,8 @@ export const operationsService = {
 
   async enrollApplicantIntoCohort(input: {
     applicationId: string;
-    cohortId: string;
+    /** Without a class, the applicant joins the class of the course. */
+    cohortId?: string;
     actorId: string;
   }): Promise<Enrollment> {
     if (IS_LIVE) {
@@ -170,7 +171,7 @@ export const operationsService = {
       return {
         id: String(row.id ?? `enr_${Date.now()}`),
         participantId: String(row.participant_id ?? row.participantId ?? ""),
-        cohortId: input.cohortId,
+        cohortId: String(row.cohort_id ?? input.cohortId ?? ""),
         status: "active",
         progressPercent: 0,
       };
@@ -184,16 +185,24 @@ export const operationsService = {
         (a) => a.id === input.applicationId
       );
       if (!targetApp) return db;
+      const cohortId =
+        input.cohortId ??
+        db.cohorts.find((c) =>
+          db.activities.some(
+            (a) => a.id === c.activityId && a.programId === targetApp.programId
+          )
+        )?.id;
+      if (!cohortId) return db;
 
       const existing = db.enrollments.find(
         (e) =>
           e.participantId === targetApp.applicantId &&
-          e.cohortId === input.cohortId
+          e.cohortId === cohortId
       );
       createdEnrollment = existing ?? {
         id: `enr_${Date.now()}`,
         participantId: targetApp.applicantId,
-        cohortId: input.cohortId,
+        cohortId,
         status: "active",
         progressPercent: 0,
       };
@@ -212,7 +221,7 @@ export const operationsService = {
                   changedAt: nowIso,
                   from: app.status,
                   to: "enrolled" as const,
-                  note: `Enrolled into cohort ${input.cohortId}`,
+                  note: `Enrolled into cohort ${cohortId}`,
                 },
               ],
             }
@@ -220,7 +229,7 @@ export const operationsService = {
       );
 
       const cohorts = db.cohorts.map((c) =>
-        c.id === input.cohortId &&
+        c.id === cohortId &&
         !c.participantIds.includes(targetApp.applicantId)
           ? {
               ...c,
@@ -259,7 +268,7 @@ export const operationsService = {
           action: "edit",
           module: "participants",
           timestamp: nowIso,
-          description: `Enrolled applicant ${targetApp.reference} into cohort ${input.cohortId}`,
+          description: `Enrolled applicant ${targetApp.reference} into cohort ${cohortId}`,
           status: "success" as const,
         },
         ...db.auditLogs,

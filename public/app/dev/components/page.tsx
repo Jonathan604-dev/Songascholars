@@ -31,7 +31,7 @@ import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { CalendarView } from "@/components/shared/CalendarView";
 import { FormField } from "@/components/forms/FormField";
-import { FileUploadSimulated } from "@/components/forms/FileUploadSimulated";
+import { FileUpload } from "@/components/forms/FileUpload";
 import { MultiStepWizard } from "@/components/forms/MultiStepWizard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -416,7 +416,7 @@ export default function DevComponentsGalleryPage() {
               </div>
             )}
             {wizardStep === 1 && (
-              <FileUploadSimulated
+              <FileUpload
                 ownerId="usr_demo_applicant"
                 category="ID / Passport"
                 documents={docs}

@@ -35,7 +35,7 @@ export function LiveClassButton({ session }: { session: { id: string; title: str
         <span>Booking and recording</span>
       </SecondaryButton>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[88vh] overflow-y-auto">
+        <DialogContent className="max-h-[88dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{session.title}</DialogTitle>
             <DialogDescription>

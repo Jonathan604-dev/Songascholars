@@ -15,42 +15,61 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { QuizReviewList } from "@/features/assessment/QuizReviewList";
+import { currentApplication, joinBlock } from "@/features/student/course-application";
+import { nextInPath } from "@/features/student/course-steps";
+import { countLabel, isCourseFinished } from "@/features/student/learner-data";
+import { courseButtonLabel, courseHref } from "@/features/student/MyCourseCard";
 import { QuizAnswerField } from "@/features/student/QuizAnswerField";
-import { enrollLabel, useCourseEnrollment } from "@/features/student/useCourseEnrollment";
+import { useCourseEnrollment } from "@/features/student/useCourseEnrollment";
 import type {
   StudentQuizQuestion,
   StudentWorkspaceData,
 } from "@/features/student/useStudentWorkspace";
-import { guidanceApi, type GuidanceCourse, type MyGuidance } from "@/lib/api/guidance-api";
+import {
+  guidanceApi,
+  type GuidanceCourse,
+  type MyGuidance,
+  type PlacementOutcome,
+} from "@/lib/api/guidance-api";
+import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
+import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 
 const LEVEL_LABEL = { beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" };
 
 interface SectionProps {
-  data: StudentWorkspaceData | null;
+  data: StudentWorkspaceData;
   reload: (force?: boolean) => Promise<unknown>;
 }
 
 /** Both sections stay hidden if guidance is not set up: the pages work without it. */
 function useMyGuidance() {
+  const userId = getActiveDemoUser(useDemoStore())?.id;
   const [guidance, setGuidance] = React.useState<MyGuidance | null>(null);
+  const [failed, setFailed] = React.useState(false);
   const load = React.useCallback(
-    () =>
-      guidanceApi
-        .getMine()
-        .then(setGuidance)
-        .catch(() => undefined),
-    []
+    async (fresh = false) => {
+      if (fresh) await invalidateEntityCache("learning");
+      try {
+        setGuidance(await guidanceApi.getMine(userId));
+        setFailed(false);
+      } catch {
+        setFailed(true);
+      }
+    },
+    [userId]
   );
   React.useEffect(() => {
     void load();
     return subscribeCacheInvalidation((event) => {
-      if (event.entity === "learning" || event.entity === "opportunities") void load();
+      if (event.entity === "learning" || event.entity === "opportunities") void load(true);
     });
   }, [load]);
-  return { guidance, load };
+  return { guidance, failed, load };
 }
 
 function CourseAction({
@@ -58,27 +77,32 @@ function CourseAction({
   data,
   enrollingId,
   onStart,
+  label,
   primary,
 }: {
   course: GuidanceCourse;
-  data: StudentWorkspaceData | null;
+  data: StudentWorkspaceData;
   enrollingId: string | null;
   onStart: ReturnType<typeof useCourseEnrollment>["startCourse"];
+  label: ReturnType<typeof useCourseEnrollment>["actionLabel"];
   primary: boolean;
 }) {
   const Action = primary ? PrimaryButton : SecondaryButton;
-  if (course.cohortId && course.state !== "not_started") {
-    return (
+  const joined = data.enrolledCourses.find((c) => c.courseId === course.id);
+  if (joined) {
+    return joined.accessExpired && isCourseFinished(joined) ? null : (
       <Action size="sm" asChild>
-        <Link href={`/applicant/my-courses/${course.cohortId}`}>
-          {course.state === "completed" ? "Review" : "Continue"}
-        </Link>
+        <Link href={courseHref(joined)}>{courseButtonLabel(joined)}</Link>
       </Action>
     );
   }
-  const catalogCourse = data?.catalogCourses.find((c) => c.id === course.id);
-  if (!course.open || !catalogCourse) {
-    return <span className="text-xs text-[#64748B]">Enrolment closed</span>;
+  const catalogCourse = data.catalogCourses.find((c) => c.id === course.id);
+  if (!catalogCourse) return null;
+  const block = currentApplication(data.applications, course.id) ? null : joinBlock(catalogCourse);
+  if (block) {
+    return (
+      <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">{block.reason}</span>
+    );
   }
   return (
     <Action
@@ -88,24 +112,48 @@ function CourseAction({
       loading={enrollingId === course.id}
       onClick={() => void onStart(catalogCourse)}
     >
-      {enrollLabel(catalogCourse)}
+      {label(catalogCourse)}
     </Action>
   );
 }
 
 export function LearningPathsSection({ data, reload }: SectionProps) {
-  const { guidance } = useMyGuidance();
-  const enrolled = new Set((data?.enrolledCourses ?? []).map((c) => c.cohortId));
-  const { startCourse, enrollingId, confirmationDialog } = useCourseEnrollment(enrolled, reload);
-  if (!guidance || guidance.paths.length === 0) return null;
+  const { guidance, failed, load } = useMyGuidance();
+  const { startCourse, actionLabel, enrollingId, confirmationDialog } = useCourseEnrollment(
+    data,
+    reload
+  );
+  if (!guidance) {
+    return failed ? (
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <p className="text-sm text-[#64748B] dark:text-slate-400">
+            Could not load the paths we suggest.
+          </p>
+          <SecondaryButton type="button" size="sm" onClick={() => void load(true)}>
+            Try again
+          </SecondaryButton>
+        </CardContent>
+      </Card>
+    ) : (
+      <Skeleton className="h-40 w-full rounded-xl" />
+    );
+  }
+  if (guidance.paths.length === 0) return null;
 
   return (
     <section className="space-y-4">
       <h2 className="font-serif text-xl font-bold text-[#14265B] dark:text-slate-100">
-        Recommended paths
+        Paths we suggest
       </h2>
       {guidance.paths.map((path) => {
-        const done = path.courses.filter((c) => c.state === "completed").length;
+        const joinedOf = (id: string) => data.enrolledCourses.find((c) => c.courseId === id);
+        const isDone = (id: string) => {
+          const joined = joinedOf(id);
+          return Boolean(joined && isCourseFinished(joined));
+        };
+        const done = path.courses.filter((c) => isDone(c.id)).length;
+        const nextId = nextInPath(path.courses.map((c) => c.id), data);
         return (
           <Card key={path.id}>
             <CardContent className="space-y-4 p-5">
@@ -117,18 +165,19 @@ export function LearningPathsSection({ data, reload }: SectionProps) {
                   <p className="text-sm text-[#475569] dark:text-slate-300">{path.description}</p>
                 )}
                 <p className="text-xs text-[#64748B]">
-                  {path.programName}, {done} of {path.courses.length} courses completed
+                  {path.programName} · {done} of {countLabel(path.courses.length, "course")} finished
                 </p>
+                <Progress
+                  value={Math.round((done / path.courses.length) * 100)}
+                  aria-label={`Courses finished in ${path.title}`}
+                />
               </div>
               <ol className="space-y-2">
                 {path.courses.map((course, i) => {
-                  const isNext = course.id === path.nextCourseId;
-                  const Icon =
-                    course.state === "completed"
-                      ? CheckCircle2
-                      : course.state === "in_progress"
-                        ? PlayCircle
-                        : Circle;
+                  const isNext = course.id === nextId;
+                  const joined = joinedOf(course.id);
+                  const finished = isDone(course.id);
+                  const Icon = finished ? CheckCircle2 : joined ? PlayCircle : Circle;
                   return (
                     <li
                       key={course.id}
@@ -141,8 +190,8 @@ export function LearningPathsSection({ data, reload }: SectionProps) {
                     >
                       <Icon
                         className={`h-5 w-5 shrink-0 ${
-                          course.state === "completed"
-                            ? "text-[#047857]"
+                          finished
+                            ? "text-emerald-700 dark:text-emerald-400"
                             : isNext
                               ? "text-[#EF863E]"
                               : "text-[#94A3B8]"
@@ -154,19 +203,16 @@ export function LearningPathsSection({ data, reload }: SectionProps) {
                         </p>
                         <p className="text-xs text-[#64748B]">
                           {LEVEL_LABEL[course.level]}
-                          {course.state === "completed"
-                            ? ", completed"
-                            : course.state === "in_progress"
-                              ? `, ${course.progressPercent}% complete`
-                              : isNext
-                                ? ", take this one next"
-                                : ""}
+                          {joined && !finished && ` · ${joined.progressPercent}% of lessons done`}
+                          {finished && " · Finished"}
+                          {isNext && " · Take this one next"}
                         </p>
                       </div>
                       <CourseAction
                         course={course}
                         data={data}
                         enrollingId={enrollingId}
+                        label={actionLabel}
                         onStart={startCourse}
                         primary={isNext}
                       />
@@ -187,8 +233,10 @@ export function StartingTestCards({ data, reload }: SectionProps) {
   const { guidance, load } = useMyGuidance();
   const [openTest, setOpenTest] = React.useState<{ programId: string; title: string } | null>(null);
   const [now] = React.useState(() => Date.now());
-  const enrolled = new Set((data?.enrolledCourses ?? []).map((c) => c.cohortId));
-  const { startCourse, enrollingId, confirmationDialog } = useCourseEnrollment(enrolled, reload);
+  const { startCourse, actionLabel, enrollingId, confirmationDialog } = useCourseEnrollment(
+    data,
+    reload
+  );
   if (!guidance || guidance.tests.length === 0) return null;
 
   return (
@@ -243,6 +291,7 @@ export function StartingTestCards({ data, reload }: SectionProps) {
                           course={course}
                           data={data}
                           enrollingId={enrollingId}
+                        label={actionLabel}
                           onStart={startCourse}
                           primary={false}
                         />
@@ -260,7 +309,7 @@ export function StartingTestCards({ data, reload }: SectionProps) {
       })}
       {confirmationDialog}
       <Dialog open={Boolean(openTest)} onOpenChange={(open) => !open && setOpenTest(null)}>
-        <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[88dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{openTest?.title}</DialogTitle>
             <DialogDescription>
@@ -270,11 +319,8 @@ export function StartingTestCards({ data, reload }: SectionProps) {
           {openTest && (
             <TestForm
               programId={openTest.programId}
-              onDone={async () => {
-                setOpenTest(null);
-                await load();
-              }}
-              onCancel={() => setOpenTest(null)}
+              onSent={() => load(true)}
+              onClose={() => setOpenTest(null)}
             />
           )}
         </DialogContent>
@@ -285,13 +331,14 @@ export function StartingTestCards({ data, reload }: SectionProps) {
 
 function TestForm({
   programId,
-  onDone,
-  onCancel,
+  onSent,
+  onClose,
 }: {
   programId: string;
-  onDone: () => Promise<void>;
-  onCancel: () => void;
+  onSent: () => Promise<void>;
+  onClose: () => void;
 }) {
+  const [outcome, setOutcome] = React.useState<PlacementOutcome | null>(null);
   const [questions, setQuestions] = React.useState<StudentQuizQuestion[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [answers, setAnswers] = React.useState<Record<string, unknown>>({});
@@ -312,6 +359,26 @@ function TestForm({
     };
   }, [programId]);
 
+  if (outcome) {
+    return (
+      <div className="space-y-4">
+        <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 dark:border-slate-700 dark:bg-slate-900">
+          <p className="font-bold text-[#14265B] dark:text-slate-100">
+            Your level is {LEVEL_LABEL[outcome.level]}
+          </p>
+          <p className="text-sm text-[#475569] dark:text-slate-300">
+            You got {outcome.score} of {countLabel(outcome.maxScore, "mark")} ({outcome.percent}%).
+          </p>
+        </div>
+        <QuizReviewList entries={outcome.review} showGuide />
+        <DialogFooter>
+          <PrimaryButton type="button" onClick={onClose}>
+            Done
+          </PrimaryButton>
+        </DialogFooter>
+      </div>
+    );
+  }
   if (error) {
     return (
       <p role="alert" className="py-6 text-center text-sm text-[#B91C1C]">
@@ -332,9 +399,8 @@ function TestForm({
     e.preventDefault();
     setSending(true);
     try {
-      const res = await guidanceApi.submitTest(programId, answers);
-      toast.success(`Your level is ${LEVEL_LABEL[res.level]}.`);
-      await onDone();
+      setOutcome(await guidanceApi.submitTest(programId, answers));
+      await onSent();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not send your answers.");
     } finally {
@@ -354,7 +420,7 @@ function TestForm({
         />
       ))}
       <DialogFooter>
-        <SecondaryButton type="button" onClick={onCancel}>
+        <SecondaryButton type="button" onClick={onClose}>
           Cancel
         </SecondaryButton>
         <PrimaryButton

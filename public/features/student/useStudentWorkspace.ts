@@ -1,13 +1,15 @@
 "use client";
 
 import * as React from "react";
+import type { QuizReviewEntry } from "@/features/assessment/QuizReviewList";
+import { rememberHasCourse } from "@/features/student/student-status";
 import { liveLearningApi } from "@/lib/api/live-services";
 import {
   buildScopedCacheKey,
   getMemoryCachedEntry,
   invalidateEntityCache,
 } from "@/lib/cache/idb-cache";
-import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
+import { subscribeCacheInvalidation, subscribeConnected } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 
 export interface StudentWorkspaceStats {
@@ -18,7 +20,10 @@ export interface StudentWorkspaceStats {
   upcomingSessionsCount: number;
   pendingAssignmentsCount: number;
   submittedAssignmentsCount: number;
-  attendanceRatePercent: number;
+  /** Null until the first class is marked. */
+  attendanceRatePercent: number | null;
+  /** Length of finished lessons plus classes attended. */
+  learningMinutes: number;
   certificatesCount: number;
   applicationsCount: number;
   openCoursesCount: number;
@@ -72,6 +77,19 @@ export interface StudentCatalogCourse {
   location: string;
   mode: string;
   deadline: string;
+  opensAt?: string;
+  /** Whether this learner can join or apply now, and if not, why. */
+  availability?:
+    | "open"
+    | "coming_soon"
+    | "not_open_yet"
+    | "closed"
+    | "full"
+    | "too_young"
+    | "too_old";
+  seatsLeft?: number | null;
+  /** The learner asked to be told when this course opens. */
+  askedToHear?: boolean;
   status: string;
   coverImage: string | null;
   level?: string;
@@ -86,6 +104,8 @@ export interface StudentCatalogCourse {
   prerequisites?: string[];
   tags?: string[];
   isFree?: boolean;
+  /** "instant" lets learners start at once; anything else means they apply first. */
+  enrolmentMode?: "apply" | "instant";
   priceAmount?: number;
   maxLearners?: number | null;
   accessDurationDays?: number | null;
@@ -101,7 +121,9 @@ export interface StudentCatalogCourse {
 
 export interface StudentEnrolledCourse {
   enrollmentId: string;
+  courseId?: string | null;
   cohortId: string;
+  /** The course title (the class name only when the class has no course). Same in every list below. */
   cohortName: string;
   cohortStatus: string;
   enrollmentStatus: string;
@@ -123,6 +145,13 @@ export interface StudentEnrolledCourse {
   totalChapters?: number;
   totalLessons: number;
   completedLessons: number;
+  /** False when staff switched the certificate off for this course. */
+  certificateEnabled?: boolean;
+  /** Quizzes not passed and assignments not sent, when the course asks for them. */
+  openQuizzes?: number;
+  openAssignments?: number;
+  /** Lessons, quizzes and assignments are all done. */
+  isFinished?: boolean;
   nextLessonId?: string | null;
   nextLessonTitle?: string | null;
   completedMinutes?: number;
@@ -162,6 +191,8 @@ export interface StudentSessionItem {
   meetingLink: string | null;
   trainerName: string;
   status: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
   rescheduleReason: string | null;
   /** Only set when staff turned on booking or added a recording. */
   live?: {
@@ -217,6 +248,7 @@ export interface StudentMaterialItem {
   isLocked?: boolean;
   durationMinutes: number | null;
   completed: boolean;
+  completedAt?: string | null;
   bookmarked?: boolean;
   personalNote?: string;
   resources?: StudentLessonResource[];
@@ -234,6 +266,10 @@ export interface StudentAssignmentItem {
   instructions?: string;
   dueDate: string;
   maxScore: number;
+  passingScore?: number;
+  /** A link the teacher added to help with the work. */
+  resourceUrl?: string | null;
+  rubric?: Array<{ criterion: string; maxMarks: number; description?: string }>;
   submissionFormat?: string;
   allowedFileTypes?: string[];
   maxFileSizeMb?: number;
@@ -244,11 +280,18 @@ export interface StudentAssignmentItem {
     url?: string;
     documentId?: string;
   }>;
+  maxAttempts?: number;
+  attemptsUsed?: number;
+  tooLate?: boolean;
+  canSubmit?: boolean;
   submission: {
     id: string;
+    files?: Array<{ id: string; fileName: string; sizeBytes: number }>;
+    feedbackFile?: { id: string; fileName: string } | null;
     textResponse: string;
     score: number | null;
     feedback: string | null;
+    rubricScores?: Record<string, number>;
     status: string;
     submittedAt: string;
     gradedAt: string | null;
@@ -286,8 +329,11 @@ export interface StudentQuizItem {
   allowAnswerReview?: boolean;
   availability?: "not_open" | "open" | "closed";
   availableFrom?: string | null;
+  availableUntil?: string | null;
   inProgress?: boolean;
   canStart?: boolean;
+  /** Passed in any attempt. */
+  passed?: boolean;
   questionCount: number;
   questions: StudentQuizQuestion[];
   latestAttempt: {
@@ -299,7 +345,9 @@ export interface StudentQuizItem {
     gradingStatus?: string;
     resultsReleased?: boolean;
     answersReleased?: boolean;
-    correctByQuestion?: Record<string, boolean>;
+    results?: Array<
+      Pick<QuizReviewEntry, "questionId" | "result" | "marksAwarded" | "maxMarks">
+    >;
     feedback?: string | null;
     answers: Record<string, unknown>;
     submittedAt: string;
@@ -328,6 +376,9 @@ export interface StudentCertificateItem {
   status: string;
   issuedAt: string | null;
   createdAt: string;
+  /** Who signs, when staff filled it in on the course. */
+  signatoryName?: string | null;
+  signatoryTitle?: string | null;
 }
 
 export interface StudentAnnouncementItem {
@@ -343,18 +394,6 @@ export interface StudentAnnouncementItem {
   publishedAt: string;
 }
 
-export interface StudentMessageItem {
-  id: string;
-  senderId: string;
-  recipientId: string;
-  senderName: string;
-  recipientName: string;
-  subject: string;
-  body: string;
-  readAt: string | null;
-  createdAt: string;
-}
-
 export interface StudentWorkspaceData {
   stats: StudentWorkspaceStats;
   programs: {
@@ -367,6 +406,8 @@ export interface StudentWorkspaceData {
     mission: string;
     status: string;
   }[];
+  /** Under 18, and no parent or guardian has agreed yet. */
+  guardianConsentMissing?: boolean;
   catalogCourses: StudentCatalogCourse[];
   enrolledCourses: StudentEnrolledCourse[];
   applications: StudentApplicationItem[];
@@ -378,7 +419,6 @@ export interface StudentWorkspaceData {
   attendanceRecords: StudentAttendanceItem[];
   certificates: StudentCertificateItem[];
   announcements: StudentAnnouncementItem[];
-  messages: StudentMessageItem[];
 }
 
 export function useStudentWorkspace() {
@@ -410,6 +450,7 @@ export function useStudentWorkspace() {
             forceFresh
           );
         setData(res);
+        rememberHasCourse(user.id, res.enrolledCourses.length > 0);
       } catch (err) {
         setError(
           err instanceof Error
@@ -438,8 +479,13 @@ export function useStudentWorkspace() {
         void reload(true);
       }
     });
-    return unsub;
+    const unsubConnected = subscribeConnected(() => void reload(true));
+    return () => {
+      unsub();
+      unsubConnected();
+    };
   }, [reload]);
 
-  return { user, data, loading, error, reload };
+  // Nothing yet and no problem means it is still on its way (for example while signing in)
+  return { user, data, loading: loading || (!data && !error), error, reload };
 }

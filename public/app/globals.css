@@ -33,6 +33,66 @@ body {
   overflow-x: clip;
 }
 
+/* Rows never get wider than the screen because of one long line. Column classes still win. */
+@layer base {
+  .grid:not(.grid-flow-col) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  a,
+  button,
+  label,
+  select,
+  summary {
+    touch-action: manipulation;
+  }
+}
+
+/* With a finger: phones zoom in on fields with small text, and small buttons are hard to hit. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  @layer base {
+    :is([data-app], [role="dialog"], [role="alertdialog"]) button:not([role], [data-close-button]),
+    :is([data-app], [role="dialog"], [role="alertdialog"]) [role="tab"],
+    :is([data-app], [role="dialog"], [role="alertdialog"]) summary {
+      min-height: 40px;
+    }
+
+    footer a,
+    nav[aria-label="Breadcrumb" i] a {
+      padding-block: 8px;
+    }
+
+    :is([data-app], [role="dialog"]) summary {
+      padding-block: 10px;
+    }
+
+    :is([data-app], [role="dialog"]) input:is([type="checkbox"], [type="radio"]) {
+      min-width: 18px;
+      min-height: 18px;
+    }
+  }
+}
+
+/* Very small text is hard to read on a phone */
+@media (max-width: 639px) {
+  .text-\[9px\],
+  .text-\[10px\],
+  .text-\[11px\] {
+    font-size: 12px;
+  }
+}
+
 html.dark {
   --background: #0b1220;
   --foreground: #e2e8f0;
@@ -73,6 +133,42 @@ html.dark .bg-\[\#FFF4EB\] {
 html.dark [class*="bg-[#FDEEE3]"].text-\[\#C26227\],
 html.dark [class*="bg-[#FFF"].text-\[\#C26227\],
 html.dark [class*="bg-[#FDEEE3]"].text-\[\#D9702A\] {
+  color: #f5a56b;
+}
+
+/* Pale icon boxes and dark coloured numbers are hard to see on the dark page */
+html.dark .bg-\[\#E6EAF4\] {
+  background-color: #2a3a5c !important;
+}
+html.dark [stroke="#E6EAF4"] {
+  stroke: #2a3a5c;
+}
+html.dark .bg-\[\#EEF2FF\] {
+  background-color: #1e2f55 !important;
+}
+html.dark .bg-\[\#EFF6FF\] {
+  background-color: #172c55 !important;
+}
+html.dark .bg-\[\#ECFDF5\] {
+  background-color: #0f3329 !important;
+}
+html.dark .bg-\[\#FEF2F2\] {
+  background-color: #3b1a1f !important;
+}
+html.dark .text-\[\#047857\]:not([class*=" bg-["]):not([class^="bg-["]),
+html.dark .bg-\[\#ECFDF5\].text-\[\#047857\] {
+  color: #34d399;
+}
+html.dark .text-\[\#1D4ED8\]:not([class*=" bg-["]):not([class^="bg-["]),
+html.dark .bg-\[\#EFF6FF\].text-\[\#1D4ED8\] {
+  color: #93c5fd;
+}
+html.dark .text-\[\#B91C1C\]:not([class*=" bg-["]):not([class^="bg-["]),
+html.dark .bg-\[\#FEF2F2\].text-\[\#B91C1C\] {
+  color: #f87171;
+}
+html.dark .text-\[\#C26227\]:not([class*=" bg-["]):not([class^="bg-["]),
+html.dark .bg-\[\#FFF3EB\].text-\[\#C26227\] {
   color: #f5a56b;
 }
 
@@ -190,7 +286,23 @@ h4 {
   }
 }
 
+/* A certificate looks like paper, in dark mode too */
+html.dark .certificate-paper {
+  background-color: #ffffff !important;
+}
+html.dark .certificate-paper .text-\[\#14265B\] {
+  color: #14265b !important;
+}
+
 @media print {
+  /* With a certificate open, print only the certificate */
+  body:has(.certificate-paper) * {
+    visibility: hidden;
+  }
+  body:has(.certificate-paper) .certificate-paper,
+  body:has(.certificate-paper) .certificate-paper * {
+    visibility: visible;
+  }
   .no-print {
     display: none !important;
   }

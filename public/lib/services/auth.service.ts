@@ -78,6 +78,7 @@ export const mockAuthService: AuthService = {
           role: RoleKey;
           status: "active" | "pending_verification" | "deactivated";
           createdAt?: string;
+          avatarUrl?: string | null;
         };
 
         let assignedProgramIds: string[] = [];
@@ -96,6 +97,7 @@ export const mockAuthService: AuthService = {
           phone: liveUser.phone ?? undefined,
           country: liveUser.country || "Rwanda",
           dateOfBirth: liveUser.dateOfBirth ?? undefined,
+          avatarUrl: liveUser.avatarUrl ?? undefined,
           role: liveUser.role,
           status: liveUser.status,
           isDemo: true,

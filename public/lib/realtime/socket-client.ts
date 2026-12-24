@@ -25,6 +25,7 @@ export interface NotificationEvent {
 let socketInstance: Socket | null = null;
 const notificationListeners = new Set<(event: NotificationEvent) => void>();
 const staffActivityListeners = new Set<() => void>();
+const connectedListeners = new Set<() => void>();
 const cacheInvalidateListeners = new Set<(event: CacheInvalidateEvent) => void>();
 
 export function connectRealtimeSocket(): Socket {
@@ -59,8 +60,15 @@ export function connectRealtimeSocket(): Socket {
     }
   });
 
+  // Changes made while there was no connection were never announced here: load again
+  socketInstance.on("connect", () => {
+    for (const listener of connectedListeners) listener();
+  });
+
   // Something changed in a classroom that this coordinator or manager looks after
   socketInstance.on("staff:activity", () => {
+    // Saved class lists and certificates are old now, also for pages opened later
+    void invalidateEntityCache("learning");
     for (const listener of staffActivityListeners) listener();
   });
 
@@ -127,6 +135,14 @@ export function subscribeStaffActivity(listener: () => void): () => void {
   staffActivityListeners.add(listener);
   return () => {
     staffActivityListeners.delete(listener);
+  };
+}
+
+/** Runs each time the live connection opens: on a new page, after signing in, back online. */
+export function subscribeConnected(listener: () => void): () => void {
+  connectedListeners.add(listener);
+  return () => {
+    connectedListeners.delete(listener);
   };
 }
 

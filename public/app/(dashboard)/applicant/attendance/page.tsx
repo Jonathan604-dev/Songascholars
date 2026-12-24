@@ -14,6 +14,8 @@ import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
+import { CountCard } from "@/components/shared/CountCard";
+import { ErrorState } from "@/components/shared/States";
 import { DataTable } from "@/components/shared/DataTable";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -30,15 +32,21 @@ import {
   type StudentAttendanceItem,
 } from "@/features/student/useStudentWorkspace";
 import { useDemoStore } from "@/lib/store/demo-store";
-import { formatDate } from "@/lib/utils/formatters";
+import { formatDate, formatPersonName } from "@/lib/utils/formatters";
 import { downloadAttendancePdf } from "@/lib/utils/pdf-export";
 
 export default function ApplicantAttendancePage() {
   const compactTables = useDemoStore((s) => s.compactTables);
-  const { user, data, loading } = useStudentWorkspace();
+  const { user, data, loading, error, reload } = useStudentWorkspace();
   const [cohortFilter, setCohortFilter] = React.useState("all");
 
-  const courses = data?.enrolledCourses ?? [];
+  // Only courses where a class was marked already
+  const courses = React.useMemo(
+    () => [
+      ...new Map((data?.attendanceRecords ?? []).map((r) => [r.cohortId, r.cohortName])),
+    ],
+    [data?.attendanceRecords]
+  );
   const rows = React.useMemo(
     () =>
       (data?.attendanceRecords ?? []).filter((r) =>
@@ -58,8 +66,8 @@ export default function ApplicantAttendancePage() {
   }, [rows]);
 
   const columns: ColumnDef<StudentAttendanceItem, unknown>[] = [
-    { accessorKey: "cohortName", header: "Course / Cohort" },
-    { accessorKey: "sessionTitle", header: "Session" },
+    { accessorKey: "cohortName", header: "Course" },
+    { accessorKey: "sessionTitle", header: "Class" },
     {
       accessorKey: "date",
       header: "Date",
@@ -78,17 +86,12 @@ export default function ApplicantAttendancePage() {
   ];
 
   const handleDownloadPdf = () => {
-    const studentName = user
-      ? `${user.firstName} ${user.lastName}`.trim()
-      : "Student";
+    const studentName = formatPersonName(user?.firstName, user?.lastName);
+    const scope = courses.find(([id]) => id === cohortFilter)?.[1] ?? "All my courses";
     downloadAttendancePdf({
-      programName: "Songa E-Learning Personal Attendance",
+      programName: scope,
       coordinatorName: studentName,
-      filterLabel:
-        cohortFilter === "all"
-          ? "All Enrolled Courses"
-          : courses.find((c) => c.cohortId === cohortFilter)?.cohortName ??
-            "Selected Course",
+      filterLabel: scope,
       rows: rows.map((r) => ({
         participant: studentName,
         cohortName: r.cohortName,
@@ -97,7 +100,7 @@ export default function ApplicantAttendancePage() {
         status: r.status,
       })),
     });
-    toast.success("Personal attendance PDF downloaded.");
+    toast.success("Attendance downloaded.");
   };
 
   return (
@@ -117,110 +120,45 @@ export default function ApplicantAttendancePage() {
             </div>
             <Skeleton className="h-60 w-full rounded-[12px]" />
           </div>
+        ) : !data ? (
+          <ErrorState
+            title="Could not load your attendance"
+            message={error ?? "Please try again."}
+            onRetry={() => void reload(true)}
+          />
         ) : (
           <div className="space-y-6">
-            {/* 5 Counting-Number KPI Cards */}
-            <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-              <Card className="border-t-4 border-t-[#14265B]">
-                <CardContent className="p-4 flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Total Records
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-[#14265B]">
-                      {counts.total}
-                    </p>
-                    <p className="text-xs text-[#64748B]">{counts.rate}% rate</p>
-                  </div>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#EEF2FF] text-[#14265B]">
-                    <ClipboardCheck className="h-4 w-4" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#047857]">
-                <CardContent className="p-4 flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Present
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-[#047857]">
-                      {counts.present}
-                    </p>
-                  </div>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#ECFDF5] text-[#047857]">
-                    <CheckCircle2 className="h-4 w-4" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#EF863E]">
-                <CardContent className="p-4 flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Late
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-[#C26227]">
-                      {counts.late}
-                    </p>
-                  </div>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#FFF3EB] text-[#C26227]">
-                    <Clock className="h-4 w-4" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#2563EB]">
-                <CardContent className="p-4 flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Excused
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-[#1D4ED8]">
-                      {counts.excused}
-                    </p>
-                  </div>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#EFF6FF] text-[#1D4ED8]">
-                    <ShieldCheck className="h-4 w-4" />
-                  </span>
-                </CardContent>
-              </Card>
-
-              <Card className="border-t-4 border-t-[#B91C1C]">
-                <CardContent className="p-4 flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Absent
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-[#B91C1C]">
-                      {counts.absent}
-                    </p>
-                  </div>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#FEF2F2] text-[#B91C1C]">
-                    <XCircle className="h-4 w-4" />
-                  </span>
-                </CardContent>
-              </Card>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+              <CountCard
+                label="Classes"
+                value={counts.total}
+                note={counts.total > 0 ? `You came to ${counts.rate}%` : undefined}
+                icon={ClipboardCheck}
+              />
+              <CountCard label="Present" value={counts.present} tone="green" icon={CheckCircle2} />
+              <CountCard label="Late" value={counts.late} tone="orange" icon={Clock} />
+              <CountCard label="Excused" value={counts.excused} tone="blue" icon={ShieldCheck} />
+              <CountCard label="Absent" value={counts.absent} tone="red" icon={XCircle} />
             </div>
 
             <DataTable
               data={rows}
               columns={columns}
               compact={compactTables}
-              searchPlaceholder="Search session or course..."
-              emptyTitle="No attendance records yet"
-              emptyDescription="Your session attendance will appear here once recorded by your trainer."
+              searchPlaceholder="Search class or course..."
+              emptyTitle="Nothing here yet"
+              emptyDescription="After each live class, your teacher marks who came. You will see it here."
               toolbarExtra={
                 <div className="flex flex-wrap items-center gap-2">
                   <Select value={cohortFilter} onValueChange={setCohortFilter}>
-                    <SelectTrigger className="w-[200px] bg-white">
+                    <SelectTrigger className="w-[200px] bg-white" aria-label="Which course">
                       <SelectValue placeholder="All courses" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All courses</SelectItem>
-                      {courses.map((c) => (
-                        <SelectItem key={c.cohortId} value={c.cohortId}>
-                          {c.cohortName}
+                      {courses.map(([id, name]) => (
+                        <SelectItem key={id} value={id}>
+                          {name}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -228,6 +166,7 @@ export default function ApplicantAttendancePage() {
                   <PrimaryButton
                     type="button"
                     size="sm"
+                    disabled={rows.length === 0}
                     onClick={handleDownloadPdf}
                   >
                     <FileDown className="h-4 w-4" />

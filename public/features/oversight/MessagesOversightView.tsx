@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Mail, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -29,7 +30,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { StaffAnswer } from "@/features/support/StaffAnswer";
 import { brandConfig } from "@/lib/config/brand.config";
+import { refreshAfterStaffWrite } from "@/lib/api/staff-sync";
 import { cmsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDateTime } from "@/lib/utils/formatters";
@@ -53,13 +56,29 @@ const TOPIC_OPTIONS: Array<{
   { value: "Media", label: "Media" },
   { value: "Stories", label: "Stories" },
   { value: "Scrunchies Order", label: "Scrunchies Order" },
+  { value: "Support", label: "Help requests" },
 ];
 
 export function MessagesOversightView({
   role,
 }: {
-  role: Extract<RoleKey, "admin" | "super_admin">;
+  role: Extract<RoleKey, "admin" | "super_admin" | "content_editor">;
 }) {
+  return (
+    <DashboardRouteGuard allowedRole={role}>
+      <DashboardShell role={role} pageTitle="Help & Contact">
+        <React.Suspense>
+          <ContactInbox />
+        </React.Suspense>
+      </DashboardShell>
+    </DashboardRouteGuard>
+  );
+}
+
+function ContactInbox() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const requested = useSearchParams().get("request");
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
   const { contactMessages, users } = state.db;
@@ -73,7 +92,10 @@ export function MessagesOversightView({
   const [query, setQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string[]>([]);
   const [topicFilter, setTopicFilter] = React.useState<string[]>([]);
-  const [selected, setSelected] = React.useState<ContactMessage | null>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  // Always the newest version, also when it changes while it is open
+  const selected = contactMessages.find((m) => m.id === selectedId) ?? null;
+  const isHelp = selected?.topic === "Support";
   const [editStatus, setEditStatus] =
     React.useState<ContactMessage["status"]>("new");
   const [assignedTo, setAssignedTo] = React.useState("unassigned");
@@ -88,7 +110,7 @@ export function MessagesOversightView({
   );
 
   const openMessage = (msg: ContactMessage) => {
-    setSelected(msg);
+    setSelectedId(msg.id);
     setEditStatus(msg.status);
     setAssignedTo(msg.assignedTo ?? "unassigned");
     setInternalNotes(msg.internalNotes ?? "");
@@ -96,6 +118,29 @@ export function MessagesOversightView({
       `Hello ${msg.name},\n\nThank you for contacting ${brandConfig.organizationName} regarding "${msg.subject}".\n\nWarm regards,\nSonga Team`
     );
   };
+  const close = () => {
+    setSelectedId(null);
+    if (requested) router.replace(pathname, { scroll: false });
+  };
+
+  // Opened from a notification
+  const requestedMessage = contactMessages.find((m) => m.id === requested);
+  const openedFor = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!requestedMessage) {
+      openedFor.current = null;
+    } else if (openedFor.current !== requestedMessage.id) {
+      openedFor.current = requestedMessage.id;
+      openMessage(requestedMessage);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedMessage?.id]);
+
+  // An answer or the learner can change the status while the window is open
+  const liveStatus = selected?.status;
+  React.useEffect(() => {
+    if (liveStatus) setEditStatus(liveStatus);
+  }, [liveStatus]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -110,7 +155,8 @@ export function MessagesOversightView({
       return (
         m.name.toLowerCase().includes(q) ||
         m.email.toLowerCase().includes(q) ||
-        m.subject.toLowerCase().includes(q)
+        m.subject.toLowerCase().includes(q) ||
+        m.message.toLowerCase().includes(q)
       );
     });
   }, [contactMessages, query, statusFilter, topicFilter]);
@@ -138,9 +184,9 @@ export function MessagesOversightView({
       toast.success(
         markReplied
           ? "Marked as replied. This does not send an email."
-          : "Inquiry status updated."
+          : "Saved."
       );
-      setSelected(null);
+      close();
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
@@ -171,7 +217,7 @@ export function MessagesOversightView({
             row.original.topic === "Scrunchies Order" ? "orange" : "neutral"
           }
         >
-          {row.original.topic}
+          {row.original.topic === "Support" ? "Help request" : row.original.topic}
         </Badge>
       ),
     },
@@ -227,8 +273,6 @@ export function MessagesOversightView({
     : `mailto:${brandConfig.email}`;
 
   return (
-    <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Contact Messages & Inquiries">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-3">
             <SearchInput
@@ -260,9 +304,9 @@ export function MessagesOversightView({
 
           <Dialog
             open={Boolean(selected)}
-            onOpenChange={(next) => !next && setSelected(null)}
+            onOpenChange={(next) => !next && close()}
           >
-            <DialogContent className="max-w-2xl">
+            <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
               {selected && (
                 <>
                   <DialogHeader>
@@ -274,9 +318,18 @@ export function MessagesOversightView({
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-4">
-                    <div className="rounded-[10px] border border-[#E5E7EB] bg-[#F5F6FA] p-4 text-sm text-[#1E293B]">
-                      {selected.message}
-                    </div>
+                    {isHelp ? (
+                      <StaffAnswer
+                        key={selected.id}
+                        ticketId={selected.id}
+                        learnerName={selected.name}
+                        onAnswered={() => void refreshAfterStaffWrite()}
+                      />
+                    ) : (
+                      <div className="whitespace-pre-line break-words rounded-[10px] border border-[#E5E7EB] bg-[#F5F6FA] p-4 text-sm text-[#1E293B]">
+                        {selected.message}
+                      </div>
+                    )}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <FormField id="ov-msg-stat" label="Status">
                         <Select
@@ -326,25 +379,27 @@ export function MessagesOversightView({
                         onChange={(e) => setInternalNotes(e.target.value)}
                       />
                     </FormField>
-                    <FormField
-                      id="ov-msg-reply"
-                      label="Your reply (saved as a note)"
-                      hint={`This does not send an email. Use the email link below to send it.`}
-                    >
-                      <Textarea
+                    {!isHelp && (
+                      <FormField
                         id="ov-msg-reply"
-                        rows={3}
-                        value={replyDraft}
-                        onChange={(e) => setReplyDraft(e.target.value)}
-                      />
-                    </FormField>
+                        label="Your reply (saved as a note)"
+                        hint="This does not send an email. Use the email link below to send it."
+                      >
+                        <Textarea
+                          id="ov-msg-reply"
+                          rows={3}
+                          value={replyDraft}
+                          onChange={(e) => setReplyDraft(e.target.value)}
+                        />
+                      </FormField>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                       <a
                         href={mailtoHref}
                         className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14265B] underline hover:text-[#EF863E]"
                       >
                         <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                        Open in Email App ({brandConfig.email})
+                        Write an email to {selected.email}
                       </a>
                       <div className="flex gap-2">
                         <SecondaryButton
@@ -352,15 +407,17 @@ export function MessagesOversightView({
                           disabled={saving}
                           onClick={() => handleSaveChanges(false)}
                         >
-                          Save Notes
+                          {isHelp ? "Save status and notes" : "Save Notes"}
                         </SecondaryButton>
-                        <PrimaryButton
-                          type="button"
-                          disabled={saving}
-                          onClick={() => handleSaveChanges(true)}
-                        >
-                          Mark as replied
-                        </PrimaryButton>
+                        {!isHelp && (
+                          <PrimaryButton
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleSaveChanges(true)}
+                          >
+                            Mark as replied
+                          </PrimaryButton>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -369,7 +426,5 @@ export function MessagesOversightView({
             </DialogContent>
           </Dialog>
         </div>
-      </DashboardShell>
-    </DashboardRouteGuard>
   );
 }

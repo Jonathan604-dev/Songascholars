@@ -150,6 +150,7 @@ describe("Phase 1: Neon PostgreSQL SQL Schema, Constraints, Migrations & Idempot
       "007_learning_guidance.sql",
       "008_live_classes.sql",
       "009_ai_practice.sql",
+      "010_questions_and_reviews.sql",
     ];
     expect(first.applied).toEqual(expectedFiles);
     expect(first.skipped).toEqual([]);

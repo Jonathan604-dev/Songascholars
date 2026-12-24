@@ -8,7 +8,7 @@ import { DashboardShell } from "@/components/layout/DashboardShell";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { EmptyState } from "@/components/shared/States";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { FileUploadSimulated } from "@/components/forms/FileUploadSimulated";
+import { FileUpload } from "@/components/forms/FileUpload";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -193,7 +193,7 @@ export default function ParticipantAssignmentsPage() {
                 />
               </FormField>
 
-              <FileUploadSimulated
+              <FileUpload
                 ownerId={user?.id ?? "usr_demo_participant"}
                 category="Other"
                 documents={docs}

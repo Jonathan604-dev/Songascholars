@@ -33,6 +33,7 @@ interface MemMedia {
 }
 
 interface MemDoc {
+  program_id?: string;
   id: string;
   owner_id: string;
   s3_bucket: string;
@@ -166,7 +167,7 @@ describe("Phase 4: Neon S3 Bucket Isolation, Presigned Uploads & Private Documen
         return ok([{ id: doc.id }]) as unknown as QueryResult<T>;
       }
 
-      if (sql.startsWith("SELECT") && sql.includes("FROM uploaded_documents WHERE id = $1")) {
+      if (sql.startsWith("SELECT") && (sql.includes("FROM uploaded_documents WHERE id = $1") || sql.includes("FROM uploaded_documents d WHERE d.id = $1"))) {
         const doc = documents.get(String(params[0]));
         return ok(doc ? [doc] : []) as unknown as QueryResult<T>;
       }
@@ -459,6 +460,14 @@ describe("Phase 4: Neon S3 Bucket Isolation, Presigned Uploads & Private Documen
       }
     );
     expect(coordDownload.status).toBe(200);
+
+    // A file sent to a program the coordinator is not assigned to -> 403
+    documents.get(docJson.recordId)!.program_id = crypto.randomUUID();
+    const otherProgramDownload = await fetch(
+      `${baseUrl}/api/v1/media/documents/${docJson.recordId}/download-url`,
+      { headers: { Authorization: `Bearer ${coordinator.token}` } }
+    );
+    expect(otherProgramDownload.status).toBe(403);
 
     // Applicant B cannot delete Applicant A's document -> 403
     const crossDelete = await fetch(

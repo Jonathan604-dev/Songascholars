@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseSeats } from "@/features/live-classes/BookingFields";
 import { LiveClassButton } from "@/features/live-classes/LiveClassButton";
 import { StudentClassActions } from "@/features/live-classes/StudentClassActions";
+import { classDayLabel } from "@/features/student/learner-data";
 import type { StudentSessionItem } from "@/features/student/useStudentWorkspace";
 import { liveClassesApi } from "@/lib/api/live-classes-api";
 
@@ -64,8 +65,43 @@ describe("live classes", () => {
 
   it("shows join and cancel to a student with a place", () => {
     show(session({ meetingLink: "https://meet.test/a", live: { ...live, mine: true } }));
-    expect(screen.getByRole("link", { name: "Join Meeting" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Join class" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel my place" })).toBeTruthy();
+  });
+
+  it("asks before giving a place away", async () => {
+    const cancel = vi.spyOn(liveClassesApi, "cancel").mockResolvedValue(undefined as never);
+    const onChanged = show(session({ live: { ...live, mine: true } }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel my place" }));
+    expect(cancel).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, cancel it" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(cancel).toHaveBeenCalledWith("s1");
+  });
+
+  it("closes booking when the class starts, and joining when it ends", () => {
+    const s = session({
+      startsAt: "2030-01-01T08:00:00Z",
+      endsAt: "2030-01-01T09:00:00Z",
+      meetingLink: "https://meet.test/a",
+    });
+    const at = (now: string) => (
+      <StudentClassActions session={s} now={new Date(now)} onChanged={async () => undefined} />
+    );
+    const { rerender } = render(at("2030-01-01T07:59:00Z"));
+    expect(screen.getByRole("button", { name: "Book a place" })).toBeTruthy();
+    rerender(at("2030-01-01T08:00:00Z"));
+    expect(screen.queryByRole("button", { name: "Book a place" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Join class" })).toBeTruthy();
+    rerender(at("2030-01-01T09:00:00Z"));
+    expect(screen.queryByRole("link", { name: "Join class" })).toBeNull();
+  });
+
+  it("names today and tomorrow", () => {
+    const now = new Date("2030-01-01T10:00:00Z");
+    expect(classDayLabel("2030-01-01", now)).toBe("Today");
+    expect(classDayLabel("2030-01-02", now)).toBe("Tomorrow");
+    expect(classDayLabel("2030-01-03", now)).toBe("03 Jan 2030");
   });
 
   it("shows only the recording after the class", () => {
@@ -78,12 +114,12 @@ describe("live classes", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Watch recording" }));
     expect(document.querySelector("iframe")?.src).toBe("https://www.youtube.com/embed/abc");
-    expect(screen.queryByText("Join Meeting")).toBeNull();
+    expect(screen.queryByText("Join class")).toBeNull();
   });
 
   it("works as before for a session without booking", () => {
     show(session({ meetingLink: "https://meet.test/a", live: null }));
-    expect(screen.getByRole("link", { name: "Join Meeting" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Join class" })).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 

@@ -17,6 +17,7 @@ import {
   Trophy,
   Video,
 } from "lucide-react";
+import { joinBlock } from "@/features/student/course-application";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
@@ -29,17 +30,27 @@ import {
   useStudentWorkspace,
 } from "@/features/student/useStudentWorkspace";
 import { WeeklyGoalCard } from "@/features/student/WeeklyGoalCard";
-import { enrollLabel, useCourseEnrollment } from "@/features/student/useCourseEnrollment";
-import { formatDate } from "@/lib/utils/formatters";
+import { GettingStarted } from "@/features/student/GettingStarted";
+import { useCourseEnrollment } from "@/features/student/useCourseEnrollment";
+import {
+  classroomHref,
+  countLabel,
+  courseToContinue,
+  formatLearningTime,
+  isCourseFinished,
+  isUpcomingClass,
+  recentActivities,
+} from "@/features/student/learner-data";
+import { formatDate, formatDateTime, formatPersonName } from "@/lib/utils/formatters";
 
 function StudentDashboardSkeleton() {
   return (
     <div className="space-y-6">
       <Skeleton className="h-44 w-full rounded-[16px]" />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <Card key={i}>
-            <CardContent className="flex items-center gap-4 p-4">
+            <CardContent className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
               <Skeleton className="h-12 w-12 rounded-full" />
               <div className="space-y-2 flex-1">
                 <Skeleton className="h-3.5 w-28" />
@@ -84,7 +95,9 @@ export default function ApplicantDashboardPage() {
   const availableCatalogCourses = React.useMemo(
     () =>
       catalogCourses.filter(
-        (c) => !c.cohortId || !enrolledCohortIds.has(c.cohortId)
+        (c) =>
+          !joinBlock(c) &&
+          (!c.cohortId || !enrolledCohortIds.has(c.cohortId))
       ),
     [catalogCourses, enrolledCohortIds]
   );
@@ -92,95 +105,20 @@ export default function ApplicantDashboardPage() {
   const {
     startCourse: handleStartStudying,
     enrollingId,
+    actionLabel,
     confirmationDialog,
-  } = useCourseEnrollment(enrolledCohortIds, reload);
+  } = useCourseEnrollment(data, reload);
 
-  const materials = data?.materials ?? [];
-  const sessions = data?.sessions ?? [];
-  const attendanceRecords = data?.attendanceRecords ?? [];
-  const certificates = data?.certificates ?? [];
-  const announcements = data?.announcements ?? [];
   const applications = data?.applications ?? [];
-
-  const completedCoursesCount = React.useMemo(
-    () =>
-      enrolledCourses.filter(
-        (c) => c.enrollmentStatus === "completed" || c.progressPercent >= 100
-      ).length,
-    [enrolledCourses]
-  );
-
-  // Real learning hours computed from completed lessons' durations + attended sessions (2h each fallback)
-  const learningHours = React.useMemo(() => {
-    const lessonMinutes = materials
-      .filter((m) => m.completed)
-      .reduce((sum, m) => sum + (m.durationMinutes ?? 45), 0);
-    const attendedSessions = attendanceRecords.filter(
-      (r) => r.status === "present" || r.status === "late"
-    ).length;
-    const totalMinutes = lessonMinutes + attendedSessions * 120;
-    return Math.round(totalMinutes / 60);
-  }, [materials, attendanceRecords]);
-
+  const nextCourse = courseToContinue(enrolledCourses);
+  const completedCoursesCount = enrolledCourses.filter(isCourseFinished).length;
   const overallProgress = data?.stats.averageProgressPercent ?? 0;
-
-  const upcomingSessions = React.useMemo(
-    () =>
-      sessions
-        .filter((s) => s.status === "scheduled" || s.status === "rescheduled")
-        .slice(0, 3),
-    [sessions]
-  );
-
-  // Build real Recent Activities timeline from Neon data
-  const recentActivities = React.useMemo(() => {
-    const items: {
-      id: string;
-      kind: "completed" | "started" | "certificate" | "announcement";
-      title: string;
-      date: string;
-    }[] = [];
-
-    for (const cert of certificates.slice(0, 2)) {
-      items.push({
-        id: `cert-${cert.id}`,
-        kind: "certificate",
-        title: `Certificate: ${cert.cohortName}`,
-        date: cert.issuedAt || cert.createdAt,
-      });
-    }
-    for (const c of enrolledCourses.slice(0, 2)) {
-      items.push({
-        id: `course-${c.enrollmentId}`,
-        kind: c.progressPercent >= 100 ? "completed" : "started",
-        title:
-          c.progressPercent >= 100
-            ? `You completed: ${c.cohortName}`
-            : `Enrolled in: ${c.cohortName}`,
-        date: c.enrolledAt,
-      });
-    }
-    for (const app of applications.slice(0, 2)) {
-      items.push({
-        id: `app-${app.id}`,
-        kind: "started",
-        title: `Application (${(app.status || "submitted").replace(/_/g, " ")}): ${app.opportunityTitle}`,
-        date: app.updatedAt,
-      });
-    }
-    for (const an of announcements.slice(0, 2)) {
-      items.push({
-        id: `an-${an.id}`,
-        kind: "announcement",
-        title: `New announcement: ${an.title}`,
-        date: an.publishedAt,
-      });
-    }
-
-    return items
-      .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
-      .slice(0, 4);
-  }, [certificates, enrolledCourses, applications, announcements]);
+  const attendance = data?.stats.attendanceRatePercent ?? null;
+  const upcomingSessions = (data?.sessions ?? [])
+    .filter((s) => isUpcomingClass(s))
+    .slice(0, 3);
+  const nextClass = upcomingSessions[0];
+  const activities = React.useMemo(() => (data ? recentActivities(data) : []), [data]);
 
   // SVG Donut ring geometry
   const radius = 50;
@@ -188,9 +126,7 @@ export default function ApplicantDashboardPage() {
   const strokeOffset =
     circumference - (Math.min(100, Math.max(0, overallProgress)) / 100) * circumference;
 
-  const continueHref = enrolledCourses[0]
-    ? `/applicant/my-courses/${enrolledCourses[0].cohortId}`
-    : "/applicant/courses";
+  const continueHref = nextCourse ? classroomHref(nextCourse) : "/applicant/courses";
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
@@ -213,13 +149,15 @@ export default function ApplicantDashboardPage() {
               <div className="grid gap-6 p-6 md:grid-cols-12 md:items-center md:p-8">
                 <div className="space-y-3 md:col-span-7">
                   <h2 className="font-serif text-2xl font-bold leading-tight text-white sm:text-3xl">
-                    Welcome back,{" "}
+                    {enrolledCourses.length > 0 ? "Welcome back," : "Welcome,"}{" "}
                     <span className="text-[#EF863E]">
-                      {user?.firstName ?? "Scholar"}!
+                      {user ? formatPersonName(user.firstName) : ""}!
                     </span>
                   </h2>
                   <p className="max-w-lg text-sm text-white/85 sm:text-base">
-                    Continue learning, build your skills, and achieve your goals.
+                    {enrolledCourses.length > 0
+                      ? "Continue learning, build your skills, and achieve your goals."
+                      : "Choose a course, send your application, and start learning."}
                   </p>
                   <div className="pt-1">
                     <Link
@@ -227,9 +165,13 @@ export default function ApplicantDashboardPage() {
                       className="inline-flex items-center gap-2 rounded-full bg-[#EF863E] px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#D9702A]"
                     >
                       <span>
-                        {enrolledCourses.length > 0
-                          ? "Continue My Course"
-                          : "Explore Courses"}
+                        {!nextCourse
+                          ? "Browse Courses"
+                          : isCourseFinished(nextCourse)
+                            ? "Review My Course"
+                            : nextCourse.completedLessons > 0
+                              ? "Continue My Course"
+                              : "Start My Course"}
                       </span>
                       <ArrowRight className="h-4 w-4" />
                     </Link>
@@ -237,42 +179,74 @@ export default function ApplicantDashboardPage() {
                 </div>
 
                 <div className="md:col-span-5">
-                  <div className="rounded-[12px] border-l-4 border-l-[#EF863E] bg-[#0E1B42] p-5">
-                    <p className="font-serif text-sm italic leading-relaxed text-white">
-                      &ldquo;Education is the key to a brighter future.&rdquo;
-                    </p>
-                    <p className="mt-2 text-xs font-semibold text-[#EF863E]">
-                      — Songa Scholars Foundation
-                    </p>
-                  </div>
+                  <dl className="space-y-3 rounded-[12px] border-l-4 border-l-[#EF863E] bg-[#0E1B42] p-5 text-sm">
+                    {nextCourse ? (
+                      <>
+                        <div>
+                          <dt className="text-xs font-semibold text-[#EF863E]">Next lesson</dt>
+                          <dd className="mt-0.5 font-bold text-white">
+                            {nextCourse.nextLessonTitle ??
+                              (nextCourse.totalLessons > 0
+                                ? "You finished all the lessons"
+                                : "Your teacher has not added lessons yet")}
+                          </dd>
+                          <dd className="text-xs text-white/75">{nextCourse.cohortName}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-semibold text-[#EF863E]">Next live class</dt>
+                          <dd className="mt-0.5 font-bold text-white">
+                            {nextClass ? nextClass.title : "No class planned"}
+                          </dd>
+                          {nextClass && (
+                            <dd className="text-xs text-white/75">
+                              {formatDate(nextClass.date)} · {nextClass.startTime}
+                            </dd>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div>
+                        <dt className="text-xs font-semibold text-[#EF863E]">Open now</dt>
+                        <dd className="mt-0.5 font-bold text-white">
+                          {countLabel(data?.stats.openCoursesCount ?? 0, "course")} you can join
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
                 </div>
               </div>
             </div>
 
+            {data && enrolledCourses.length === 0 && (
+              <GettingStarted applications={applications} />
+            )}
+
+            {enrolledCourses.length > 0 && (
+            <>
             {/* 4 Circular-Icon KPI Cards */}
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
               <Card className="border-[#E5E7EB]">
-                <CardContent className="flex items-center gap-4 p-4">
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#14265B] text-white">
+                <CardContent className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full sm:h-12 sm:w-12 bg-[#14265B] text-white">
                     <GraduationCap className="h-6 w-6" />
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[#64748B]">
-                      My Enrolled Courses
+                      My Courses
                     </p>
                     <p className="font-serif text-2xl font-bold text-[#14265B]">
                       {data?.stats.enrolledCoursesCount ?? 0}
                     </p>
                     <p className="text-[11px] font-semibold text-[#047857]">
-                      {data?.stats.openCoursesCount ?? 0} open in catalog
+                      {countLabel(data?.stats.openCoursesCount ?? 0, "more course")} to join
                     </p>
                   </div>
                 </CardContent>
               </Card>
 
               <Card className="border-[#E5E7EB]">
-                <CardContent className="flex items-center gap-4 p-4">
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#EF863E] text-white">
+                <CardContent className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full sm:h-12 sm:w-12 bg-[#EF863E] text-white">
                     <Play className="h-5 w-5 fill-current" />
                   </span>
                   <div className="min-w-0">
@@ -283,34 +257,34 @@ export default function ApplicantDashboardPage() {
                       {completedCoursesCount}
                     </p>
                     <p className="text-[11px] font-semibold text-[#047857]">
-                      {data?.stats.completedLessonsCount ?? 0} lessons finished
+                      {countLabel(data?.stats.completedLessonsCount ?? 0, "lesson")} finished
                     </p>
                   </div>
                 </CardContent>
               </Card>
 
               <Card className="border-[#E5E7EB]">
-                <CardContent className="flex items-center gap-4 p-4">
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#14265B] text-white">
+                <CardContent className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full sm:h-12 sm:w-12 bg-[#14265B] text-white">
                     <Award className="h-6 w-6" />
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[#64748B]">
-                      Learning Hours
+                      Learning Time
                     </p>
                     <p className="font-serif text-2xl font-bold text-[#14265B]">
-                      {learningHours}h
+                      {formatLearningTime(data?.stats.learningMinutes ?? 0)}
                     </p>
                     <p className="text-[11px] font-semibold text-[#047857]">
-                      {data?.stats.attendanceRatePercent ?? 0}% attendance rate
+                      {attendance === null ? "No classes yet" : `${attendance}% of classes attended`}
                     </p>
                   </div>
                 </CardContent>
               </Card>
 
               <Card className="border-[#E5E7EB]">
-                <CardContent className="flex items-center gap-4 p-4">
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#EF863E] text-white">
+                <CardContent className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full sm:h-12 sm:w-12 bg-[#EF863E] text-white">
                     <Trophy className="h-6 w-6" />
                   </span>
                   <div className="min-w-0">
@@ -321,14 +295,14 @@ export default function ApplicantDashboardPage() {
                       {data?.stats.certificatesCount ?? 0}
                     </p>
                     <p className="text-[11px] font-semibold text-[#047857]">
-                      {data?.stats.applicationsCount ?? 0} applications
+                      {countLabel(data?.stats.applicationsCount ?? 0, "application")} sent
                     </p>
                   </div>
                 </CardContent>
               </Card>
             </div>
 
-            {enrolledCourses.length > 0 && <WeeklyGoalCard />}
+            <WeeklyGoalCard />
 
             {/* Middle Row: My Learning Progress + Upcoming Sessions */}
             <div className="grid gap-6 lg:grid-cols-12">
@@ -341,7 +315,7 @@ export default function ApplicantDashboardPage() {
                     </h3>
                     <Link
                       href="/applicant/learning-path"
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E]"
+                      className="inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E]"
                     >
                       <span>View Details</span>
                       <ArrowRight className="h-3.5 w-3.5" />
@@ -429,11 +403,11 @@ export default function ApplicantDashboardPage() {
                 <CardContent className="p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-serif text-lg font-bold text-[#14265B]">
-                      Upcoming Sessions
+                      Next Live Classes
                     </h3>
                     <Link
                       href="/applicant/sessions"
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E]"
+                      className="inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E]"
                     >
                       <span>View All</span>
                       <ArrowRight className="h-3.5 w-3.5" />
@@ -444,10 +418,10 @@ export default function ApplicantDashboardPage() {
                     <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-[#CBD5E1] py-10 text-center">
                       <Clock className="mb-2 h-7 w-7 text-[#94A3B8]" />
                       <p className="text-sm font-semibold text-[#14265B]">
-                        No upcoming sessions yet
+                        No live class planned
                       </p>
                       <p className="mt-1 text-xs text-[#64748B]">
-                        Scheduled live sessions for your cohorts will appear here.
+                        When your teacher plans one, you will see it here.
                       </p>
                     </div>
                   ) : (
@@ -457,7 +431,7 @@ export default function ApplicantDashboardPage() {
                         return (
                           <div
                             key={ses.id}
-                            className="flex items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3"
+                            className="flex flex-col gap-3 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-3 sm:flex-row sm:items-center sm:justify-between"
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-[8px] bg-[#E6EAF4] text-[#14265B]">
@@ -486,15 +460,15 @@ export default function ApplicantDashboardPage() {
                                 href={ses.meetingLink}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] bg-[#14265B] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
+                                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#14265B] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
                               >
                                 <Video className="h-3.5 w-3.5" />
-                                <span>Join Session</span>
+                                <span>Join class</span>
                               </a>
                             ) : (
                               <Link
                                 href="/applicant/sessions"
-                                className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] bg-[#14265B] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
+                                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#14265B] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
                               >
                                 <Video className="h-3.5 w-3.5" />
                                 <span>Details</span>
@@ -509,6 +483,9 @@ export default function ApplicantDashboardPage() {
               </Card>
             </div>
 
+            </>
+            )}
+
             {/* Bottom Row: My Courses + Recent Activities */}
             <div className="grid gap-6 lg:grid-cols-12">
               {/* My Courses & Available Published Courses */}
@@ -522,7 +499,7 @@ export default function ApplicantDashboardPage() {
                         </h3>
                         <Link
                           href="/applicant/my-courses"
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
+                          className="inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
                         >
                           <span>View All</span>
                           <ArrowRight className="h-3.5 w-3.5" />
@@ -530,10 +507,8 @@ export default function ApplicantDashboardPage() {
                       </div>
 
                       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                        {enrolledCourses.map((course) => {
-                          const isDone =
-                            course.enrollmentStatus === "completed" ||
-                            course.progressPercent >= 100;
+                        {enrolledCourses.slice(0, 6).map((course) => {
+                          const isDone = isCourseFinished(course);
                           return (
                             <div
                               key={course.enrollmentId}
@@ -570,19 +545,22 @@ export default function ApplicantDashboardPage() {
                                     </span>
                                   </div>
 
-                                  {isDone ? (
+                                  {isDone && (
                                     <span className="inline-flex items-center gap-1 text-xs font-bold text-[#047857]">
                                       <CheckCircle2 className="h-4 w-4" />
                                       <span>Completed</span>
                                     </span>
-                                  ) : (
-                                    <Link
-                                      href={`/applicant/my-courses/${course.cohortId}`}
-                                      className="inline-flex w-full items-center justify-center rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
-                                    >
-                                      Continue Learning
-                                    </Link>
                                   )}
+                                  <Link
+                                    href={classroomHref(course)}
+                                    className="inline-flex min-h-10 w-full items-center justify-center rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
+                                  >
+                                    {isDone
+                                      ? "Review"
+                                      : course.completedLessons > 0
+                                        ? "Continue"
+                                        : "Start"}
+                                  </Link>
                                 </div>
                               </div>
                             </div>
@@ -600,7 +578,7 @@ export default function ApplicantDashboardPage() {
                       </h3>
                       <Link
                         href="/applicant/courses"
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
+                        className="inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
                       >
                         <span>Browse All</span>
                         <ArrowRight className="h-3.5 w-3.5" />
@@ -609,7 +587,7 @@ export default function ApplicantDashboardPage() {
 
                     {availableCatalogCourses.length > 0 ? (
                       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                        {availableCatalogCourses.map((course) => {
+                        {availableCatalogCourses.slice(0, 6).map((course) => {
                           const isBusy = enrollingId === course.id;
                           return (
                             <div
@@ -631,19 +609,20 @@ export default function ApplicantDashboardPage() {
                                     {course.programShortName}
                                   </p>
                                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#64748B] dark:text-slate-400">
-                                    <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
-                                      {course.level || "Beginner"}
-                                    </span>
+                                    {course.level && (
+                                      <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 font-semibold capitalize text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
+                                        {course.level}
+                                      </span>
+                                    )}
                                     {(course.duration || course.learningHours) && (
                                       <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
                                         {course.duration || `${course.learningHours}h`}
                                       </span>
                                     )}
-                                    {typeof course.totalChapters === "number" &&
-                                      course.totalChapters > 0 && (
+                                    {(course.totalLessons ?? 0) > 0 && (
                                         <span className="inline-flex items-center gap-0.5 font-medium">
                                           <Layers className="h-3 w-3 text-[#EF863E]" />
-                                          {course.totalChapters}m · {course.totalLessons ?? 0}l
+                                          {countLabel(course.totalLessons ?? 0, "lesson")}
                                         </span>
                                       )}
                                   </div>
@@ -653,10 +632,10 @@ export default function ApplicantDashboardPage() {
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => void handleStartStudying(course)}
-                                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#EF863E] disabled:opacity-60"
+                                  className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#EF863E] disabled:opacity-60"
                                 >
                                   <PlayCircle className="h-3.5 w-3.5" />
-                                  <span>{isBusy ? "Starting..." : enrollLabel(course)}</span>
+                                  <span>{isBusy ? "Starting..." : actionLabel(course)}</span>
                                 </button>
                               </div>
                             </div>
@@ -674,12 +653,12 @@ export default function ApplicantDashboardPage() {
                           className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#EF863E] hover:underline"
                         >
                           <Compass className="h-3.5 w-3.5" />
-                          <span>Browse Course Catalog</span>
+                          <span>Browse Courses</span>
                         </Link>
                       </div>
                     ) : (
                       <p className="text-xs text-[#64748B] dark:text-slate-400">
-                        You are enrolled in all currently published courses.
+                        You already joined every open course.
                       </p>
                     )}
                   </div>
@@ -691,43 +670,35 @@ export default function ApplicantDashboardPage() {
                 <CardContent className="p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-serif text-lg font-bold text-[#14265B]">
-                      Recent Activities
+                      Recent Activity
                     </h3>
-                    <Link
-                      href="/applicant/notifications"
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E]"
-                    >
-                      <span>View All</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
                   </div>
 
-                  {recentActivities.length === 0 ? (
+                  {activities.length === 0 ? (
                     <p className="py-10 text-center text-sm text-[#64748B]">
-                      Your recent learning activity and announcements will appear
-                      here.
+                      Lessons you finish and work you send will show here.
                     </p>
                   ) : (
                     <ul className="space-y-3">
-                      {recentActivities.map((act) => (
+                      {activities.map((act) => (
                         <li
                           key={act.id}
                           className="flex items-start gap-3 border-b border-[#E5E7EB] pb-3 last:border-0 last:pb-0"
                         >
                           <span
                             className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                              act.kind === "completed"
+                              act.kind === "done"
                                 ? "bg-[#ECFDF5] text-[#047857]"
                                 : act.kind === "certificate"
                                   ? "bg-[#FFF3EB] text-[#EF863E]"
                                   : "bg-[#EFF6FF] text-[#1D4ED8]"
                             }`}
                           >
-                            {act.kind === "completed" ? (
+                            {act.kind === "done" ? (
                               <CheckCircle2 className="h-4 w-4" />
                             ) : act.kind === "certificate" ? (
                               <Trophy className="h-3.5 w-3.5" />
-                            ) : act.kind === "announcement" ? (
+                            ) : act.kind === "news" ? (
                               <Info className="h-4 w-4" />
                             ) : (
                               <Play className="h-3.5 w-3.5 fill-current" />
@@ -738,7 +709,7 @@ export default function ApplicantDashboardPage() {
                               {act.title}
                             </p>
                             <p className="mt-0.5 text-xs text-[#64748B]">
-                              {formatDate(act.date)}
+                              {formatDateTime(act.date)}
                             </p>
                           </div>
                         </li>

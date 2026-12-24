@@ -27,9 +27,9 @@ export function DialogContent({
         {children}
         <DialogPrimitive.Close
           aria-label="Close dialog"
-          className="absolute top-4 right-4 rounded-[8px] p-1.5 text-[#64748B] hover:bg-[#F5F6FA] hover:text-[#14265B]"
+          className="absolute top-2 right-2 inline-flex h-10 w-10 items-center justify-center rounded-[8px] text-[#64748B] hover:bg-[#F5F6FA] hover:text-[#14265B]"
         >
-          <X className="h-4 w-4" />
+          <X className="h-5 w-5" />
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
@@ -40,7 +40,7 @@ export function DialogHeader({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("mb-4 space-y-1.5 text-left", className)} {...props} />;
+  return <div className={cn("mb-4 space-y-1.5 pr-8 text-left", className)} {...props} />;
 }
 
 export function DialogTitle({

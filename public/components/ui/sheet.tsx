@@ -34,7 +34,7 @@ export function SheetContent({
         {children}
         <DialogPrimitive.Close
           aria-label="Close panel"
-          className="absolute top-4 right-4 rounded-[8px] p-1.5 text-[#64748B] hover:bg-[#F5F6FA] hover:text-[#14265B]"
+          className="absolute top-2 right-2 inline-flex h-10 w-10 items-center justify-center rounded-[8px] text-[#64748B] hover:bg-[#F5F6FA] hover:text-[#14265B]"
         >
           <X className="h-5 w-5" />
         </DialogPrimitive.Close>

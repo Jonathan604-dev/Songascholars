@@ -1,3 +1,4 @@
+import { buildScopedCacheKey, getCachedEntry, setCachedEntry } from "@/lib/cache/idb-cache";
 import { apiFetch } from "./client";
 
 export interface PracticeFeedback {
@@ -19,6 +20,18 @@ export interface AiConversation {
   feedback: PracticeFeedback | null;
   concern: boolean;
   messages: AiMessage[];
+  /** Only when a student opens their own practice. */
+  practice?: {
+    situation: string | null;
+    criteria: string[];
+    /** Set when this practice can be started again. */
+    scenarioId: string | null;
+    canContinue: boolean;
+    /** Messages the student can still write in this chat. */
+    chatLeft: number;
+    messagesLeft: number;
+    limitReached: LimitReached;
+  };
 }
 
 export interface AiReply {
@@ -27,10 +40,16 @@ export interface AiReply {
   concern: boolean;
 }
 
+/** The message limit that is used up, if any. */
+export type LimitReached = "day" | "month" | null;
+
 export interface MyAi {
   /** False when the AI is off, not connected, or not allowed for this student's age. */
   available: boolean;
-  programs: Array<{ id: string; name: string; messagesLeft: number }>;
+  /** Why it is not available. */
+  reason: "no_course" | "not_open" | "no_birth_date" | "under_18" | null;
+  programs: Array<{ id: string; name: string; messagesLeft: number; limitReached: LimitReached }>;
+  totals: { finished: number; unfinished: number };
   scenarios: Array<{
     id: string;
     programId: string;
@@ -38,7 +57,19 @@ export interface MyAi {
     situation: string;
     criteria: string[];
   }>;
-  history: Array<{ id: string; title: string; status: "open" | "finished"; updatedAt: string }>;
+  history: PastPractice[];
+}
+
+export interface PastPractice {
+  id: string;
+  /** Null after staff delete the practice. */
+  scenarioId: string | null;
+  title: string;
+  status: "open" | "finished";
+  updatedAt: string;
+  skillsDone: number;
+  skills: number;
+  canContinue: boolean;
 }
 
 export interface AiSettings {
@@ -80,8 +111,18 @@ export interface AiSetup {
   }>;
 }
 
+const MINE = "/ai/mine";
+const ENTITY = "practice";
+
 export const aiPracticeApi = {
-  getMine: () => apiFetch<MyAi>("/ai/mine", { skipCache: true }),
+  /** What this browser showed last time, to fill the page while the newest data loads. */
+  getSavedMine: async (userId: string) =>
+    (await getCachedEntry<MyAi>(buildScopedCacheKey(userId, ENTITY, MINE)))?.data ?? null,
+  getMine: async (userId?: string) => {
+    const data = await apiFetch<MyAi>(MINE, { skipCache: true });
+    if (userId) await setCachedEntry({ userScope: userId, entity: ENTITY, queryKey: MINE, data });
+    return data;
+  },
   start: (scenarioId: string) =>
     apiFetch<{ id: string }>("/ai/practice", { method: "POST", body: { scenarioId } }),
   send: (id: string, message: string) =>

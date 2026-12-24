@@ -29,7 +29,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cmsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { formatDate } from "@/lib/utils/formatters";
+import { endOfDayIso, formatDate } from "@/lib/utils/formatters";
 import type { Opportunity } from "@/types";
 
 export default function ContentOpportunitiesPage() {
@@ -111,7 +111,7 @@ export default function ContentOpportunitiesPage() {
           location,
           mode,
           opensAt: editing?.opensAt ?? new Date().toISOString(),
-          deadline: new Date(deadline).toISOString(),
+          deadline: endOfDayIso(deadline),
           status,
         },
         user.id

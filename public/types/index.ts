@@ -138,7 +138,7 @@ export interface UploadedDocument {
     | "Other";
   uploadStatus: "uploading" | "uploaded" | "failed";
   uploadedAt: string;
-  simulated: true;
+  simulated?: true;
 }
 
 export interface ReviewNote {
@@ -403,7 +403,8 @@ export interface ContactMessage {
     | "Volunteering"
     | "Media"
     | "Stories"
-    | "Scrunchies Order";
+    | "Scrunchies Order"
+    | "Support";
   status: "new" | "in_progress" | "replied" | "closed";
   createdAt: string;
   assignedTo?: string;

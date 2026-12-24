@@ -2,8 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowRight,
+  Bell,
   BookOpen,
   Calendar,
   CheckCircle2,
@@ -17,7 +19,9 @@ import {
   PlayCircle,
   Search,
   Users,
+  Wallet,
 } from "lucide-react";
+import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
@@ -25,6 +29,8 @@ import {
   CoverFlyerBanner,
   DEFAULT_COVER_FLYER,
 } from "@/components/shared/CoverFlyerBanner";
+import { ErrorState } from "@/components/shared/States";
+import { CourseReviewList } from "@/features/community/CourseReviewParts";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
@@ -44,49 +50,78 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { countLabel } from "@/features/student/learner-data";
+import {
+  currentApplication,
+  isPaidCourse,
+  joinBlock,
+} from "@/features/student/course-application";
+import { courseButtonLabel, courseHref } from "@/features/student/MyCourseCard";
 import { StartingTestCards } from "@/features/student/StudentGuidance";
 import {
   useStudentWorkspace,
   type StudentCatalogCourse,
 } from "@/features/student/useStudentWorkspace";
-import { enrollLabel, useCourseEnrollment } from "@/features/student/useCourseEnrollment";
-import { formatDate } from "@/lib/utils/formatters";
+import { useCourseEnrollment } from "@/features/student/useCourseEnrollment";
+import { livePublicApi } from "@/lib/api/live-services";
+import { formatDate, formatPersonName, formatRwf } from "@/lib/utils/formatters";
 
 function formatCourseMode(mode: string): string {
   const m = (mode || "").toLowerCase();
-  if (m === "online") return "E-learning";
-  if (m === "hybrid") return "Hybrid";
-  return "In-person";
+  if (m === "online") return "Online";
+  if (m === "hybrid") return "Online and in person";
+  return "In person";
 }
 
+/** Empty when the team has not set a level: nothing is shown then. */
 function formatLevel(level?: string): string {
-  const l = (level || "beginner").trim();
+  const l = (level ?? "").trim();
   return l.charAt(0).toUpperCase() + l.slice(1);
+}
+
+const LESSON_KINDS: Record<string, string> = {
+  text: "Reading",
+  pdf: "Document",
+};
+
+/** "text" -> "Reading", "live_session" -> "Live session". */
+function lessonKind(type: string): string {
+  const words = type.replace(/[_-]+/g, " ");
+  return LESSON_KINDS[type] ?? words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function courseFee(course: StudentCatalogCourse): string {
+  return isPaidCourse(course) ? formatRwf(course.priceAmount) : "Free";
+}
+
+/** Shown only when the team set a number of places for the course. */
+function seatsText(course: StudentCatalogCourse): string {
+  if (!course.maxLearners || course.seatsLeft === null || course.seatsLeft === undefined) return "";
+  return course.seatsLeft === 0
+    ? "No places left"
+    : `${countLabel(course.seatsLeft, "place")} left`;
 }
 
 function CourseFacts({ course }: { course: StudentCatalogCourse }) {
   const facts: Array<{ label: string; value: string }> = [];
   if (course.startDate) facts.push({ label: "Starts", value: formatDate(course.startDate) });
   if (course.endDate) facts.push({ label: "Ends", value: formatDate(course.endDate) });
-  if (course.deadline) facts.push({ label: "Enroll by", value: formatDate(course.deadline) });
+  if (course.deadline) facts.push({ label: "Join by", value: formatDate(course.deadline) });
   facts.push({
     label: "Fee",
-    value:
-      course.isFree === false && (course.priceAmount ?? 0) > 0
-        ? `RWF ${Number(course.priceAmount).toLocaleString()}`
-        : "Free",
+    value: courseFee(course),
   });
   facts.push({
     label: "Who can join",
     value: `${course.genderFocus === "female" ? "Girls & young women" : "Everyone"}, ages ${course.ageMin}–${course.ageMax}`,
   });
-  if (course.maxLearners) facts.push({ label: "Seats", value: String(course.maxLearners) });
+  if (seatsText(course)) facts.push({ label: "Places", value: seatsText(course) });
   if (course.language) facts.push({ label: "Language", value: course.language });
   if (course.accessDurationDays)
     facts.push({ label: "Access", value: `${course.accessDurationDays} days` });
   facts.push({
     label: "Certificate",
-    value: course.certificateEnabled === false ? "No" : "Yes, on completion",
+    value: course.certificateEnabled === false ? "No" : "Yes, when you finish",
   });
   return (
     <dl className="grid grid-cols-2 gap-3 rounded-[12px] border border-[#E5E7EB] p-4 sm:grid-cols-3 dark:border-slate-800">
@@ -139,48 +174,154 @@ function CatalogSkeleton() {
 }
 
 export default function ApplicantCoursesPage() {
-  const { data, loading, reload } = useStudentWorkspace();
+  return (
+    <React.Suspense fallback={null}>
+      <CoursesPage />
+    </React.Suspense>
+  );
+}
 
-  const [search, setSearch] = React.useState("");
+function CoursesPage() {
+  const { user, data, loading, error, reload } = useStudentWorkspace();
+
+  // The search box at the top of every page sends its words here.
+  const askedFor = useSearchParams().get("q") ?? "";
+  const [search, setSearch] = React.useState(askedFor);
+  React.useEffect(() => setSearch(askedFor), [askedFor]);
   const [programFilter, setProgramFilter] = React.useState("all");
   const [modeFilter, setModeFilter] = React.useState("all");
-  const [detailsCourse, setDetailsCourse] =
-    React.useState<StudentCatalogCourse | null>(null);
+  const [showFilter, setShowFilter] = React.useState<"all" | "open" | "mine">("all");
+  // Kept by id, so the window follows live changes to the course.
+  const [detailsId, setDetailsId] = React.useState<string | null>(null);
+  const detailsCourse = data?.catalogCourses.find((c) => c.id === detailsId) ?? null;
+  const [toldIds, setToldIds] = React.useState<string[]>([]);
 
-  const enrolledCohortIds = React.useMemo(
-    () => new Set((data?.enrolledCourses ?? []).map((c) => c.cohortId)),
+  const joinedByCohort = React.useMemo(
+    () => new Map((data?.enrolledCourses ?? []).map((c) => [c.cohortId, c])),
     [data?.enrolledCourses]
   );
+  const joinedCourse = (course: StudentCatalogCourse) =>
+    course.cohortId ? joinedByCohort.get(course.cohortId) : undefined;
 
-  const filtered = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (data?.catalogCourses ?? [])
-      .filter((c) =>
-        programFilter === "all" ? true : c.programSlug === programFilter
-      )
-      .filter((c) => (modeFilter === "all" ? true : c.mode === modeFilter))
-      .filter((c) => {
-        if (!q) return true;
-        return (
-          c.title.toLowerCase().includes(q) ||
-          c.summary.toLowerCase().includes(q) ||
-          c.programName.toLowerCase().includes(q) ||
-          c.category.toLowerCase().includes(q)
-        );
-      });
-  }, [data?.catalogCourses, programFilter, modeFilter, search]);
+  const programs = React.useMemo(
+    () =>
+      Array.from(
+        new Map((data?.catalogCourses ?? []).map((c) => [c.programSlug, c.programName]))
+      ),
+    [data?.catalogCourses]
+  );
+
+  const applications = data?.applications ?? [];
+  const isMine = (c: StudentCatalogCourse) =>
+    Boolean(joinedCourse(c) ?? currentApplication(applications, c.id));
+  // Courses to join now first, then the learner's own, then those that cannot be joined.
+  const place = (c: StudentCatalogCourse) => (isMine(c) ? 1 : joinBlock(c) ? 2 : 0);
+  const words = search.trim().toLowerCase();
+  const filtered = (data?.catalogCourses ?? [])
+    .filter(
+      (c) =>
+        (programFilter === "all" || c.programSlug === programFilter) &&
+        (modeFilter === "all" || c.mode === modeFilter) &&
+        (showFilter === "all" || place(c) === (showFilter === "open" ? 0 : 1)) &&
+        [c.title, c.summary, c.programName, c.category, ...(c.skills ?? []), ...(c.tags ?? [])].some(
+          (text) => text.toLowerCase().includes(words)
+        )
+    )
+    .sort((a, b) => place(a) - place(b));
+  const filtersOn =
+    Boolean(words) || programFilter !== "all" || modeFilter !== "all" || showFilter !== "all";
+  const clearFilters = () => {
+    setSearch("");
+    setProgramFilter("all");
+    setModeFilter("all");
+    setShowFilter("all");
+  };
+
+  const tellMe = async (course: StudentCatalogCourse) => {
+    if (!user?.email) return;
+    try {
+      await livePublicApi.notifyMe(course.slug, user.email);
+      setToldIds((ids) => [...ids, course.id]);
+      toast.success(`We will send you a notification here when "${course.title}" opens.`);
+      void reload(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save. Please try again.");
+    }
+  };
 
   const {
     startCourse: handleStartStudying,
     enrollingId,
+    actionLabel,
     confirmationDialog,
-  } = useCourseEnrollment(enrolledCohortIds, reload);
+  } = useCourseEnrollment(data, reload);
+
+  /** The one main button of a course: go on, follow the application, join, or say why not. */
+  const mainButton = (course: StudentCatalogCourse) => {
+    const joined = joinedCourse(course);
+    if (joined) {
+      return (
+        <PrimaryButton size="sm" asChild>
+          <Link href={courseHref(joined)}>
+            <span>{courseButtonLabel(joined)}</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </PrimaryButton>
+      );
+    }
+    const block = currentApplication(applications, course.id) ? null : joinBlock(course);
+    if (block && course.availability === "coming_soon") {
+      const told = course.askedToHear || toldIds.includes(course.id);
+      return (
+        <SecondaryButton type="button" size="sm" disabled={told} onClick={() => void tellMe(course)}>
+          <Bell className="h-3.5 w-3.5" />
+          <span>{told ? "We will tell you" : "Tell me when it opens"}</span>
+        </SecondaryButton>
+      );
+    }
+    if (block) {
+      return (
+        <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">{block.reason}</p>
+      );
+    }
+    return (
+      <PrimaryButton
+        type="button"
+        size="sm"
+        loading={enrollingId === course.id}
+        onClick={() => void handleStartStudying(course)}
+      >
+        <PlayCircle className="h-3.5 w-3.5" />
+        <span>{actionLabel(course)}</span>
+      </PrimaryButton>
+    );
+  };
+
+  const statusBadge = (course: StudentCatalogCourse) => {
+    if (joinedCourse(course)) {
+      return <Badge className="bg-emerald-700 text-white">Joined</Badge>;
+    }
+    const application = currentApplication(applications, course.id);
+    if (application) return <StatusBadge status={application.status} />;
+    const block = joinBlock(course);
+    return block ? (
+      <Badge variant="neutral">{block.label}</Badge>
+    ) : (
+      <StatusBadge status={course.status} />
+    );
+  };
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
       <DashboardShell role="applicant" pageTitle="Browse Courses">
         {loading && !data ? (
           <CatalogSkeleton />
+        ) : !data ? (
+          <ErrorState
+            title="Could not load the courses"
+            message={error ?? "Check your internet and try again."}
+            onRetry={() => void reload(true)}
+          />
         ) : (
           <div className="space-y-6">
             <StartingTestCards data={data} reload={reload} />
@@ -192,35 +333,49 @@ export default function ApplicantCoursesPage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search courses or programs..."
+                  aria-label="Search courses"
+                  placeholder="Search courses..."
                   className="pl-9"
                 />
               </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-                <Select value={programFilter} onValueChange={setProgramFilter}>
-                  <SelectTrigger className="w-full sm:w-[210px]">
-                    <SelectValue placeholder="All Programs" />
+                <Select
+                  value={showFilter}
+                  onValueChange={(v) => setShowFilter(v as typeof showFilter)}
+                >
+                  <SelectTrigger className="w-full sm:w-[170px]" aria-label="Which courses">
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All Programs</SelectItem>
-                    <SelectItem value="leadership-academy">
-                      Songa Leadership Academy
-                    </SelectItem>
-                    <SelectItem value="girls-initiative">
-                      Songa Girls Initiative
-                    </SelectItem>
+                    <SelectItem value="all">All courses</SelectItem>
+                    <SelectItem value="open">I can join now</SelectItem>
+                    <SelectItem value="mine">Joined or applied</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Select value={programFilter} onValueChange={setProgramFilter}>
+                  <SelectTrigger className="w-full sm:w-[210px]" aria-label="Program">
+                    <SelectValue placeholder="All programs" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All programs</SelectItem>
+                    {programs.map(([slug, name]) => (
+                      <SelectItem key={slug} value={slug}>
+                        {name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
 
                 <Select value={modeFilter} onValueChange={setModeFilter}>
-                  <SelectTrigger className="w-full sm:w-[155px]">
-                    <SelectValue placeholder="All Modes" />
+                  <SelectTrigger className="w-full sm:w-[200px]" aria-label="Online or in person">
+                    <SelectValue placeholder="Online or in person" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All Modes</SelectItem>
+                    <SelectItem value="all">Online or in person</SelectItem>
                     <SelectItem value="in_person">In person</SelectItem>
                     <SelectItem value="online">Online</SelectItem>
-                    <SelectItem value="hybrid">Hybrid</SelectItem>
+                    <SelectItem value="hybrid">Both</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -232,21 +387,25 @@ export default function ApplicantCoursesPage() {
                 <CardContent className="flex flex-col items-center justify-center py-12 text-center">
                   <BookOpen className="mb-3 h-8 w-8 text-[#94A3B8]" />
                   <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                    No courses match your filters
+                    {(data?.catalogCourses ?? []).length === 0
+                      ? "No courses yet"
+                      : "No course matches"}
                   </h3>
                   <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
-                    Try clearing your search or switching program filter.
+                    {(data?.catalogCourses ?? []).length === 0
+                      ? "New courses will show here as soon as they open."
+                      : "Try other words, or show all courses."}
                   </p>
+                  {filtersOn && (
+                    <SecondaryButton type="button" size="sm" className="mt-4" onClick={clearFilters}>
+                      Show all courses
+                    </SecondaryButton>
+                  )}
                 </CardContent>
               </Card>
             ) : (
               <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                 {filtered.map((course) => {
-                  const isEnrolled = Boolean(
-                    course.cohortId && enrolledCohortIds.has(course.cohortId)
-                  );
-                  const isBusy = enrollingId === course.id;
-
                   return (
                     <Card
                       key={course.id}
@@ -263,16 +422,7 @@ export default function ApplicantCoursesPage() {
                           <Badge variant="orange">
                             {course.programShortName}
                           </Badge>
-                          {isEnrolled ? (
-                            <Badge
-                              variant="outline"
-                              className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                            >
-                              Enrolled
-                            </Badge>
-                          ) : (
-                            <StatusBadge status={course.status} />
-                          )}
+                          {statusBadge(course)}
                         </div>
                         <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
                           {course.title}
@@ -281,13 +431,15 @@ export default function ApplicantCoursesPage() {
                           {course.summary}
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
-                            {formatLevel(course.level)}
-                          </span>
+                          {formatLevel(course.level) && (
+                            <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
+                              {formatLevel(course.level)}
+                            </span>
+                          )}
                           {(course.duration || course.learningHours) && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
                               <Clock className="h-3 w-3" />
-                              {course.duration || `${course.learningHours} Hours`}
+                              {course.duration || `${course.learningHours} hours`}
                             </span>
                           )}
                           <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
@@ -298,8 +450,8 @@ export default function ApplicantCoursesPage() {
                           {typeof course.totalChapters === "number" && course.totalChapters > 0 && (
                             <span className="inline-flex items-center gap-1 font-medium text-[#14265B] dark:text-slate-200">
                               <Layers className="h-3.5 w-3.5 text-[#EF863E]" />
-                              {course.totalChapters} {course.totalChapters === 1 ? "Module" : "Modules"} ·{" "}
-                              {course.totalLessons ?? 0} {course.totalLessons === 1 ? "Lesson" : "Lessons"}
+                              {countLabel(course.totalChapters, "chapter")} ·{" "}
+                              {countLabel(course.totalLessons ?? 0, "lesson")}
                             </span>
                           )}
                           <span className="inline-flex items-center gap-1">
@@ -310,10 +462,20 @@ export default function ApplicantCoursesPage() {
                             )}
                             {course.location}
                           </span>
-                          {course.deadline && (
+                          <span className="inline-flex items-center gap-1 font-medium text-[#14265B] dark:text-slate-200">
+                            <Wallet className="h-3.5 w-3.5 text-[#EF863E]" />
+                            {courseFee(course)}
+                          </span>
+                          {seatsText(course) && (
+                            <span className="inline-flex items-center gap-1">
+                              <Users className="h-3.5 w-3.5" />
+                              {seatsText(course)}
+                            </span>
+                          )}
+                          {course.deadline && !joinBlock(course) && (
                             <span className="inline-flex items-center gap-1">
                               <Calendar className="h-3.5 w-3.5" />
-                              {formatDate(course.deadline)}
+                              Join by {formatDate(course.deadline)}
                             </span>
                           )}
                         </div>
@@ -322,35 +484,13 @@ export default function ApplicantCoursesPage() {
                         <SecondaryButton
                           type="button"
                           size="sm"
-                          onClick={() => setDetailsCourse(course)}
+                          onClick={() => setDetailsId(course.id)}
                         >
                           <Eye className="h-3.5 w-3.5" />
                           <span>Details</span>
                         </SecondaryButton>
 
-                        {isEnrolled && course.cohortId ? (
-                          <PrimaryButton size="sm" asChild>
-                            <Link
-                              href={`/applicant/my-courses/${course.cohortId}`}
-                            >
-                              <span>Continue Studying</span>
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </Link>
-                          </PrimaryButton>
-                        ) : (
-                          <PrimaryButton
-                            type="button"
-                            size="sm"
-                            disabled={isBusy}
-                            onClick={() => void handleStartStudying(course)}
-                            className="gap-1.5"
-                          >
-                            <PlayCircle className="h-3.5 w-3.5" />
-                            <span>
-                              {isBusy ? "Starting..." : enrollLabel(course)}
-                            </span>
-                          </PrimaryButton>
-                        )}
+                        {mainButton(course)}
                       </CardFooter>
                     </Card>
                   );
@@ -363,9 +503,9 @@ export default function ApplicantCoursesPage() {
         {/* Course Details Modal */}
         <Dialog
           open={Boolean(detailsCourse)}
-          onOpenChange={(open) => !open && setDetailsCourse(null)}
+          onOpenChange={(open) => !open && setDetailsId(null)}
         >
-          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          <DialogContent className="max-h-[90dvh] max-w-3xl overflow-y-auto">
             {detailsCourse && (
               <>
                 <DialogHeader>
@@ -386,13 +526,15 @@ export default function ApplicantCoursesPage() {
 
                   {/* Level, Duration & Mode Pills */}
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
-                      {formatLevel(detailsCourse.level)}
-                    </span>
+                    {formatLevel(detailsCourse.level) && (
+                      <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
+                        {formatLevel(detailsCourse.level)}
+                      </span>
+                    )}
                     {(detailsCourse.duration || detailsCourse.learningHours) && (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F1F5F9] px-3 py-1 text-xs font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
                         <Clock className="h-3.5 w-3.5" />
-                        {detailsCourse.duration || `${detailsCourse.learningHours} Hours`}
+                        {detailsCourse.duration || `${detailsCourse.learningHours} hours`}
                       </span>
                     )}
                     <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
@@ -401,7 +543,7 @@ export default function ApplicantCoursesPage() {
                     {detailsCourse.instructor && (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] px-3 py-1 text-xs font-medium text-[#475569] dark:border-slate-700 dark:text-slate-300">
                         <Users className="h-3.5 w-3.5" />
-                        {detailsCourse.instructor}
+                        {formatPersonName(detailsCourse.instructor)}
                       </span>
                     )}
                   </div>
@@ -448,36 +590,42 @@ export default function ApplicantCoursesPage() {
                       </div>
                     </div>
                   )}
-                  <DetailList title="Prerequisites" items={detailsCourse.prerequisites} />
+                  <DetailList title="What you should know first" items={detailsCourse.prerequisites} />
+
+                  <CourseReviewList key={detailsCourse.id} courseId={detailsCourse.id} />
 
                   {/* Course Curriculum */}
                   <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 dark:border-slate-800 dark:bg-slate-900/70">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-base font-bold text-[#14265B] dark:text-slate-100">
-                        Course curriculum
+                        Lessons in this course
                       </h4>
                       <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
-                        {detailsCourse.totalChapters ?? detailsCourse.curriculum?.length ?? 0}{" "}
-                        {(detailsCourse.totalChapters ?? detailsCourse.curriculum?.length ?? 0) === 1
-                          ? "Module"
-                          : "Modules"}{" "}
-                        · {detailsCourse.totalLessons ?? 0} Lessons
-                        {(detailsCourse.totalQuizzes ?? 0) > 0
-                          ? ` · ${detailsCourse.totalQuizzes} Quizzes`
-                          : ""}
-                        {(detailsCourse.totalAssignments ?? 0) > 0
-                          ? ` · ${detailsCourse.totalAssignments} Assignments`
-                          : ""}
+                        {[
+                          countLabel(
+                            detailsCourse.totalChapters ?? detailsCourse.curriculum?.length ?? 0,
+                            "chapter"
+                          ),
+                          countLabel(detailsCourse.totalLessons ?? 0, "lesson"),
+                          detailsCourse.totalQuizzes
+                            ? countLabel(detailsCourse.totalQuizzes, "quiz", "quizzes")
+                            : "",
+                          detailsCourse.totalAssignments
+                            ? countLabel(detailsCourse.totalAssignments, "assignment")
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
                     </div>
 
                     {detailsCourse.curriculum && detailsCourse.curriculum.length > 0 ? (
                       <div className="space-y-4">
                         {detailsCourse.curriculum.map((mod, idx) => {
-                          const hasModulePrefix = /^module\s+\d+/i.test(mod.title);
+                          const hasModulePrefix = /^(module|chapter)\s+\d+/i.test(mod.title);
                           const heading = hasModulePrefix
                             ? mod.title
-                            : `Module ${idx + 1}: ${mod.title}`;
+                            : `Chapter ${idx + 1}: ${mod.title}`;
                           return (
                             <div
                               key={mod.id}
@@ -501,7 +649,7 @@ export default function ApplicantCoursesPage() {
                                           : `Lesson ${lIdx + 1}: ${lesson.title}`}
                                       </span>
                                       <span className="text-xs text-[#64748B] dark:text-slate-400">
-                                        {lesson.type}
+                                        {lessonKind(lesson.type)}
                                         {lesson.durationMinutes
                                           ? ` · ${lesson.durationMinutes} min`
                                           : ""}
@@ -517,7 +665,7 @@ export default function ApplicantCoursesPage() {
                                         {quiz.title}
                                       </span>
                                       <span className="text-xs text-[#64748B] dark:text-slate-400">
-                                        Quiz · {quiz.questionCount} questions
+                                        Quiz · {quiz.questionCount}{" "}{quiz.questionCount === 1 ? "question" : "questions"}
                                       </span>
                                     </div>
                                   </li>
@@ -530,7 +678,7 @@ export default function ApplicantCoursesPage() {
                                         {asg.title}
                                       </span>
                                       <span className="text-xs text-[#64748B] dark:text-slate-400">
-                                        Assignment · {asg.maxScore} pts
+                                        Assignment · {asg.maxScore} marks
                                       </span>
                                     </div>
                                   </li>
@@ -539,7 +687,7 @@ export default function ApplicantCoursesPage() {
                                   mod.quizzes.length === 0 &&
                                   mod.assignments.length === 0 && (
                                     <li className="text-xs italic text-[#64748B] dark:text-slate-400">
-                                      Sessions will appear here as they are added.
+                                      No lessons here yet.
                                     </li>
                                   )}
                               </ul>
@@ -549,14 +697,14 @@ export default function ApplicantCoursesPage() {
                       </div>
                     ) : (
                       <p className="text-sm text-[#64748B] dark:text-slate-400">
-                        Curriculum modules are being finalized by the instructor.
+                        The lessons are not ready yet.
                       </p>
                     )}
                   </div>
                   {detailsCourse.benefits.length > 0 && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                        What You Will Gain
+                        What you get
                       </h4>
                       <ul className="space-y-1 text-sm text-[#475569] dark:text-slate-300">
                         {detailsCourse.benefits.map((b, i) => (
@@ -571,7 +719,7 @@ export default function ApplicantCoursesPage() {
                   {detailsCourse.eligibility.length > 0 && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                        Eligibility
+                        Who can apply
                       </h4>
                       <ul className="list-disc pl-5 space-y-1 text-sm text-[#475569] dark:text-slate-300">
                         {detailsCourse.eligibility.map((item, i) => (
@@ -583,7 +731,7 @@ export default function ApplicantCoursesPage() {
                   {detailsCourse.requirements.length > 0 && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                        Requirements
+                        What you need
                       </h4>
                       <ul className="list-disc pl-5 space-y-1 text-sm text-[#475569] dark:text-slate-300">
                         {detailsCourse.requirements.map((item, i) => (
@@ -596,27 +744,11 @@ export default function ApplicantCoursesPage() {
                     <SecondaryButton
                       type="button"
                       size="sm"
-                      onClick={() => setDetailsCourse(null)}
+                      onClick={() => setDetailsId(null)}
                     >
                       Close
                     </SecondaryButton>
-                    <PrimaryButton
-                      type="button"
-                      size="sm"
-                      disabled={enrollingId === detailsCourse.id}
-                      onClick={() => void handleStartStudying(detailsCourse)}
-                      className="gap-1.5"
-                    >
-                      <PlayCircle className="h-3.5 w-3.5" />
-                      <span>
-                        {detailsCourse.cohortId &&
-                        enrolledCohortIds.has(detailsCourse.cohortId)
-                          ? "Continue Studying"
-                          : enrollingId === detailsCourse.id
-                          ? "Starting..."
-                          : enrollLabel(detailsCourse)}
-                      </span>
-                    </PrimaryButton>
+                    {mainButton(detailsCourse)}
                   </div>
                 </div>
               </>

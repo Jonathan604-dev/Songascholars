@@ -22,6 +22,7 @@ const CSRF_HEADER_NAME = "x-songa-csrf";
 let activeRefreshPromise: Promise<boolean> | null = null;
 let onUnauthorizedCallback: (() => void) | null = null;
 const inflightGets = new Map<string, Promise<unknown>>();
+const queuedGets = new Map<string, Promise<unknown>>();
 
 export function setOnUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorizedCallback = handler;
@@ -108,8 +109,32 @@ async function fetchAndCacheNetwork<T>(
   options: ApiFetchOptions
 ): Promise<T> {
   const dedupeKey = isGet && !options._isRetry ? `${userScope}::${url}` : null;
-  if (dedupeKey && inflightGets.has(dedupeKey)) {
-    return inflightGets.get(dedupeKey) as Promise<T>;
+  const running = dedupeKey ? inflightGets.get(dedupeKey) : undefined;
+  if (dedupeKey && running) {
+    if (!options.skipCache) return running as Promise<T>;
+    // Asked for the newest data while an older request is still running: its answer can be
+    // from before the change. Ask once more after it, one time for everybody who waits.
+    let next = queuedGets.get(dedupeKey);
+    if (!next) {
+      next = running
+        .catch(() => undefined)
+        .then(() => {
+          queuedGets.delete(dedupeKey);
+          return fetchAndCacheNetwork<T>(
+            path,
+            url,
+            method,
+            isGet,
+            userScope,
+            entity,
+            cacheKey,
+            cachedEtag,
+            options
+          );
+        });
+      queuedGets.set(dedupeKey, next);
+    }
+    return next as Promise<T>;
   }
 
   const run = async (): Promise<T> => {
@@ -137,6 +162,13 @@ async function fetchAndCacheNetwork<T>(
         options.body !== undefined && typeof options.body !== "string"
           ? JSON.stringify(options.body)
           : (options.body as BodyInit | undefined),
+    }).catch((err: unknown) => {
+      if (err instanceof Error && err.name === "AbortError") throw err;
+      throw new ApiClientError(
+        "We could not reach Songa. Check your internet and try again.",
+        0,
+        "NETWORK_ERROR"
+      );
     });
 
     // Conditional 304 Not Modified -> refresh TTL and return cached snapshot

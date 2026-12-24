@@ -56,7 +56,7 @@ export async function sendDueClassReminders(query: Query): Promise<number> {
   for (const cls of due.rows) {
     await notifyUsers(query, cls.recipients, {
       title: cls.kind === "hour" ? `Starting soon: ${cls.title}` : `Reminder: ${cls.title}`,
-      body: `${cls.date}, ${cls.start_time} to ${cls.end_time}. Open Live Sessions to join.`,
+      body: `${cls.date}, ${cls.start_time} to ${cls.end_time}. Open Live Classes to join.`,
       category: "Training",
       link: "/applicant/sessions",
     });

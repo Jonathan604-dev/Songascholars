@@ -40,6 +40,8 @@ export function CalendarView({
 }: CalendarViewProps) {
   const [viewMode, setViewMode] = React.useState<"month" | "week">("month");
   const [cursorDate, setCursorDate] = React.useState<Date>(new Date());
+  // The day that shows all its items, not only the first two.
+  const [openDay, setOpenDay] = React.useState<string | null>(null);
 
   const days = React.useMemo(() => {
     if (viewMode === "week") {
@@ -156,7 +158,7 @@ export function CalendarView({
                 {format(day, "d")}
               </span>
               <div className="mt-1 space-y-1">
-                {dayItems.slice(0, 2).map((item) => (
+                {(openDay === day.toISOString() ? dayItems : dayItems.slice(0, 2)).map((item) => (
                   <button
                     key={item.id}
                     type="button"
@@ -169,9 +171,16 @@ export function CalendarView({
                   </button>
                 ))}
                 {dayItems.length > 2 && (
-                  <span className="block px-1 text-[10px] font-bold text-[#64748B]">
-                    +{dayItems.length - 2} more
-                  </span>
+                  <button
+                    type="button"
+                    aria-expanded={openDay === day.toISOString()}
+                    onClick={() =>
+                      setOpenDay((d) => (d === day.toISOString() ? null : day.toISOString()))
+                    }
+                    className="block px-1 text-left text-[10px] font-bold text-[#64748B] hover:underline"
+                  >
+                    {openDay === day.toISOString() ? "Show less" : `+${dayItems.length - 2} more`}
+                  </button>
                 )}
               </div>
             </div>

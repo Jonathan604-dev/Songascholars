@@ -7,14 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
-import { IS_DEMO_MODE } from "@/lib/api/client";
 import { uploadFileToNeonS3 } from "@/lib/api/media-upload";
 import type { UploadedDocument } from "@/types";
 
 const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
-export interface FileUploadSimulatedProps {
+export interface FileUploadProps {
   ownerId: string;
   category: UploadedDocument["category"];
   documents: UploadedDocument[];
@@ -23,14 +22,14 @@ export interface FileUploadSimulatedProps {
   label?: string;
 }
 
-export function FileUploadSimulated({
+export function FileUpload({
   ownerId,
   category,
   documents,
   onChange,
   maxFiles = 5,
   label = "Upload supporting file (PDF, JPG, PNG · max 5 MB)",
-}: FileUploadSimulatedProps) {
+}: FileUploadProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
   const [progress, setProgress] = React.useState<number | null>(null);
@@ -52,56 +51,28 @@ export function FileUploadSimulated({
       return;
     }
 
-    if (!IS_DEMO_MODE) {
-      setProgress(25);
-      void uploadFileToNeonS3({
-        file,
-        purpose: "document",
-        category,
-      })
-        .then((confirmed) => {
-          const nextDoc: UploadedDocument = {
-            id: confirmed.recordId,
+    setProgress(25);
+    void uploadFileToNeonS3({ file, purpose: "document", category })
+      .then((saved) => {
+        onChange([
+          ...documents,
+          {
+            id: saved.recordId,
             ownerId,
             name: file.name,
-            sizeBytes: confirmed.sizeBytes,
+            sizeBytes: saved.sizeBytes,
             mimeType: file.type,
             category,
             uploadStatus: "uploaded",
             uploadedAt: new Date().toISOString(),
-            simulated: true,
-          };
-          onChange([...documents, nextDoc]);
-          setProgress(null);
-          toast.success(`"${file.name}" uploaded.`);
-        })
-        .catch((err) => {
-          setProgress(null);
-          toast.error(
-            err instanceof Error ? err.message : "Failed to upload document."
-          );
-        });
-      return;
-    }
-
-    setProgress(25);
-    setTimeout(() => setProgress(70), 150);
-    setTimeout(() => {
-      const nextDoc: UploadedDocument = {
-        id: `doc_${Date.now()}`,
-        ownerId,
-        name: file.name,
-        sizeBytes: file.size,
-        mimeType: file.type,
-        category,
-        uploadStatus: "uploaded",
-        uploadedAt: new Date().toISOString(),
-        simulated: true,
-      };
-      onChange([...documents, nextDoc]);
-      setProgress(null);
-      toast.success(`"${file.name}" attached (simulated upload – metadata only).`);
-    }, 350);
+          },
+        ]);
+        toast.success(`"${file.name}" uploaded.`);
+      })
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : "Could not upload the file.");
+      })
+      .finally(() => setProgress(null));
   };
 
   return (
@@ -127,15 +98,17 @@ export function FileUploadSimulated({
         <UploadCloud className="mb-2 h-7 w-7 text-[#14265B]" aria-hidden="true" />
         <p className="text-sm font-bold text-[#14265B]">{label}</p>
         <p className="mt-1 text-xs text-[#64748B]">
-          {IS_DEMO_MODE
-            ? "Demo: only the file name, size and type are kept."
-            : "Only you and the Songa team can open this file."}
+          Only you and the Songa team can open this file.
         </p>
         <input
           ref={inputRef}
           type="file"
           accept=".pdf,.jpg,.jpeg,.png"
-          onChange={(e) => processFiles(e.target.files)}
+          onChange={(e) => {
+            processFiles(e.target.files);
+            // Lets the same file be chosen again after a failed upload.
+            e.target.value = "";
+          }}
           className="sr-only"
           aria-label={label}
         />
@@ -143,6 +116,7 @@ export function FileUploadSimulated({
           type="button"
           variant="secondary"
           size="sm"
+          disabled={progress !== null}
           onClick={() => inputRef.current?.click()}
           className="mt-3"
         >
@@ -170,7 +144,6 @@ export function FileUploadSimulated({
                   <p className="truncate font-bold text-[#14265B]">{doc.name}</p>
                   <p className="text-xs text-[#64748B]">
                     {formatBytes(doc.sizeBytes)} · {doc.category}
-                    {IS_DEMO_MODE && " · Simulated"}
                   </p>
                 </div>
               </div>

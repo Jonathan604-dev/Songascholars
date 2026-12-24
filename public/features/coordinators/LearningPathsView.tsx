@@ -163,7 +163,7 @@ export function LearningPathsView() {
       )}
 
       <Dialog open={Boolean(draft)} onOpenChange={(open) => !open && setDraft(null)}>
-        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit learning path" : "New learning path"}</DialogTitle>
             <DialogDescription>

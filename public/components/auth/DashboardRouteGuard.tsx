@@ -57,7 +57,8 @@ export function DashboardRouteGuard({
         );
         if (prefixMatch && `/${prefixMatch[1]}` !== targetBase) {
           const rest = prefixMatch[2] ?? "";
-          router.replace(`${targetBase}${rest}`);
+          // Keeps what a notification points to, for example ?with=<person>
+          router.replace(`${targetBase}${rest}${window.location.search}`);
         }
       }
     }

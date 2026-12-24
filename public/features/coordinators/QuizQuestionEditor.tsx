@@ -66,7 +66,7 @@ export function QuizQuestionEditor({
       className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/60 p-4 space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge className="bg-[#14265B] text-white">
             {label}
           </Badge>
@@ -282,7 +282,7 @@ export function QuizQuestionEditor({
           onChange={(e) =>
             update({ explanation: e.target.value })
           }
-          placeholder="Explanation shown after submission (optional)"
+          placeholder="Note for the marking guide: why, or what a good answer says"
           className="h-8 text-xs bg-white dark:bg-slate-900"
         />
         <Input

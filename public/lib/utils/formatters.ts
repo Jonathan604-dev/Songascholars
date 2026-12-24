@@ -14,6 +14,11 @@ function toDate(value: string | Date): Date | null {
   return isValid(fallback) ? fallback : null;
 }
 
+/** The last second of a day picked in a date field ("2027-03-12"), in Kigali (UTC+2 all year). */
+export function endOfDayIso(day: string): string {
+  return new Date(`${day}T23:59:59+02:00`).toISOString();
+}
+
 /**
  * Formats a date in Africa/Kigali as "12 Mar 2027".
  */
@@ -37,6 +42,24 @@ export function formatDateTime(value: string | Date | undefined | null): string 
 /**
  * Formats Rwandan Francs without decimals: "RWF 25,000".
  */
+function tidyWord(word: string): string {
+  // Already written like a name (Aline, McDonald), or initials (JP).
+  if (/^\p{Lu}[\p{Ll}]+(\p{Lu}\p{Ll}+)*$/u.test(word) || /^\p{Lu}{1,2}\.?$/u.test(word)) return word;
+  return word.charAt(0).toLocaleUpperCase() + word.slice(1).toLocaleLowerCase();
+}
+
+/** A person's name with normal capitals for display: "mukESHIMANA aline" becomes "Mukeshimana Aline". */
+export function formatPersonName(...parts: (string | null | undefined)[]): string {
+  return parts
+    .filter(Boolean)
+    .join(" ")
+    .trim()
+    .split(/(\s+|-|'|’)/)
+    .map((part) => (/\p{L}/u.test(part) ? tidyWord(part) : part))
+    .join("")
+    .replace(/\s+/g, " ");
+}
+
 export function formatRwf(amount: number | undefined | null): string {
   if (amount === undefined || amount === null || Number.isNaN(amount)) {
     return "RWF 0";

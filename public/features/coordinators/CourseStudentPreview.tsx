@@ -290,7 +290,7 @@ export function CourseStudentPreview({ sections }: { sections: PreviewSection[] 
     <div className="grid gap-4 md:grid-cols-[240px_minmax(0,1fr)]">
       <nav
         aria-label="Course content"
-        className="max-h-[60vh] space-y-3 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-700"
+        className="max-h-[60dvh] space-y-3 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-700"
       >
         {sections.map((section) => (
           <div key={section.id} className="space-y-1">

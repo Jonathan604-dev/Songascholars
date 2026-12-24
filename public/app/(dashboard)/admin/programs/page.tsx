@@ -491,7 +491,7 @@ export default function AdminProgramsPage() {
           </Dialog>
 
           <Dialog open={courseOpen} onOpenChange={setCourseOpen}>
-            <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+            <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Post Course to Program</DialogTitle>
                 <DialogDescription>

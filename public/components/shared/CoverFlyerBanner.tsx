@@ -13,7 +13,6 @@ export interface CoverFlyerBannerProps {
   className?: string;
   topLeftSlot?: React.ReactNode;
   topRightSlot?: React.ReactNode;
-  showStockHint?: boolean;
 }
 
 const SIZE_CLASSES: Record<
@@ -37,13 +36,11 @@ export function CoverFlyerBanner({
   className,
   topLeftSlot,
   topRightSlot,
-  showStockHint = true,
 }: CoverFlyerBannerProps) {
   const normalizedSrc = src?.trim() ? src.trim() : DEFAULT_COVER_FLYER;
   const [failedSrc, setFailedSrc] = React.useState<string | null>(null);
   const resolvedSrc =
     failedSrc === normalizedSrc ? DEFAULT_COVER_FLYER : normalizedSrc;
-  const isDefaultStock = resolvedSrc === DEFAULT_COVER_FLYER;
 
   return (
     <div
@@ -71,11 +68,6 @@ export function CoverFlyerBanner({
       )}
       {topRightSlot && (
         <div className="absolute top-3 right-3 z-10">{topRightSlot}</div>
-      )}
-      {showStockHint && isDefaultStock && size !== "thumb" && (
-        <span className="absolute bottom-2 left-2 rounded bg-[#0E1B42]/85 px-2 py-0.5 text-[10px] font-bold text-[#FDEEE3]">
-          Stock – replace with Songa photo
-        </span>
       )}
     </div>
   );

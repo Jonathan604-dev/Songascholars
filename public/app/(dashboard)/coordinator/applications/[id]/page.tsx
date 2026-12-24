@@ -30,9 +30,14 @@ import { liveApplicationsApi, liveCoordinatorApi } from "@/lib/api/live-services
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { usePermission } from "@/lib/permissions/use-permission";
 import { auditService } from "@/lib/services";
+import { ApplicationDocuments } from "@/features/applications/ApplicationDocuments";
+import { useApplicationRecord } from "@/features/applications/useApplicationRecord";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { calculateAge, formatBytes, formatDateTime } from "@/lib/utils/formatters";
+import { calculateAge, formatDateTime } from "@/lib/utils/formatters";
 import type { Application } from "@/types";
+
+/** The applicant joins the class of the course they applied for. */
+const COURSE_CLASS = "course";
 
 export default function CoordinatorApplicationDetailPage() {
   const params = useParams<{ id: string }>();
@@ -67,6 +72,7 @@ export default function CoordinatorApplicationDetailPage() {
     }));
   }, [user?.id]);
 
+  const record = useApplicationRecord(application?.id, user?.id, application?.updatedAt);
   const [revealedMinor, setRevealedMinor] = React.useState(false);
   const [recommendation, setRecommendation] =
     React.useState<NonNullable<Application["recommendation"]>>("accept");
@@ -74,12 +80,15 @@ export default function CoordinatorApplicationDetailPage() {
   const [infoMessage, setInfoMessage] = React.useState("");
   const [noteText, setNoteText] = React.useState("");
   const [noteVisible, setNoteVisible] = React.useState(false);
-  const [enrollCohortId, setEnrollCohortId] = React.useState(
-    scope.cohorts[0]?.id ?? ""
-  );
+  const [enrollCohortId, setEnrollCohortId] = React.useState(COURSE_CLASS);
   const [enrollConfirmOpen, setEnrollConfirmOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
+  const programCohorts = scope.cohorts.filter((c) =>
+    scope.activities.some(
+      (a) => a.id === c.activityId && a.programId === application?.programId
+    )
+  );
   if (!application) {
     return (
       <DashboardRouteGuard allowedRole="coordinator">
@@ -131,6 +140,7 @@ export default function CoordinatorApplicationDetailPage() {
         recommendation,
         recommendReason.trim()
       );
+      record.reload();
       await syncWorkspaceAfterMutation();
       setRecommendReason("");
       toast.success(
@@ -177,6 +187,7 @@ export default function CoordinatorApplicationDetailPage() {
         noteText.trim(),
         noteVisible
       );
+      record.reload();
       await syncWorkspaceAfterMutation();
       setNoteText("");
       toast.success("Review note saved.");
@@ -311,24 +322,7 @@ export default function CoordinatorApplicationDetailPage() {
                   </p>
                 </div>
 
-                <div className="space-y-2">
-                  <p className="text-xs font-bold text-[#14265B]">
-                    Attached Documents ({application.documents.length})
-                  </p>
-                  {application.documents.map((doc) => (
-                    <div
-                      key={doc.id}
-                      className="flex justify-between rounded border border-[#E5E7EB] px-3 py-2 text-xs"
-                    >
-                      <span>
-                        {doc.name} ({doc.category})
-                      </span>
-                      <span className="text-[#64748B]">
-                        {formatBytes(doc.sizeBytes)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                <ApplicationDocuments documents={record.documents} status={record.status} />
               </CardContent>
             </Card>
 
@@ -336,11 +330,11 @@ export default function CoordinatorApplicationDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">
-                  Review Notes ({application.reviewNotes.length})
+                  Review Notes ({record.reviewNotes.length})
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {application.reviewNotes.map((n) => (
+                {record.reviewNotes.map((n) => (
                   <div
                     key={n.id}
                     className="rounded-[8px] border border-[#E5E7EB] bg-[#F5F6FA] p-3 text-xs"
@@ -515,11 +509,11 @@ export default function CoordinatorApplicationDetailPage() {
               <Card className="border-2 border-[#15803D]">
                 <CardHeader>
                   <CardTitle className="text-lg text-[#15803D]">
-                    Enroll Into Cohort
+                    Add to Class
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <FormField id="enr-coh" label="Select cohort">
+                  <FormField id="enr-coh" label="Class">
                     <Select
                       value={enrollCohortId}
                       onValueChange={setEnrollCohortId}
@@ -528,7 +522,8 @@ export default function CoordinatorApplicationDetailPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {scope.cohorts.map((c) => (
+                        <SelectItem value={COURSE_CLASS}>This course&apos;s class</SelectItem>
+                        {programCohorts.map((c) => (
                           <SelectItem key={c.id} value={c.id}>
                             {c.name}
                           </SelectItem>
@@ -541,7 +536,7 @@ export default function CoordinatorApplicationDetailPage() {
                     className="w-full"
                     onClick={() => setEnrollConfirmOpen(true)}
                   >
-                    Enroll Applicant
+                    Add to Class
                   </PrimaryButton>
                 </CardContent>
               </Card>
@@ -552,17 +547,20 @@ export default function CoordinatorApplicationDetailPage() {
         <ConfirmationDialog
           open={enrollConfirmOpen}
           onOpenChange={setEnrollConfirmOpen}
-          title="Enroll accepted applicant into cohort?"
-          description="This creates a cohort enrollment and upgrades the applicant account to Participant in the platform."
-          confirmLabel="Confirm Enrollment"
+          title="Add this student to the class?"
+          description="The student can open the lessons at once."
+          confirmLabel="Add to Class"
           onConfirm={async () => {
-            if (!user || !enrollCohortId) return;
+            if (!user) return;
             try {
-              await liveApplicationsApi.enroll(application.id, enrollCohortId);
+              await liveApplicationsApi.enroll(
+                application.id,
+                enrollCohortId === COURSE_CLASS ? undefined : enrollCohortId
+              );
               await syncWorkspaceAfterMutation();
-              toast.success("Applicant enrolled. They are now a participant.");
+              toast.success("Added to the class. The student can start learning.");
             } catch (err) {
-              toast.error(err instanceof Error ? err.message : "Could not enroll applicant.");
+              toast.error(err instanceof Error ? err.message : "Could not add to the class.");
             }
           }}
         />

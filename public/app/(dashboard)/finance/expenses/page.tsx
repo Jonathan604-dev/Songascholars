@@ -11,7 +11,7 @@ import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
-import { FileUploadSimulated } from "@/components/forms/FileUploadSimulated";
+import { FileUpload } from "@/components/forms/FileUpload";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -371,7 +371,7 @@ export default function FinanceExpensesPage() {
 
                 {siteConfig.demoMode && (
                   <FormField id="exp-file" label="Receipt">
-                    <FileUploadSimulated
+                    <FileUpload
                       ownerId={user?.id ?? "usr_demo_finance"}
                       category="Receipt"
                       documents={attachments}

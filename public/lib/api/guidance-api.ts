@@ -1,8 +1,17 @@
+import type { QuizReviewEntry } from "@/features/assessment/QuizReviewList";
 import type { QuizQuestionDraft } from "@/features/coordinators/quiz-questions";
 import type { StudentQuizQuestion } from "@/features/student/useStudentWorkspace";
 import { apiFetch } from "./client";
 
 export type CourseLevel = "beginner" | "intermediate" | "advanced";
+
+export interface PlacementOutcome {
+  percent: number;
+  level: CourseLevel;
+  score: number;
+  maxScore: number;
+  review: QuizReviewEntry[];
+}
 
 export interface LearningPath {
   id: string;
@@ -64,7 +73,6 @@ export interface MyGuidance {
     description: string;
     programName: string;
     courses: GuidanceCourse[];
-    nextCourseId: string | null;
   }>;
   tests: Array<{
     programId: string;
@@ -117,14 +125,19 @@ export const guidanceApi = {
     apiFetch(`${BASE}/questions/${id}`, { method: "PUT", body: { topic, question } }),
   deleteQuestion: (id: string) => apiFetch(`${BASE}/questions/${id}`, { method: "DELETE" }),
 
-  getMine: () => apiFetch<MyGuidance>(`${BASE}/mine`, { skipCache: true }),
+  /** Kept on this device for this learner; cleared together with their other learning data. */
+  getMine: (userId?: string) =>
+    apiFetch<MyGuidance>(
+      `${BASE}/mine`,
+      userId ? { entity: "learning", userScope: userId } : { skipCache: true }
+    ),
   getTestQuestions: (programId: string) =>
     apiFetch<{ title: string; questions: StudentQuizQuestion[] }>(
       `${BASE}/starting-tests/${programId}`,
       { skipCache: true }
     ),
   submitTest: (programId: string, answers: Record<string, unknown>) =>
-    apiFetch<{ percent: number; level: CourseLevel }>(
+    apiFetch<PlacementOutcome>(
       `${BASE}/starting-tests/${programId}/answers`,
       { method: "POST", body: { answers } }
     ),

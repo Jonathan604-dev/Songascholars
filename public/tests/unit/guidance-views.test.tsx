@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LearningPathsView } from "@/features/coordinators/LearningPathsView";
 import { StartingTestView } from "@/features/coordinators/StartingTestView";
 import { LearningPathsSection, StartingTestCards } from "@/features/student/StudentGuidance";
+import type { StudentWorkspaceData } from "@/features/student/useStudentWorkspace";
 import { guidanceApi, type GuidanceSetup, type MyGuidance } from "@/lib/api/guidance-api";
 
 vi.mock("next/navigation", () => ({
@@ -31,7 +32,6 @@ const mine: MyGuidance = {
       description: "",
       programName: "Girls",
       courses: [course("one", "completed"), course("two", "not_started")],
-      nextCourseId: "two",
     },
   ],
   tests: [
@@ -53,7 +53,17 @@ const setup: GuidanceSetup = {
   tests: [],
 };
 
-const props = { data: null, reload: async () => undefined };
+const data = {
+  enrolledCourses: [
+    { courseId: "one", cohortId: "room-one", totalLessons: 2, completedLessons: 2, isFinished: true, mentors: [] },
+  ],
+  catalogCourses: [
+    { id: "one", availability: "open" },
+    { id: "two", availability: "open", enrolmentMode: "instant" },
+  ],
+  applications: [],
+} as unknown as StudentWorkspaceData;
+const props = { data, reload: async () => undefined };
 
 describe("learning guidance", () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -62,10 +72,10 @@ describe("learning guidance", () => {
     vi.spyOn(guidanceApi, "getMine").mockResolvedValue(mine);
     render(<LearningPathsSection {...props} />);
     expect(await screen.findByText("Start a business")).toBeTruthy();
-    expect(screen.getByText(/1 of 2 courses completed/)).toBeTruthy();
+    expect(screen.getByText(/1 of 2 courses finished/)).toBeTruthy();
     const next = document.querySelector('[aria-current="step"]');
     expect(next?.textContent).toContain("Course two");
-    expect(screen.getByRole("link", { name: "Review" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Look again" }).getAttribute("href")).toBe(
       "/applicant/my-courses/room-one"
     );
   });
@@ -89,12 +99,32 @@ describe("learning guidance", () => {
     });
     const submit = vi
       .spyOn(guidanceApi, "submitTest")
-      .mockResolvedValue({ percent: 100, level: "advanced" });
+      .mockResolvedValue({
+        percent: 100,
+        level: "advanced",
+        score: 1,
+        maxScore: 1,
+        review: [
+          {
+            questionId: "q1",
+            type: "multiple_choice",
+            prompt: "Two plus two?",
+            options: ["3", "4"],
+            correctIndex: 1,
+            selectedAnswer: 1,
+            result: "right",
+            marksAwarded: 1,
+            maxMarks: 1,
+          },
+        ],
+      });
     render(<StartingTestCards {...props} />);
     fireEvent.click(await screen.findByRole("button", { name: "Take the test" }));
     fireEvent.click(await screen.findByLabelText("4"));
     fireEvent.click(screen.getByRole("button", { name: "See my level" }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith("g", { q1: 1 }));
+    expect(await screen.findByText("Your level is Advanced")).toBeTruthy();
+    expect(screen.getByText("Right (1/1)")).toBeTruthy();
   });
 
   it("lets staff build a path in order and show it to students", async () => {

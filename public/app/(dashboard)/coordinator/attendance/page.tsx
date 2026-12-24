@@ -505,7 +505,7 @@ export default function CoordinatorAttendancePage() {
 
         {/* Record / Update Session Attendance Dialog */}
         <Dialog open={markOpen} onOpenChange={setMarkOpen}>
-          <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Record Session Attendance</DialogTitle>
               <DialogDescription>

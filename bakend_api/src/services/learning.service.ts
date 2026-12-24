@@ -9,6 +9,7 @@ import {
 import { SOCKET_EVENTS } from "../sockets/events.js";
 import type { AuthenticatedRequestUser } from "../types/index.js";
 import {
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
@@ -19,11 +20,19 @@ import {
   QUIZ_IN_PROGRESS,
   accessEndsAt,
   assertCanSelfEnroll,
+  courseEnrolmentMode,
+  guardianConsentSql,
   assertSeatAvailable,
   cohortCourseIdSql,
   cohortCourseMetaSql,
+  cohortTitleSql,
+  courseAvailability,
   effectiveMaxAttempts,
+  assignmentGuide,
   gradeQuizQuestion,
+  quizQuestionResults,
+  savedAssignmentGuide,
+  teacherMarkedQuestions,
   isAccessExpired,
   isAttemptExpired,
   lockedLessonIds,
@@ -34,10 +43,18 @@ import {
 } from "./course-rules.js";
 import { pokeClassReminders } from "./class-reminders.service.js";
 import { installed } from "../utils/missing-table.js";
-import { canSeeMeetingLink, loadLearnerClassInfo } from "./live-class-data.js";
+import {
+  canSeeMeetingLink,
+  classEndSql,
+  classMinutesSql,
+  classStartSql,
+  loadLearnerClassInfo,
+} from "./live-class-data.js";
 import { listCohortLearnerIds, notifyUsers } from "./notifications.service.js";
 import { realtimeService } from "./realtime.service.js";
+import { createCourseCohort, findCourseCohort } from "./course-cohort.js";
 import { toIsoText } from "../utils/dates.js";
+import { logger } from "../utils/logger.js";
 
 export interface LearningServiceDeps {
   query: QueryExecutor["query"];
@@ -85,7 +102,8 @@ export async function assertCohortAccess(
         SELECT id, created_at,
                (SELECT ${cohortCourseMetaSql("c")} FROM cohorts c
                 WHERE c.id = enrollments.cohort_id) AS course_meta_json
-        FROM enrollments WHERE participant_id = $1 AND cohort_id = $2
+        FROM enrollments
+        WHERE participant_id = $1 AND cohort_id = $2 AND status <> 'withdrawn'
       `,
       [user.id, cohortId]
     );
@@ -202,7 +220,7 @@ export async function getMyCohorts(user: AuthenticatedRequestUser) {
                e.status AS enrollment_status, e.progress_percent
         FROM enrollments e
         INNER JOIN cohorts c ON c.id = e.cohort_id
-        WHERE e.participant_id = $1
+        WHERE e.participant_id = $1 AND e.status <> 'withdrawn'
         ORDER BY c.start_date DESC
       `,
       [user.id]
@@ -389,9 +407,9 @@ export async function createSession(
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
   await notifyUsers(query, await listCohortLearnerIds(query, input.cohortId), {
-    title: `New session: ${input.title}`,
+    title: `New live class: ${input.title}`,
     body: `${input.date.slice(0, 10)}, ${input.startTime} to ${input.endTime}${
-      booking ? ". Open Live Sessions to book your place." : ""
+      booking ? ". Open Live Classes to book your place." : ""
     }`,
     category: "Training",
     link: "/applicant/sessions",
@@ -415,8 +433,16 @@ export async function updateSession(
   }
 ) {
   const { query } = getDeps();
-  const existingRes = await query<{ id: string; cohort_id: string; title: string }>(
-    "SELECT id, cohort_id, title FROM training_sessions WHERE id = $1",
+  const existingRes = await query<{
+    id: string;
+    cohort_id: string;
+    title: string;
+    date: string;
+    start_time: string;
+    end_time: string;
+  }>(
+    `SELECT id, cohort_id, title, date::text AS date, start_time, end_time
+     FROM training_sessions WHERE id = $1`,
     [sessionId]
   );
   const session = existingRes.rows[0];
@@ -432,7 +458,7 @@ export async function updateSession(
 
   const updated = await query(
     `
-      UPDATE training_sessions
+      UPDATE training_sessions ts
       SET title = COALESCE($1, title),
           date = COALESCE($2, date),
           start_time = COALESCE($3, start_time),
@@ -443,7 +469,8 @@ export async function updateSession(
           reschedule_reason = COALESCE($8, reschedule_reason),
           updated_at = NOW()
       WHERE id = $9
-      RETURNING *
+      RETURNING ts.*, ts.date::text AS day,
+                (ts.status IN ('scheduled', 'rescheduled') AND ${classEndSql("ts")} > NOW()) AS to_come
     `,
     [
       patch.title ?? null,
@@ -466,19 +493,29 @@ export async function updateSession(
     ids: [session.id],
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
-  if (patch.status === "cancelled" || patch.status === "rescheduled") {
+  const { day, to_come: toCome, ...saved } = (updated.rows[0] ?? {}) as Record<string, unknown>;
+  // Learners are told about every new time, also when staff only edit the date or the hours.
+  const moved =
+    Boolean(toCome) &&
+    (day !== session.date ||
+      saved.start_time !== session.start_time ||
+      saved.end_time !== session.end_time);
+  if (patch.status === "cancelled" || patch.status === "rescheduled" || moved) {
     const title = patch.title ?? session.title;
+    const reason = patch.rescheduleReason?.trim();
     await notifyUsers(query, await listCohortLearnerIds(query, session.cohort_id), {
-      title: `Session ${patch.status}: ${title}`,
+      title:
+        patch.status === "cancelled" ? `Class cancelled: ${title}` : `Class moved: ${title}`,
       body:
-        patch.rescheduleReason?.trim() ||
-        "Open Live Sessions to see the latest details.",
+        patch.status === "cancelled"
+          ? reason || "This class will not take place."
+          : `New time: ${day}, ${saved.start_time} to ${saved.end_time}.${reason ? ` ${reason}` : ""}`,
       category: "Training",
       link: "/applicant/sessions",
     });
   }
 
-  return updated.rows[0];
+  return saved;
 }
 
 export async function getSessionAttendance(
@@ -1099,17 +1136,14 @@ export async function completeMaterial(
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
 
-  // Phase 10: Check automated course completion & certificate issuance rules
-  const completionCheck = await evaluateCourseCompletionRules(user.id, mat.cohort_id).catch(
-    () => null
-  );
+  const completionCheck = await checkCourseFinished(user.id, mat.cohort_id);
 
   return {
     materialId: mat.id,
     completed: true,
     progressPercent,
     courseCompleted: completionCheck?.eligible ?? false,
-    certificateIssued: Boolean(completionCheck?.certificate),
+    certificateIssued: completionCheck?.certificate?.status === "issued",
   };
 }
 
@@ -1137,7 +1171,7 @@ function mapAssignmentRow(row: Record<string, unknown>) {
     maxFileSizeMb: Number(row.max_file_size_mb ?? 15),
     maxAttempts: Number(row.max_attempts ?? 2),
     latePolicy: String(row.late_policy ?? "allow_with_flag"),
-    rubric: Array.isArray(row.rubric_json) ? row.rubric_json : [],
+    rubric: assignmentGuide(row.rubric_json, row.max_score),
     resourceUrl: row.resource_url ? String(row.resource_url) : null,
     starterFiles: Array.isArray(row.starter_files_json) ? row.starter_files_json : [],
     submissionCount: Number(row.submission_count ?? 0),
@@ -1227,7 +1261,7 @@ export async function createAssignment(
       input.maxFileSizeMb ?? 15,
       input.maxAttempts ?? 2,
       input.latePolicy ?? "allow_with_flag",
-      JSON.stringify(input.rubric ?? []),
+      JSON.stringify(savedAssignmentGuide(input.rubric, input.maxScore)),
       input.resourceUrl?.trim() || null,
       JSON.stringify(input.starterFiles ?? []),
       user.id,
@@ -1278,8 +1312,13 @@ export async function updateAssignment(
 ) {
   const { query } = getDeps();
 
-  const existing = await query<{ id: string; cohort_id: string }>(
-    "SELECT id, cohort_id FROM assignments WHERE id = $1",
+  const existing = await query<{
+    id: string;
+    cohort_id: string;
+    rubric_json: unknown;
+    max_score: number | null;
+  }>(
+    "SELECT id, cohort_id, rubric_json, max_score FROM assignments WHERE id = $1",
     [assignmentId]
   );
   const assign = existing.rows[0];
@@ -1345,8 +1384,15 @@ export async function updateAssignment(
     params.push(input.latePolicy);
     sets.push(`late_policy = $${params.length}`);
   }
-  if (input.rubric !== undefined) {
-    params.push(JSON.stringify(input.rubric));
+  if (input.rubric !== undefined || input.maxScore !== undefined) {
+    params.push(
+      JSON.stringify(
+        savedAssignmentGuide(
+          input.rubric ?? assign.rubric_json,
+          input.maxScore ?? Number(assign.max_score ?? 100)
+        )
+      )
+    );
     sets.push(`rubric_json = $${params.length}::jsonb`);
   }
   if (input.resourceUrl !== undefined) {
@@ -1485,6 +1531,25 @@ export async function listAssignmentSubmissions(
   }));
 }
 
+function assertSubmissionFile(
+  file: { file_name?: string; size_bytes?: number },
+  allowedTypes: string[] | null,
+  maxSizeMb: number | null
+): void {
+  const plain = (ext: string) => {
+    const clean = ext.replace(/^\./, "").trim().toLowerCase();
+    return clean === "jpeg" ? "jpg" : clean;
+  };
+  const allowed = (allowedTypes ?? []).map(plain).filter(Boolean);
+  const extension = plain((file.file_name ?? "").split(".").pop() ?? "");
+  if (allowed.length > 0 && file.file_name && !allowed.includes(extension)) {
+    throw new ValidationError(`Please attach one of these file types: ${allowed.join(", ")}.`);
+  }
+  if (maxSizeMb && Number(file.size_bytes ?? 0) > maxSizeMb * 1024 * 1024) {
+    throw new ValidationError(`The file is too big. The limit is ${maxSizeMb} MB.`);
+  }
+}
+
 export async function submitAssignment(
   user: AuthenticatedRequestUser,
   assignmentId: string,
@@ -1497,22 +1562,42 @@ export async function submitAssignment(
     due_date: string | Date;
     late_policy: string;
     max_attempts: number;
+    submission_format: string | null;
+    allowed_file_types: string[] | null;
+    max_file_size_mb: number | null;
   }>(
-    "SELECT id, cohort_id, due_date, late_policy, max_attempts FROM assignments WHERE id = $1",
+    `SELECT id, cohort_id, due_date, late_policy, max_attempts,
+            submission_format, allowed_file_types, max_file_size_mb
+     FROM assignments WHERE id = $1`,
     [assignmentId]
   );
   const assign = assignRes.rows[0];
   if (!assign) throw new NotFoundError("Assignment not found");
   await assertCohortAccess(user, assign.cohort_id);
 
+  const format = assign.submission_format ?? "text_or_file";
+  if (!input.textResponse && !input.documentId) {
+    throw new ValidationError("Write your answer or attach a file first.");
+  }
+  if (format === "file_only" && !input.documentId) {
+    throw new ValidationError("Attach a file for this assignment.");
+  }
+  if (format === "text_only" && !input.textResponse) {
+    throw new ValidationError("Write your answer for this assignment.");
+  }
   if (input.documentId) {
-    const docRes = await query<{ id: string }>(
-      "SELECT id FROM uploaded_documents WHERE id = $1 AND owner_id = $2",
+    if (format === "text_only") {
+      throw new ValidationError("This assignment accepts a written answer only.");
+    }
+    const docRes = await query<{ id: string; file_name?: string; size_bytes?: number }>(
+      "SELECT id, file_name, size_bytes FROM uploaded_documents WHERE id = $1 AND owner_id = $2",
       [input.documentId, user.id]
     );
-    if (docRes.rows.length === 0) {
+    const doc = docRes.rows[0];
+    if (!doc) {
       throw new ForbiddenError("Attached document does not belong to you");
     }
+    assertSubmissionFile(doc, assign.allowed_file_types, assign.max_file_size_mb);
   }
 
   const isLate = Date.now() > new Date(assign.due_date).getTime();
@@ -1522,11 +1607,14 @@ export async function submitAssignment(
   const status =
     isLate && assign.late_policy !== "allow_without_penalty" ? "late" : "submitted";
 
-  const existingSub = await query<{ attempt_number: number }>(
-    "SELECT attempt_number FROM submissions WHERE assignment_id = $1 AND participant_id = $2",
+  const existingSub = await query<{ attempt_number: number; status: string }>(
+    "SELECT attempt_number, status::text AS status FROM submissions WHERE assignment_id = $1 AND participant_id = $2",
     [assign.id, user.id]
   );
   const prevAttempts = Number(existingSub.rows[0]?.attempt_number ?? 0);
+  if (existingSub.rows[0]?.status === "graded") {
+    throw new ValidationError("This assignment is already graded, so it cannot be changed.");
+  }
   if (prevAttempts >= Number(assign.max_attempts ?? 2)) {
     throw new ValidationError(
       `Maximum submission attempts (${assign.max_attempts}) reached`
@@ -1545,14 +1633,25 @@ export async function submitAssignment(
             attempt_number = submissions.attempt_number + 1,
             is_late = EXCLUDED.is_late,
             submitted_at = NOW(),
-            text_response = COALESCE(EXCLUDED.text_response, submissions.text_response)
+            text_response = COALESCE(EXCLUDED.text_response, submissions.text_response),
+            -- The old score was for the old work. The teacher's comment stays.
+            score = NULL, rubric_scores_json = DEFAULT, graded_by = NULL, graded_at = NULL
+        WHERE submissions.attempt_number < $6 AND submissions.status <> 'graded'
         RETURNING *
       `,
-      [assign.id, user.id, status, isLate, input.textResponse ?? null]
+      [
+        assign.id,
+        user.id,
+        status,
+        isLate,
+        input.textResponse ?? null,
+        Number(assign.max_attempts ?? 2),
+      ]
     );
 
     const sub = res.rows[0];
-    if (sub && input.documentId) {
+    if (!sub) throw new ConflictError("Your work was just sent or graded. Reload the page.");
+    if (input.documentId) {
       await tx.query(
         "UPDATE uploaded_documents SET submission_id = $1 WHERE id = $2 AND owner_id = $3",
         [sub.id, input.documentId, user.id]
@@ -1567,6 +1666,7 @@ export async function submitAssignment(
     scope: "cohort",
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
+  await checkCourseFinished(user.id, assign.cohort_id);
 
   return submission;
 }
@@ -1653,6 +1753,7 @@ export async function gradeSubmission(
     scope: "cohort",
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
+  if (nextStatus === "graded") await checkCourseFinished(sub.participant_id, sub.cohort_id);
 
   return updated.rows[0];
 }
@@ -1668,7 +1769,7 @@ export async function listAssessments(
   await assertCohortAccess(user, cohortId);
   const { query } = getDeps();
 
-  if (user.role === "participant") {
+  if (user.role === "participant" || user.role === "applicant") {
     const res = await query(
       `
         SELECT id, participant_id, cohort_id, evaluator_id, date, scores, notes, created_at
@@ -1710,6 +1811,13 @@ export async function createAssessment(
 ) {
   await assertCohortAccess(user, input.cohortId);
   const { query } = getDeps();
+  const enrolled = await query<{ course_title: string }>(
+    `SELECT ${cohortTitleSql("c")} AS course_title
+     FROM enrollments e INNER JOIN cohorts c ON c.id = e.cohort_id
+     WHERE e.participant_id = $1 AND e.cohort_id = $2 AND e.status <> 'withdrawn'`,
+    [input.participantId, input.cohortId]
+  );
+  if (!enrolled.rows[0]) throw new ValidationError("This learner is not in this class.");
   const res = await query(
     `
       INSERT INTO assessments (participant_id, cohort_id, evaluator_id, date, scores, notes)
@@ -1725,20 +1833,46 @@ export async function createAssessment(
       input.notes ?? null,
     ]
   );
+  await notifyUsers(query, [input.participantId], {
+    title: "Your teacher marked your skills",
+    body: `See how you are doing in "${enrolled.rows[0].course_title}".`,
+    category: "Training",
+    link: "/applicant/skills",
+  });
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${input.participantId}`],
+    entity: "community",
+    scope: "user",
+  });
   return res.rows[0];
 }
 
 export async function listCertificates(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
-  if (user.role === "participant") {
+  if (user.role === "participant" || user.role === "applicant") {
     const res = await query(
       "SELECT * FROM certificates WHERE participant_id = $1 ORDER BY created_at DESC",
       [user.id]
     );
     return res.rows;
   }
+  const seesAll = user.role === "admin" || user.role === "super_admin";
   const res = await query(
-    "SELECT * FROM certificates ORDER BY created_at DESC LIMIT 200"
+    `
+      SELECT cert.*
+      FROM certificates cert
+      INNER JOIN cohorts c ON c.id = cert.cohort_id
+      INNER JOIN program_activities pa ON pa.id = c.activity_id
+      WHERE $1::boolean
+         OR pa.program_id = ANY($2::uuid[])
+         OR EXISTS (
+           SELECT 1 FROM cohort_mentors cm
+           WHERE cm.cohort_id = c.id AND cm.mentor_id = $3
+         )
+      ORDER BY cert.created_at DESC
+      LIMIT 200
+    `,
+    [seesAll, user.assignedProgramIds, user.id]
   );
   return res.rows;
 }
@@ -1790,8 +1924,9 @@ export async function issueCertificate(
     `
       UPDATE certificates
       SET status = 'issued',
-          issued_at = NOW(),
-          verification_code = $1
+          issued_at = COALESCE(issued_at, NOW()),
+          -- A code the learner may have shared already must keep working.
+          verification_code = CASE WHEN status = 'issued' THEN verification_code ELSE $1 END
       WHERE id = $2
       RETURNING *
     `,
@@ -1799,14 +1934,20 @@ export async function issueCertificate(
   );
 
   await notifyUsers(query, [cert.participant_id], CERTIFICATE_ISSUED_NOTICE);
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${cert.participant_id}`],
+    entity: "learning",
+    scope: "user",
+    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+  });
 
   return updated.rows[0];
 }
 
+/** One answer per learner and class. Sending it again replaces the first one. */
 export async function submitSessionFeedback(
   user: AuthenticatedRequestUser,
   input: {
-    cohortId: string;
     sessionId: string;
     rating: number;
     wentWell: string;
@@ -1814,27 +1955,70 @@ export async function submitSessionFeedback(
     anonymous: boolean;
   }
 ) {
-  await assertCohortAccess(user, input.cohortId);
-  const { query } = getDeps();
-  const res = await query(
+  if (user.role !== "participant" && user.role !== "applicant") {
+    throw new ForbiddenError("Only learners can do this");
+  }
+  const { query, transaction } = getDeps();
+  const found = await query<{
+    cohort_id: string;
+    status: string;
+    over: boolean;
+    attendance: string | null;
+  }>(
     `
-      INSERT INTO session_feedback (
-        participant_id, cohort_id, session_id, rating, went_well, could_improve, anonymous
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
-      RETURNING id, cohort_id, session_id, rating, went_well, could_improve, anonymous, created_at
+      SELECT ts.cohort_id, ts.status::text AS status,
+             (ts.status = 'completed' OR ${classEndSql("ts")} <= NOW()) AS over,
+             (SELECT ar.status::text FROM attendance_records ar
+              WHERE ar.session_id = ts.id AND ar.participant_id = $2) AS attendance
+      FROM training_sessions ts WHERE ts.id = $1
     `,
-    [
-      user.id,
-      input.cohortId,
-      input.sessionId,
-      input.rating,
-      input.wentWell,
-      input.couldImprove,
-      input.anonymous,
-    ]
+    [input.sessionId, user.id]
   );
-  return res.rows[0];
+  const cls = found.rows[0];
+  if (!cls) throw new NotFoundError("Class not found");
+  await assertCohortAccess(user, cls.cohort_id);
+  if (cls.status === "cancelled" || !cls.over) {
+    throw new ConflictError("You can say what you think after the class.");
+  }
+  if (cls.attendance === "absent" || cls.attendance === "excused") {
+    throw new ConflictError("Only learners who were in the class can do this.");
+  }
+  const saved = await transaction(async (tx) => {
+    // Two taps at once must not give two answers.
+    await tx.query(
+      "SELECT id FROM enrollments WHERE participant_id = $1 AND cohort_id = $2 FOR UPDATE",
+      [user.id, cls.cohort_id]
+    );
+    await tx.query("DELETE FROM session_feedback WHERE participant_id = $1 AND session_id = $2", [
+      user.id,
+      input.sessionId,
+    ]);
+    const res = await tx.query(
+      `
+        INSERT INTO session_feedback (
+          participant_id, cohort_id, session_id, rating, went_well, could_improve, anonymous
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING id, cohort_id, session_id, rating, went_well, could_improve, anonymous, created_at
+      `,
+      [
+        user.id,
+        cls.cohort_id,
+        input.sessionId,
+        input.rating,
+        input.wentWell,
+        input.couldImprove,
+        input.anonymous,
+      ]
+    );
+    return res.rows[0];
+  });
+  realtimeService.broadcastInvalidation({
+    rooms: [`user:${user.id}`, `cohort:${cls.cohort_id}`, `staff-cohort:${cls.cohort_id}`],
+    entity: "community",
+    scope: "cohort",
+  });
+  return saved;
 }
 
 /**
@@ -1847,6 +2031,9 @@ export async function listSessionFeedback(
   cohortId: string
 ) {
   await assertCohortAccess(user, cohortId);
+  if (user.role === "participant" || user.role === "applicant") {
+    throw new ForbiddenError("Only teachers can read the feedback of a class");
+  }
   const { query } = getDeps();
   const res = await query<{
     id: string;
@@ -1915,14 +2102,51 @@ export async function listAnnouncements(
     await assertCohortAccess(user, cohortId);
   }
   const { query } = getDeps();
-  const res = cohortId
-    ? await query(
-        "SELECT * FROM announcements WHERE cohort_id = $1 OR audience = 'all_participants' ORDER BY published_at DESC",
-        [cohortId]
-      )
-    : await query(
-        "SELECT * FROM announcements ORDER BY published_at DESC LIMIT 100"
-      );
+  const isLearner = user.role === "applicant" || user.role === "participant";
+  const seesAll = user.role === "admin" || user.role === "super_admin";
+  let cohortIds: string[] = [];
+  let programIds = user.assignedProgramIds;
+  if (isLearner || user.role === "mentor") {
+    const mine = await query<{ cohort_id: string; program_id: string }>(
+      `
+        SELECT c.id AS cohort_id, pa.program_id
+        FROM cohorts c
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        WHERE EXISTS (SELECT 1 FROM enrollments e
+                      WHERE e.cohort_id = c.id AND e.participant_id = $1 AND e.status <> 'withdrawn')
+           OR EXISTS (SELECT 1 FROM cohort_mentors cm WHERE cm.cohort_id = c.id AND cm.mentor_id = $1)
+      `,
+      [user.id]
+    );
+    cohortIds = mine.rows.map((r) => r.cohort_id);
+    programIds = mine.rows.map((r) => r.program_id);
+  }
+  // Program staff see every classroom of their program; learners and mentors only their own.
+  const wholeProgram = !isLearner && user.role !== "mentor";
+  const res = await query(
+    `
+      SELECT an.*, p.name AS program_name,
+             CASE WHEN c.id IS NOT NULL THEN ${cohortTitleSql("c")} END AS cohort_name,
+             CONCAT(u.first_name, ' ', u.last_name) AS author_name
+      FROM announcements an
+      LEFT JOIN cohorts c ON c.id = an.cohort_id
+      LEFT JOIN program_activities pa ON pa.id = c.activity_id
+      LEFT JOIN programs p ON p.id = COALESCE(an.program_id, pa.program_id)
+      LEFT JOIN users u ON u.id = an.author_id
+      WHERE ($1::uuid IS NULL OR an.cohort_id = $1::uuid OR an.cohort_id IS NULL)
+        AND ($2::boolean OR an.audience <> 'staff')
+        AND (
+          $3::boolean
+          OR (an.cohort_id IS NULL AND an.program_id IS NULL)
+          OR an.cohort_id = ANY($4::uuid[])
+          OR ((an.cohort_id IS NULL OR $6::boolean)
+              AND COALESCE(an.program_id, pa.program_id) = ANY($5::uuid[]))
+        )
+      ORDER BY an.published_at DESC
+      LIMIT 200
+    `,
+    [cohortId ?? null, !isLearner, seesAll, cohortIds, programIds, wholeProgram]
+  );
   return res.rows;
 }
 
@@ -1968,29 +2192,61 @@ export async function createAnnouncement(
     ]
   );
 
-  const rooms = input.cohortId
-    ? [`cohort:${input.cohortId}`]
-    : ["role:participant", "role:mentor"];
+  const forStaff = input.audience === "staff";
+  const target = [input.cohortId ?? null, input.programId ?? null];
+  const recipients = forStaff
+    ? await query<{ id: string }>(
+        `
+          SELECT DISTINCT m.mentor_id AS id
+          FROM cohort_mentors m
+          INNER JOIN cohorts c ON c.id = m.cohort_id
+          INNER JOIN program_activities pa ON pa.id = c.activity_id
+          WHERE ($1::uuid IS NULL OR c.id = $1::uuid)
+            AND ($2::uuid IS NULL OR pa.program_id = $2::uuid)
+        `,
+        target
+      )
+    : await query<{ id: string }>(
+        // One classroom: its learners. One program: its learners and people who applied.
+        // Neither: every learner, also those without a course yet.
+        `
+          SELECT u.id
+          FROM users u
+          WHERE u.status = 'active' AND u.role IN ('applicant', 'participant')
+            AND (
+              ($1::uuid IS NULL AND $2::uuid IS NULL)
+              OR EXISTS (
+                SELECT 1 FROM enrollments e
+                INNER JOIN cohorts c ON c.id = e.cohort_id
+                INNER JOIN program_activities pa ON pa.id = c.activity_id
+                WHERE e.participant_id = u.id AND e.status <> 'withdrawn'
+                  AND ($1::uuid IS NULL OR c.id = $1::uuid)
+                  AND ($2::uuid IS NULL OR pa.program_id = $2::uuid)
+              )
+              OR ($1::uuid IS NULL AND EXISTS (
+                SELECT 1 FROM applications a
+                WHERE a.applicant_id = u.id AND a.program_id = $2::uuid
+                  AND a.status NOT IN ('draft', 'withdrawn', 'rejected')
+              ))
+            )
+        `,
+        target
+      );
+  const toEveryone = !input.cohortId && !input.programId;
   realtimeService.broadcastInvalidation({
-    rooms,
+    rooms: [
+      `user:${user.id}`,
+      "role:admin",
+      "role:super_admin",
+      ...(toEveryone
+        ? ["role:mentor", ...(forStaff ? [] : ["role:applicant", "role:participant"])]
+        : recipients.rows.map((r) => `user:${r.id}`)),
+      ...(input.cohortId ? [`cohort:${input.cohortId}`] : []),
+    ],
     entity: "learning",
     scope: "cohort",
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
-
-  const forStaff = input.audience === "staff";
-  const recipients = await query<{ id: string }>(
-    `
-      SELECT DISTINCT ${forStaff ? "m.mentor_id" : "m.participant_id"} AS id
-      FROM ${forStaff ? "cohort_mentors" : "enrollments"} m
-      INNER JOIN cohorts c ON c.id = m.cohort_id
-      INNER JOIN program_activities pa ON pa.id = c.activity_id
-      WHERE ($1::uuid IS NULL OR c.id = $1::uuid)
-        AND ($2::uuid IS NULL OR pa.program_id = $2::uuid)
-        ${forStaff ? "" : "AND m.status = 'active'"}
-    `,
-    [input.cohortId ?? null, input.programId ?? null]
-  );
   await notifyUsers(
     query,
     recipients.rows.map((r) => r.id),
@@ -2021,7 +2277,7 @@ export async function listDirectMessages(user: AuthenticatedRequestUser) {
       LEFT JOIN users r ON r.id = dm.recipient_id
       WHERE dm.sender_id = $1 OR dm.recipient_id = $1
       ORDER BY dm.created_at DESC
-      LIMIT 250
+      LIMIT 500
     `,
     [user.id]
   );
@@ -2046,9 +2302,30 @@ export async function listMessageContacts(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
 
   if (user.role === "applicant" || user.role === "participant") {
-    const [adminsRes, mentorsRes] = await Promise.all([
+    const [teamRes, adminsRes, mentorsRes] = await Promise.all([
       query<Record<string, unknown>>(
         `
+          SELECT id, CONCAT(first_name, ' ', last_name) AS name, email, role::text AS role,
+                 'Songa Scholars Foundation' AS context_label
+          FROM users
+          WHERE role IN ('admin', 'super_admin') AND status = 'active'
+          ORDER BY (role = 'admin') DESC, first_name ASC
+        `
+      ),
+      query<Record<string, unknown>>(
+        // Staff of the learner's own programs. Someone with no course or application
+        // yet may ask either program a question before choosing.
+        `
+          WITH my_programs AS (
+            SELECT act.program_id
+            FROM enrollments e
+            INNER JOIN cohorts c ON c.id = e.cohort_id
+            INNER JOIN program_activities act ON act.id = c.activity_id
+            WHERE e.participant_id = $1 AND e.status <> 'withdrawn'
+            UNION
+            SELECT a.program_id FROM applications a
+            WHERE a.applicant_id = $1 AND a.status NOT IN ('draft', 'withdrawn', 'rejected')
+          )
           SELECT DISTINCT u.id,
                  CONCAT(u.first_name, ' ', u.last_name) AS name,
                  u.email,
@@ -2059,8 +2336,13 @@ export async function listMessageContacts(user: AuthenticatedRequestUser) {
           LEFT JOIN programs p ON p.id = pa.program_id
           WHERE u.role IN ('coordinator', 'manager')
             AND u.status = 'active'
+            AND (
+              pa.program_id IN (SELECT program_id FROM my_programs)
+              OR NOT EXISTS (SELECT 1 FROM my_programs)
+            )
           ORDER BY context_label ASC, name ASC
-        `
+        `,
+        [user.id]
       ),
       query<Record<string, unknown>>(
         `
@@ -2068,12 +2350,12 @@ export async function listMessageContacts(user: AuthenticatedRequestUser) {
                  CONCAT(u.first_name, ' ', u.last_name) AS name,
                  u.email,
                  u.role::text AS role,
-                 c.name AS context_label
+                 ${cohortTitleSql("c")} AS context_label
           FROM enrollments e
           INNER JOIN cohort_mentors cm ON cm.cohort_id = e.cohort_id
           INNER JOIN cohorts c ON c.id = e.cohort_id
           INNER JOIN users u ON u.id = cm.mentor_id
-          WHERE e.participant_id = $1 AND u.status = 'active'
+          WHERE e.participant_id = $1 AND e.status <> 'withdrawn' AND u.status = 'active'
           ORDER BY name ASC
         `,
         [user.id]
@@ -2089,7 +2371,7 @@ export async function listMessageContacts(user: AuthenticatedRequestUser) {
       label: string;
     }> = [];
 
-    for (const row of [...adminsRes.rows, ...mentorsRes.rows]) {
+    for (const row of [...adminsRes.rows, ...mentorsRes.rows, ...teamRes.rows]) {
       const id = String(row.id);
       if (id === user.id || seen.has(id)) continue;
       seen.add(id);
@@ -2158,13 +2440,71 @@ export async function listMessageContacts(user: AuthenticatedRequestUser) {
     }));
   }
 
+  if (user.role === "mentor") {
+    // Learners in the mentor's classrooms, staff of those programs, and anyone already in a chat.
+    const res = await query<Record<string, unknown>>(
+      `
+        WITH mine AS (
+          SELECT cm.cohort_id, pa.program_id
+          FROM cohort_mentors cm
+          INNER JOIN cohorts c ON c.id = cm.cohort_id
+          INNER JOIN program_activities pa ON pa.id = c.activity_id
+          WHERE cm.mentor_id = $1
+        )
+        SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.email,
+               u.role::text AS role,
+               COALESCE(
+                 (
+                   SELECT ${cohortTitleSql("c")}
+                   FROM enrollments e
+                   INNER JOIN cohorts c ON c.id = e.cohort_id
+                   WHERE e.participant_id = u.id AND e.cohort_id IN (SELECT cohort_id FROM mine)
+                   LIMIT 1
+                 ),
+                 'Songa Scholars Foundation'
+               ) AS context_label
+        FROM users u
+        WHERE u.id <> $1 AND u.status = 'active'
+          AND (
+            EXISTS (
+              SELECT 1 FROM enrollments e
+              WHERE e.participant_id = u.id AND e.cohort_id IN (SELECT cohort_id FROM mine)
+            )
+            OR EXISTS (
+              SELECT 1 FROM program_staff_assignments psa
+              WHERE psa.user_id = u.id AND psa.program_id IN (SELECT program_id FROM mine)
+                AND u.role IN ('coordinator', 'manager')
+            )
+            OR EXISTS (
+              SELECT 1 FROM direct_messages dm
+              WHERE (dm.sender_id = u.id AND dm.recipient_id = $1)
+                 OR (dm.recipient_id = u.id AND dm.sender_id = $1)
+            )
+          )
+        ORDER BY name ASC
+        LIMIT 500
+      `,
+      [user.id]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name ?? "").trim() || String(r.email ?? ""),
+      email: String(r.email ?? ""),
+      role: String(r.role ?? ""),
+      label: String(r.context_label ?? ""),
+    }));
+  }
+
+  // Only administrators may look up everyone.
+  if (user.role !== "admin" && user.role !== "super_admin") return [];
+
   const allRes = await query<Record<string, unknown>>(
     `
       SELECT id, CONCAT(first_name, ' ', last_name) AS name, email, role::text AS role
       FROM users
       WHERE id != $1 AND status = 'active'
       ORDER BY first_name ASC
-      LIMIT 200
+      LIMIT 500
     `,
     [user.id]
   );
@@ -2177,18 +2517,55 @@ export async function listMessageContacts(user: AuthenticatedRequestUser) {
   }));
 }
 
+/** Where each role reads its messages. Coordinator links are moved to their own portal by the page guard. */
+function messagesLink(recipientRole: string, senderId: string): string {
+  const page: Record<string, string> = {
+    applicant: "/applicant/messages",
+    participant: "/applicant/messages",
+    mentor: "/mentor/messages",
+    coordinator: "/coordinator/messages",
+    manager: "/manager/messages",
+    admin: "/admin/chats",
+    super_admin: "/super-admin/chats",
+  };
+  return `${page[recipientRole] ?? "/"}?with=${senderId}`;
+}
+
 export async function sendDirectMessage(
   user: AuthenticatedRequestUser,
-  input: { recipientId: string; subject: string; body: string }
+  input: { recipientId: string; subject?: string; body: string },
+  notice?: { title: string; link: string }
 ) {
   const { query } = getDeps();
+  const subject = input.subject?.trim() || "Message";
+  const recipientRes = await query<{ role: string }>(
+    "SELECT role::text AS role FROM users WHERE id = $1 AND status = 'active'",
+    [input.recipientId]
+  );
+  const recipientRole = recipientRes.rows[0]?.role;
+  if (!recipientRole || input.recipientId === user.id) {
+    throw new NotFoundError("This person cannot receive messages.");
+  }
+  if (user.role === "applicant" || user.role === "participant") {
+    const contacts = await listMessageContacts(user);
+    if (!contacts.some((contact) => contact.id === input.recipientId)) {
+      // Replying to someone who wrote first is always allowed.
+      const wroteFirst = await query(
+        "SELECT 1 FROM direct_messages WHERE sender_id = $1 AND recipient_id = $2 LIMIT 1",
+        [input.recipientId, user.id]
+      );
+      if (wroteFirst.rows.length === 0) {
+        throw new ForbiddenError("You can only write to the staff of your own program.");
+      }
+    }
+  }
   const res = await query<Record<string, unknown>>(
     `
       INSERT INTO direct_messages (sender_id, recipient_id, subject, body)
       VALUES ($1, $2, $3, $4)
       RETURNING *
     `,
-    [user.id, input.recipientId, input.subject.trim(), input.body.trim()]
+    [user.id, input.recipientId, subject, input.body.trim()]
   );
 
   // Create persistent notification for recipient so they are alerted immediately
@@ -2200,12 +2577,13 @@ export async function sendDirectMessage(
   await query(
     `
       INSERT INTO notifications (user_id, title, body, category, link)
-      VALUES ($1, $2, $3, 'Message', NULL)
+      VALUES ($1, $2, $3, 'Message', $4)
     `,
     [
       input.recipientId,
-      `New message from ${senderLabel}`,
-      `${input.subject.trim()}: ${input.body.trim().slice(0, 140)}`,
+      notice?.title ?? `New message from ${senderLabel}`,
+      input.body.trim().slice(0, 200),
+      notice?.link ?? messagesLink(recipientRole, user.id),
     ]
   ).catch(() => undefined);
 
@@ -2214,16 +2592,16 @@ export async function sendDirectMessage(
     SOCKET_EVENTS.NOTIFICATION_NEW,
     {
       category: "Message",
+      title: notice?.title ?? `New message from ${senderLabel}`,
       messageId: res.rows[0]?.id,
       senderName: senderLabel,
-      subject: input.subject.trim(),
+      subject,
     }
   );
   realtimeService.broadcastInvalidation({
     rooms: [`user:${input.recipientId}`, `user:${user.id}`],
-    entity: "learning",
-    scope: "cohort",
-    domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+    entity: "messages",
+    scope: "user",
   });
 
   return res.rows[0];
@@ -2249,6 +2627,39 @@ export async function markDirectMessageRead(
     [msg.id]
   );
   return updated.rows[0];
+}
+
+/** Marks everything one person sent me as read, with its notifications, and shows them the ticks. */
+export async function markConversationRead(user: AuthenticatedRequestUser, senderId: string) {
+  const { query } = getDeps();
+  const res = await query<{ id: string }>(
+    `
+      UPDATE direct_messages SET read_at = NOW()
+      WHERE recipient_id = $1 AND sender_id = $2 AND read_at IS NULL
+      RETURNING id
+    `,
+    [user.id, senderId]
+  );
+  if (res.rows.length > 0) {
+    await query(
+      `
+        UPDATE notifications SET read_at = NOW()
+        WHERE user_id = $1 AND category = 'Message' AND read_at IS NULL AND link = $2
+      `,
+      [user.id, messagesLink(user.role, senderId)]
+    );
+    realtimeService.broadcastInvalidation({
+      rooms: [`user:${senderId}`],
+      entity: "messages",
+      scope: "user",
+    });
+    realtimeService.broadcastInvalidation({
+      rooms: [`user:${user.id}`],
+      entity: "notifications",
+      scope: "user",
+    });
+  }
+  return { marked: res.rows.length };
 }
 
 // ============================================================================
@@ -2747,6 +3158,7 @@ export async function toggleLessonBookmark(
       "DELETE FROM lesson_bookmarks WHERE material_id = $1 AND participant_id = $2",
       [lesson.id, user.id]
     );
+    cacheService.invalidatePrefix(`learning:student:${user.id}`);
     return { lessonId: lesson.id, bookmarked: false };
   }
 
@@ -2754,6 +3166,7 @@ export async function toggleLessonBookmark(
     "INSERT INTO lesson_bookmarks (material_id, participant_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
     [lesson.id, user.id]
   );
+  cacheService.invalidatePrefix(`learning:student:${user.id}`);
   return { lessonId: lesson.id, bookmarked: true };
 }
 
@@ -2783,6 +3196,7 @@ export async function saveLessonNote(
     `,
     [lesson.id, user.id, content]
   );
+  cacheService.invalidatePrefix(`learning:student:${user.id}`);
 
   return {
     lessonId: lesson.id,
@@ -2795,6 +3209,72 @@ export async function saveLessonNote(
 // PHASE 10: AUTOMATED COURSE COMPLETION RULES & PUBLIC CERTIFICATE VERIFICATION
 // ============================================================================
 
+/** Runs after a learner's lesson, quiz or assignment. It never undoes the action that called it. */
+async function checkCourseFinished(participantId: string, cohortId: string) {
+  try {
+    return await evaluateCourseCompletionRules(participantId, cohortId);
+  } catch (err) {
+    logger.error({ err, cohortId }, "Failed to check if a course is finished");
+    return null;
+  }
+}
+
+/** Marks the course as finished and gives the certificate, once, also when two requests arrive together. */
+async function finishCourse(
+  participantId: string,
+  cohortId: string,
+  certificateTitle: string | null
+): Promise<{
+  justFinished: boolean;
+  justIssued: boolean;
+  certificate: Record<string, unknown> | null;
+}> {
+  return getDeps().transaction(async (tx) => {
+    const enrolment = await tx.query<{ status: string }>(
+      `SELECT status::text AS status FROM enrollments
+       WHERE participant_id = $1 AND cohort_id = $2 FOR UPDATE`,
+      [participantId, cohortId]
+    );
+    const justFinished = enrolment.rows[0]?.status === "active";
+    if (justFinished) {
+      await tx.query(
+        `UPDATE enrollments SET status = 'completed', progress_percent = 100
+         WHERE participant_id = $1 AND cohort_id = $2`,
+        [participantId, cohortId]
+      );
+    }
+    const found = await tx.query<Record<string, unknown>>(
+      `SELECT * FROM certificates WHERE participant_id = $1 AND cohort_id = $2
+       ORDER BY (status = 'issued') DESC, created_at ASC LIMIT 1`,
+      [participantId, cohortId]
+    );
+    const certificate = found.rows[0] ?? null;
+    if (!certificateTitle || certificate?.status === "issued") {
+      return { justFinished, justIssued: false, certificate };
+    }
+    const code = `SONGA-${new Date().getFullYear()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const saved = certificate
+      ? await tx.query<Record<string, unknown>>(
+          `UPDATE certificates SET status = 'issued', issued_at = COALESCE(issued_at, NOW())
+           WHERE id = $1 RETURNING *`,
+          [certificate.id]
+        )
+      : await tx.query<Record<string, unknown>>(
+          `INSERT INTO certificates (
+             participant_id, cohort_id, title, issued_at, status, verification_code
+           )
+           VALUES ($1, $2, $3, NOW(), 'issued', $4)
+           RETURNING *`,
+          [participantId, cohortId, certificateTitle, code]
+        );
+    return { justFinished, justIssued: true, certificate: saved.rows[0] ?? null };
+  });
+}
+
+/**
+ * Checks if a learner finished a course and, if so, gives the certificate straight away.
+ * Work a teacher still has to mark is waited for, so a certificate never comes before a failing mark.
+ */
 export async function evaluateCourseCompletionRules(
   participantId: string,
   cohortId: string
@@ -2804,7 +3284,7 @@ export async function evaluateCourseCompletionRules(
   // Resolve cohort, activity, program, and course completionRules
   const metaRes = await query<Record<string, unknown>>(
     `
-      SELECT c.id AS cohort_id, c.name AS cohort_name, c.activity_id,
+      SELECT c.id AS cohort_id, ${cohortTitleSql("c")} AS cohort_name, c.activity_id,
              pa.program_id, p.name AS program_name,
              (
                SELECT o.course_meta_json
@@ -2831,7 +3311,11 @@ export async function evaluateCourseCompletionRules(
     minOverallScore: Number(rulesRaw.minOverallScore ?? 70),
   };
 
-  const [lessonsRes, quizzesRes, assignmentsRes, existingCertRes] = await Promise.all([
+  const [enrolmentRes, lessonsRes, quizzesRes, assignmentsRes, existingCertRes] = await Promise.all([
+    query<{ status: string }>(
+      "SELECT status::text AS status FROM enrollments WHERE participant_id = $1 AND cohort_id = $2",
+      [participantId, cohortId]
+    ),
     query<{ total: number; completed: number }>(
       `
         SELECT
@@ -2847,7 +3331,12 @@ export async function evaluateCourseCompletionRules(
       `,
       [cohortId, participantId]
     ),
-    query<{ total: number; passed_count: number; avg_pct: number | null }>(
+    query<{
+      total: number;
+      passed_count: number;
+      waiting_count: number;
+      avg_pct: number | null;
+    }>(
       `
         SELECT
           COUNT(*)::int AS total,
@@ -2857,6 +3346,16 @@ export async function evaluateCourseCompletionRules(
               WHERE qa.quiz_id = q.id AND qa.participant_id = $2 AND qa.passed = TRUE
             )
           )::int AS passed_count,
+          COUNT(*) FILTER (
+            WHERE EXISTS (
+              SELECT 1 FROM quiz_attempts qa
+              WHERE qa.quiz_id = q.id AND qa.participant_id = $2
+                AND qa.grading_status = 'pending_manual'
+            ) AND NOT EXISTS (
+              SELECT 1 FROM quiz_attempts qa
+              WHERE qa.quiz_id = q.id AND qa.participant_id = $2 AND qa.passed = TRUE
+            )
+          )::int AS waiting_count,
           ROUND(AVG((
             SELECT MAX(qa.percentage)
             FROM quiz_attempts qa
@@ -2868,7 +3367,12 @@ export async function evaluateCourseCompletionRules(
       `,
       [cohortId, participantId]
     ),
-    query<{ total: number; submitted_count: number; avg_pct: number | null }>(
+    query<{
+      total: number;
+      submitted_count: number;
+      waiting_count: number;
+      avg_pct: number | null;
+    }>(
       `
         SELECT
           COUNT(*)::int AS total,
@@ -2879,6 +3383,13 @@ export async function evaluateCourseCompletionRules(
                 AND s.status IN ('submitted', 'late', 'graded', 'under_review')
             )
           )::int AS submitted_count,
+          COUNT(*) FILTER (
+            WHERE EXISTS (
+              SELECT 1 FROM submissions s
+              WHERE s.assignment_id = a.id AND s.participant_id = $2
+                AND s.status IN ('submitted', 'late', 'under_review')
+            )
+          )::int AS waiting_count,
           ROUND(AVG((
             SELECT CASE WHEN a.max_score > 0 AND s.score IS NOT NULL
               THEN (s.score::numeric / a.max_score::numeric) * 100
@@ -2893,10 +3404,16 @@ export async function evaluateCourseCompletionRules(
       [cohortId, participantId]
     ),
     query<Record<string, unknown>>(
-      "SELECT * FROM certificates WHERE participant_id = $1 AND cohort_id = $2 LIMIT 1",
+      `SELECT * FROM certificates WHERE participant_id = $1 AND cohort_id = $2
+       ORDER BY (status = 'issued') DESC, created_at ASC LIMIT 1`,
       [participantId, cohortId]
     ),
   ]);
+
+  const enrolmentStatus = enrolmentRes.rows[0]?.status;
+  if (!enrolmentStatus || enrolmentStatus === "withdrawn") {
+    throw new ForbiddenError("You are not enrolled in this course");
+  }
 
   const totalLessons = Number(lessonsRes.rows[0]?.total ?? 0);
   const completedLessons = Number(lessonsRes.rows[0]?.completed ?? 0);
@@ -2933,74 +3450,59 @@ export async function evaluateCourseCompletionRules(
   const eligible =
     hasAnyContent && lessonsOk && quizzesOk && assignmentsOk && scoreOk;
 
+  const waitingQuizzes = rules.requireQuizzes ? Number(quizzesRes.rows[0]?.waiting_count ?? 0) : 0;
+  const waitingAssignments = rules.requireAssignments
+    ? Number(assignmentsRes.rows[0]?.waiting_count ?? 0)
+    : 0;
+  const waitingForTeacher =
+    hasAnyContent &&
+    lessonsOk &&
+    assignmentsOk &&
+    (!rules.requireQuizzes || passedQuizzes + waitingQuizzes >= totalQuizzes) &&
+    waitingQuizzes + waitingAssignments > 0;
+
   let certificate = existingCertRes.rows[0] ?? null;
+  let justIssued = false;
 
-  if (eligible) {
-    await query(
-      `
-        UPDATE enrollments
-        SET status = 'completed', progress_percent = 100
-        WHERE participant_id = $1 AND cohort_id = $2
-      `,
-      [participantId, cohortId]
+  if (eligible && !waitingForTeacher) {
+    const courseName = String(meta.cohort_name);
+    const outcome = await finishCourse(
+      participantId,
+      cohortId,
+      certificateEnabled ? `${courseName} — ${String(meta.program_name)}` : null
     );
+    certificate = outcome.certificate;
+    justIssued = outcome.justIssued;
 
-    if (certificateEnabled && !certificate) {
-      const year = new Date().getFullYear();
-      const rand = crypto.randomBytes(4).toString("hex").toUpperCase();
-      const verificationCode = `SONGA-${year}-${rand}`;
-      const certTitle = `${String(meta.cohort_name)} — ${String(meta.program_name)}`;
-
-      const inserted = await query<Record<string, unknown>>(
-        `
-          INSERT INTO certificates (
-            participant_id, cohort_id, title, issued_at, status, verification_code
-          )
-          VALUES ($1, $2, $3, NULL, 'pending', $4)
-          RETURNING *
-        `,
-        [participantId, cohortId, certTitle, verificationCode]
-      );
-      certificate = inserted.rows[0] ?? null;
-
+    if (justIssued) {
       await notifyUsers(query, [participantId], {
-        title: `Course completed: ${String(meta.cohort_name)}`,
-        body: "Your certificate is waiting for approval by the program team.",
-        category: "Certificate",
-        link: "/applicant/certificates",
+        ...CERTIFICATE_ISSUED_NOTICE,
+        body: `You finished ${courseName}. Open Certificates to download it.`,
       });
-      const staffRes = await query<{ id: string }>(
-        `
-          SELECT u.id
-          FROM program_staff_assignments psa
-          INNER JOIN users u ON u.id = psa.user_id
-          WHERE psa.program_id = $1 AND u.role = 'coordinator'
-        `,
-        [String(meta.program_id)]
-      );
-      await notifyUsers(
-        query,
-        staffRes.rows.map((r) => r.id),
-        {
-          title: "Certificate awaiting approval",
-          body: `A learner completed ${String(meta.cohort_name)}.`,
-          category: "Certificate",
-          link: "/coordinator/certificates",
-        }
-      );
+    } else if (outcome.justFinished) {
+      await notifyUsers(query, [participantId], {
+        title: `You finished ${courseName}`,
+        body: "Well done! You can open the lessons again at any time.",
+        category: "Training",
+        link: "/applicant/my-courses",
+      });
     }
-
-    realtimeService.broadcastInvalidation({
-      rooms: [`user:${participantId}`, `cohort:${cohortId}`],
-      entity: "learning",
-      scope: "cohort",
-      domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
-    });
+    // Only when something changed: pages reload on this signal and may ask again.
+    if (justIssued || outcome.justFinished) {
+      realtimeService.broadcastInvalidation({
+        rooms: [`user:${participantId}`, `cohort:${cohortId}`],
+        entity: "learning",
+        scope: "cohort",
+        domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
+      });
+    }
   }
 
   return {
     cohortId,
     eligible,
+    waitingForTeacher,
+    justIssued,
     certificateEnabled,
     rules,
     metrics: {
@@ -3067,7 +3569,7 @@ export async function verifyCertificateByCode(code: string) {
       SELECT cert.id, cert.verification_code, cert.status::text AS status,
              cert.title, cert.issued_at, cert.created_at,
              CONCAT(u.first_name, ' ', u.last_name) AS learner_name,
-             c.name AS cohort_name,
+             ${cohortTitleSql("c")} AS cohort_name,
              p.name AS program_name
       FROM certificates cert
       INNER JOIN users u ON u.id = cert.participant_id
@@ -3143,7 +3645,7 @@ export async function listAdminCertificatesQueue(user: AuthenticatedRequestUser)
         e.created_at AS enrolled_at,
         CONCAT(u.first_name, ' ', u.last_name) AS learner_name,
         u.email AS learner_email,
-        c.name AS cohort_name,
+        ${cohortTitleSql("c")} AS cohort_name,
         p.id AS program_id,
         p.name AS program_name,
         (SELECT COUNT(*)::int FROM learning_materials lm WHERE lm.cohort_id = c.id) AS total_lessons,
@@ -3177,7 +3679,9 @@ export async function listAdminCertificatesQueue(user: AuthenticatedRequestUser)
         cert.id AS certificate_id,
         cert.status::text AS certificate_status,
         cert.verification_code,
-        cert.issued_at
+        cert.issued_at,
+        ${cohortCourseMetaSql("c")}->>'certificateSignatoryName' AS signatory_name,
+        ${cohortCourseMetaSql("c")}->>'certificateSignatoryTitle' AS signatory_title
       FROM enrollments e
       INNER JOIN users u ON u.id = e.participant_id
       INNER JOIN cohorts c ON c.id = e.cohort_id
@@ -3185,6 +3689,7 @@ export async function listAdminCertificatesQueue(user: AuthenticatedRequestUser)
       INNER JOIN programs p ON p.id = pa.program_id
       LEFT JOIN certificates cert ON cert.participant_id = e.participant_id AND cert.cohort_id = e.cohort_id
       WHERE pa.program_id = ANY($1::uuid[])
+        AND (e.status <> 'withdrawn' OR cert.id IS NOT NULL)
       ORDER BY
         CASE
           WHEN cert.status = 'pending' THEN 1
@@ -3256,6 +3761,8 @@ export async function listAdminCertificatesQueue(user: AuthenticatedRequestUser)
       certificateStatus: certStatus,
       verificationCode: r.verification_code ? String(r.verification_code) : null,
       issuedAt: r.issued_at ? toIsoText(r.issued_at) : null,
+      signatoryName: String(r.signatory_name ?? "").trim() || null,
+      signatoryTitle: String(r.signatory_title ?? "").trim() || null,
       enrolledAt: toIsoText(r.enrolled_at),
     };
   });
@@ -3312,7 +3819,7 @@ export async function approveAndIssueLearnerCertificate(
   // Fetch cohort & program names
   const metaRes = await query<{ cohort_name: string; program_name: string }>(
     `
-      SELECT c.name AS cohort_name, p.name AS program_name
+      SELECT ${cohortTitleSql("c")} AS cohort_name, p.name AS program_name
       FROM cohorts c
       INNER JOIN program_activities pa ON pa.id = c.activity_id
       INNER JOIN programs p ON p.id = pa.program_id
@@ -3366,7 +3873,9 @@ export async function approveAndIssueLearnerCertificate(
     [participantId, cohortId]
   );
 
-  await notifyUsers(query, [participantId], CERTIFICATE_ISSUED_NOTICE);
+  if (!evaluation.justIssued) {
+    await notifyUsers(query, [participantId], CERTIFICATE_ISSUED_NOTICE);
+  }
   realtimeService.broadcastInvalidation({
     rooms: [`user:${participantId}`, `cohort:${cohortId}`],
     entity: "learning",
@@ -3413,6 +3922,13 @@ function strList(value: unknown): string[] {
     : [];
 }
 
+/** Large covers stored in the database are sent as a link, not inside every answer. */
+const COVER_URL_SQL = `CASE
+    WHEN m.id IS NULL THEN NULL
+    WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${process.env.BACKEND_PUBLIC_URL || "http://localhost:4000"}/api/v1/public/media/' || m.id::text || '/image'
+    ELSE m.url
+  END`;
+
 export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
   const cacheKey = `learning:student:${user.id}`;
   const cached = cacheService.get<Record<string, unknown>>(cacheKey);
@@ -3421,7 +3937,14 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
 
   // Batch 1: Programs, open catalog opportunities, student applications, student enrollments
-  const [programsRes, oppsRes, appsRes, enrollsRes] = await Promise.all([
+  const [consentRes, programsRes, oppsRes, appsRes, enrollsRes] = await Promise.all([
+    query<{ missing: boolean; date_of_birth: string | null }>(
+      `SELECT (u.date_of_birth > CURRENT_DATE - INTERVAL '18 years'
+               AND NOT ${guardianConsentSql("u.id")}) AS missing,
+              u.date_of_birth::text AS date_of_birth
+       FROM users u WHERE u.id = $1`,
+      [user.id]
+    ),
     query<Record<string, unknown>>(
       `SELECT id, slug, name, short_name, audience, description, mission, status::text AS status
        FROM programs
@@ -3432,15 +3955,11 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       `SELECT o.id, o.slug, o.title, o.program_id, o.activity_id, o.category,
               o.summary, o.description, o.eligibility, o.benefits, o.requirements,
               o.age_min, o.age_max, o.gender_focus::text AS gender_focus,
-              o.location, o.mode::text AS mode, o.deadline, o.status::text AS status,
+              o.location, o.mode::text AS mode, o.opens_at, o.deadline, o.status::text AS status,
               o.start_date,
               COALESCE(o.course_meta_json, '{}'::jsonb) AS course_meta_json,
               p.name AS program_name, p.short_name AS program_short_name, p.slug AS program_slug,
-              CASE
-                WHEN m.id IS NULL THEN NULL
-                WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${process.env.BACKEND_PUBLIC_URL || "http://localhost:4000"}/api/v1/public/media/' || m.id::text || '/image'
-                ELSE m.url
-              END AS cover_image_url,
+              ${COVER_URL_SQL} AS cover_image_url,
               (
                 SELECT c.id
                 FROM cohorts c
@@ -3448,11 +3967,16 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
                 ORDER BY
                   EXISTS (
                     SELECT 1 FROM enrollments me
-                    WHERE me.cohort_id = c.id AND me.participant_id = $1
+                    WHERE me.cohort_id = c.id AND me.participant_id = $1 AND me.status <> 'withdrawn'
                   ) DESC,
                   ${COURSE_COHORT_ORDER_SQL}
                 LIMIT 1
-              ) AS cohort_id
+              ) AS cohort_id,
+              EXISTS (
+                SELECT 1 FROM opportunity_waitlist w
+                INNER JOIN users me ON LOWER(me.email) = LOWER(w.email)
+                WHERE w.opportunity_id = o.id AND me.id = $1
+              ) AS asked_to_hear
        FROM opportunities o
        INNER JOIN programs p ON p.id = o.program_id
        LEFT JOIN media_items m ON m.id = o.cover_media_id
@@ -3469,7 +3993,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
               o.title AS opportunity_title, o.category AS opportunity_category,
               o.mode::text AS opportunity_mode, o.location AS opportunity_location,
               p.name AS program_name, p.short_name AS program_short_name,
-              m.url AS cover_image_url
+              ${COVER_URL_SQL} AS cover_image_url
        FROM applications a
        LEFT JOIN opportunities o ON o.id = a.opportunity_id
        LEFT JOIN programs p ON p.id = a.program_id
@@ -3482,16 +4006,20 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     query<Record<string, unknown>>(
       `SELECT e.id AS enrollment_id, e.cohort_id, e.status::text AS enrollment_status,
               e.progress_percent, e.created_at AS enrolled_at,
-              c.name AS cohort_name, c.start_date::text AS start_date, c.end_date::text AS end_date,
+              COALESCE(course.title, c.name) AS cohort_name,
+              c.start_date::text AS start_date, c.end_date::text AS end_date,
               c.location AS cohort_location, c.status::text AS cohort_status,
               pa.name AS activity_name, pa.description AS activity_description,
-              ${cohortCourseMetaSql("c")} AS course_meta_json,
+              course.id AS course_id, course.course_meta_json,
+              ${COVER_URL_SQL} AS cover_image_url,
               p.id AS program_id, p.name AS program_name, p.short_name AS program_short_name, p.slug AS program_slug
        FROM enrollments e
        INNER JOIN cohorts c ON c.id = e.cohort_id
        INNER JOIN program_activities pa ON pa.id = c.activity_id
        INNER JOIN programs p ON p.id = pa.program_id
-       WHERE e.participant_id = $1
+       LEFT JOIN opportunities course ON course.id = ${cohortCourseIdSql("c")}
+       LEFT JOIN media_items m ON m.id = course.cover_media_id
+       WHERE e.participant_id = $1 AND e.status <> 'withdrawn'
        ORDER BY e.created_at DESC`,
       [user.id]
     ),
@@ -3510,8 +4038,13 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       .filter((r) => metaOf(r)?.allowDownloads === false)
       .map((r) => String(r.cohort_id))
   );
-  const enrolledProgramIds = Array.from(
-    new Set(enrollsRes.rows.map((r) => String(r.program_id)))
+  const myProgramIds = Array.from(
+    new Set([
+      ...enrollsRes.rows.map((r) => String(r.program_id)),
+      ...appsRes.rows
+        .filter((a) => !["draft", "withdrawn", "rejected"].includes(String(a.status)))
+        .map((a) => String(a.program_id)),
+    ])
   );
 
   // Batch 2: Cohort mentors, sessions, materials + completions, assignments + submissions, quizzes + attempts, attendance, certificates, announcements, messages
@@ -3527,7 +4060,6 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     attendanceRes,
     certsRes,
     announcementsRes,
-    messagesRes,
   ] = await Promise.all([
     cohortIds.length > 0
       ? query<Record<string, unknown>>(
@@ -3544,7 +4076,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
           `SELECT ts.id, ts.cohort_id, ts.title, ts.date::text AS date,
                   ts.start_time, ts.end_time, ts.location, ts.meeting_link,
                   ts.status::text AS status, ts.reschedule_reason,
-                  c.name AS cohort_name,
+                  ${classStartSql("ts")} AS starts_at, ${classEndSql("ts")} AS ends_at,
+                  ${cohortTitleSql("c")} AS cohort_name,
                   CONCAT(u.first_name, ' ', u.last_name) AS trainer_name
            FROM training_sessions ts
            INNER JOIN cohorts c ON c.id = ts.cohort_id
@@ -3579,8 +4112,9 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       ? query<Record<string, unknown>>(
           `SELECT a.id, a.cohort_id, a.chapter_id, a.lesson_id, a.title, a.description, a.instructions, a.due_date, a.max_score,
                   a.submission_format, a.allowed_file_types, a.max_file_size_mb,
+                  a.max_attempts, a.late_policy, a.passing_score, a.resource_url, a.rubric_json,
                   COALESCE(a.starter_files_json, '[]'::jsonb) AS starter_files_json,
-                  a.created_at, c.name AS cohort_name
+                  a.created_at, ${cohortTitleSql("c")} AS cohort_name
            FROM assignments a
            INNER JOIN cohorts c ON c.id = a.cohort_id
            WHERE a.cohort_id = ANY($1::uuid[])
@@ -3589,17 +4123,22 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         )
       : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
     query<Record<string, unknown>>(
-      `SELECT id, assignment_id, text_response, score, feedback, status::text AS status,
-              submitted_at, graded_at
-       FROM submissions
-       WHERE participant_id = $1`,
+      `SELECT s.id, s.assignment_id, s.text_response, s.score, s.feedback, s.status::text AS status,
+              s.submitted_at, s.graded_at, s.attempt_number, s.feedback_document_id, s.rubric_scores_json,
+              (SELECT fd.file_name FROM uploaded_documents fd
+               WHERE fd.id = s.feedback_document_id) AS feedback_file_name,
+              (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', d.id, 'fileName', d.file_name, 'sizeBytes', d.size_bytes)
+                                         ORDER BY d.created_at DESC), '[]'::jsonb)
+               FROM uploaded_documents d WHERE d.submission_id = s.id) AS files
+       FROM submissions s
+       WHERE s.participant_id = $1`,
       [user.id]
     ),
     cohortIds.length > 0
       ? query<Record<string, unknown>>(
           `SELECT q.id, q.cohort_id, q.chapter_id, q.lesson_id, q.title, q.description, q.questions_json,
                   q.passing_score, q.max_attempts, q.time_limit_minutes,
-                  q.show_results_immediately, q.allow_answer_review, q.created_at, c.name AS cohort_name,
+                  q.show_results_immediately, q.allow_answer_review, q.created_at, ${cohortTitleSql("c")} AS cohort_name,
                   q.available_from, q.available_until,
                   (SELECT o.course_meta_json FROM opportunities o
                    WHERE o.id = ${cohortCourseIdSql("c")}) AS course_meta_json
@@ -3622,7 +4161,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     query<Record<string, unknown>>(
       `SELECT ar.id, ar.session_id, ar.status::text AS status, ar.note, ar.updated_at,
               ts.title AS session_title, ts.date::text AS session_date,
-              ts.cohort_id, c.name AS cohort_name
+              ts.cohort_id, ${cohortTitleSql("c")} AS cohort_name,
+              ${classMinutesSql("ts")} AS class_minutes
        FROM attendance_records ar
        INNER JOIN training_sessions ts ON ts.id = ar.session_id
        INNER JOIN cohorts c ON c.id = ts.cohort_id
@@ -3633,7 +4173,9 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     query<Record<string, unknown>>(
       `SELECT cert.id, cert.cohort_id, cert.verification_code, cert.status::text AS status,
               cert.issued_at, cert.created_at,
-              c.name AS cohort_name, p.name AS program_name
+              ${cohortTitleSql("c")} AS cohort_name, p.name AS program_name,
+              (SELECT o.course_meta_json FROM opportunities o
+               WHERE o.id = ${cohortCourseIdSql("c")}) AS course_meta_json
        FROM certificates cert
        INNER JOIN cohorts c ON c.id = cert.cohort_id
        INNER JOIN program_activities pa ON pa.id = c.activity_id
@@ -3645,34 +4187,31 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     query<Record<string, unknown>>(
       `SELECT an.id, an.program_id, an.cohort_id, an.title, an.body,
               an.audience::text AS audience, an.published_at,
-              c.name AS cohort_name, p.name AS program_name,
+              CASE WHEN c.id IS NOT NULL THEN ${cohortTitleSql("c")} END AS cohort_name,
+              p.name AS program_name,
               CONCAT(u.first_name, ' ', u.last_name) AS author_name
        FROM announcements an
        LEFT JOIN cohorts c ON c.id = an.cohort_id
        LEFT JOIN programs p ON p.id = an.program_id
        LEFT JOIN users u ON u.id = an.author_id
-       WHERE an.audience = 'all_participants'
-          OR (an.cohort_id IS NOT NULL AND an.cohort_id = ANY($1::uuid[]))
-          OR (an.program_id IS NOT NULL AND an.program_id = ANY($2::uuid[]) AND an.audience != 'staff')
+       WHERE an.audience <> 'staff'
+         AND (
+           -- From the Songa team to everyone
+           (an.cohort_id IS NULL AND an.program_id IS NULL)
+           -- To one classroom, or to a whole program the learner joined or applied to
+           OR an.cohort_id = ANY($1::uuid[])
+           OR (an.cohort_id IS NULL AND an.program_id = ANY($2::uuid[]))
+         )
        ORDER BY an.published_at DESC
-       LIMIT 60`,
-      [cohortIds, enrolledProgramIds]
-    ),
-    query<Record<string, unknown>>(
-      `SELECT dm.id, dm.sender_id, dm.recipient_id, dm.subject, dm.body, dm.read_at, dm.created_at,
-              CONCAT(s.first_name, ' ', s.last_name) AS sender_name,
-              CONCAT(r.first_name, ' ', r.last_name) AS recipient_name
-       FROM direct_messages dm
-       LEFT JOIN users s ON s.id = dm.sender_id
-       LEFT JOIN users r ON r.id = dm.recipient_id
-       WHERE dm.sender_id = $1 OR dm.recipient_id = $1
-       ORDER BY dm.created_at DESC
-       LIMIT 100`,
-      [user.id]
+       LIMIT 200`,
+      [cohortIds, myProgramIds]
     ),
   ]);
 
-  const completedMaterialIds = new Set(completionsRes.rows.map((c) => c.material_id));
+  const completedAtByMaterial = new Map(
+    completionsRes.rows.map((c) => [c.material_id, toIsoText(c.completed_at)])
+  );
+  const completedMaterialIds = new Set(completedAtByMaterial.keys());
   const submissionByAssignment = new Map(
     submissionsRes.rows.map((s) => [String(s.assignment_id), s])
   );
@@ -3845,6 +4384,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       isLocked: Boolean(m.is_locked ?? false),
       durationMinutes: m.duration_minutes ? Number(m.duration_minutes) : null,
       completed: completedMaterialIds.has(id),
+      completedAt: completedAtByMaterial.get(id) ?? null,
       bookmarked: bookmarkedLessonIds.has(id),
       personalNote: noteByLessonId.get(id) ?? "",
       resources: resourcesByLessonId.get(id) ?? [],
@@ -3854,6 +4394,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
 
   // Compute strict sequential session locking per cohort (Session N+1 unlocks only after Session N is completed)
   const lockedMaterialIds = new Set<string>();
+  const orderedMaterials: typeof rawMaterials = [];
   for (const cid of cohortIds) {
     const chs = chapters
       .filter((c) => c.cohortId === cid)
@@ -3881,9 +4422,11 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
 
     const locked = lockedLessonIds(ordered.map((m) => m.id), completedMaterialIds);
     for (const id of locked) lockedMaterialIds.add(id);
+    orderedMaterials.push(...ordered);
   }
 
-  const materials = rawMaterials.map((m) => {
+  // Lessons are sent in the order they are studied: by chapter, then by lesson number.
+  const materials = orderedMaterials.map((m) => {
     const isLocked = lockedMaterialIds.has(m.id);
     if (isLocked || expiredCohortIds.has(m.cohortId)) {
       // Keep the outline visible but never send content the learner may not open.
@@ -3912,6 +4455,10 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
 
   const assignments = assignmentsRes.rows.map((a) => {
     const sub = submissionByAssignment.get(String(a.id));
+    const maxAttempts = Number(a.max_attempts ?? 2);
+    const attemptsUsed = Number(sub?.attempt_number ?? 0);
+    const tooLate =
+      a.late_policy === "reject" && new Date(a.due_date as string | Date) < new Date();
     return {
       id: String(a.id),
       cohortId: String(a.cohort_id),
@@ -3923,21 +4470,44 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       instructions: a.instructions ? String(a.instructions) : "",
       dueDate: toIsoText(a.due_date),
       maxScore: Number(a.max_score ?? 100),
+      passingScore: Number(a.passing_score ?? 0),
+      resourceUrl: a.resource_url ? String(a.resource_url) : null,
+      // Work graded without a guide has no marks per part to explain.
+      rubric:
+        sub?.status === "graded" &&
+        Object.keys((sub.rubric_scores_json as Record<string, number>) ?? {}).length === 0
+          ? Array.isArray(a.rubric_json)
+            ? a.rubric_json
+            : []
+          : assignmentGuide(a.rubric_json, a.max_score),
       submissionFormat: String(a.submission_format ?? "text_or_file"),
       allowedFileTypes: Array.isArray(a.allowed_file_types)
         ? (a.allowed_file_types as unknown[]).map((v) => String(v))
         : ["pdf", "docx", "pptx", "zip", "png", "jpg"],
       maxFileSizeMb: Number(a.max_file_size_mb ?? 15),
       starterFiles: Array.isArray(a.starter_files_json) ? a.starter_files_json : [],
+      maxAttempts,
+      attemptsUsed,
+      tooLate,
+      canSubmit:
+        !tooLate && attemptsUsed < maxAttempts && !expiredCohortIds.has(String(a.cohort_id)),
       submission: sub
         ? {
             id: String(sub.id),
             textResponse: sub.text_response ? String(sub.text_response) : "",
             score: sub.score !== null && sub.score !== undefined ? Number(sub.score) : null,
             feedback: sub.feedback ? String(sub.feedback) : null,
+            rubricScores: (sub.rubric_scores_json as Record<string, number>) ?? {},
             status: String(sub.status),
             submittedAt: toIsoText(sub.submitted_at),
             gradedAt: sub.graded_at ? toIsoText(sub.graded_at) : null,
+            files: Array.isArray(sub.files) ? sub.files : [],
+            feedbackFile: sub.feedback_document_id
+              ? {
+                  id: String(sub.feedback_document_id),
+                  fileName: String(sub.feedback_file_name ?? "Feedback file"),
+                }
+              : null,
           }
         : null,
     };
@@ -3994,6 +4564,9 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       availableFrom: q.available_from
         ? new Date(q.available_from as string | Date).toISOString()
         : null,
+      availableUntil: q.available_until
+        ? new Date(q.available_until as string | Date).toISOString()
+        : null,
       inProgress,
       canStart:
         !accessExpired &&
@@ -4023,18 +4596,17 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
             feedback:
               release.showResults && latest.feedback ? String(latest.feedback) : null,
             answers: latestAnswers,
-            correctByQuestion: release.showResults
-              ? Object.fromEntries(
-                  rawQs.map((item) => [
-                    item.id,
-                    gradeQuizQuestion(item, latestAnswers[item.id]).correct,
-                  ])
-                )
-              : {},
+            results: release.showResults
+              ? quizQuestionResults(rawQs, latestAnswers, {
+                  gradingStatus: String(latest.grading_status),
+                  score: Number(latest.score ?? 0),
+                }).items
+              : [],
             submittedAt: toIsoText(latest.submitted_at),
           }
         : null,
       attemptsCount,
+      passed: release.showResults && attempts.some((a) => Boolean(a.passed)),
     };
   });
 
@@ -4044,32 +4616,21 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       { id: String(c.id), status: String(c.status) },
     ])
   );
-  const coverByActivity = new Map<string, string>();
-  const coverByProgram = new Map<string, string>();
-  for (const o of oppsRes.rows) {
-    if (o.cover_image_url) {
-      const img = String(o.cover_image_url);
-      if (o.activity_id && !coverByActivity.has(String(o.activity_id))) {
-        coverByActivity.set(String(o.activity_id), img);
-      }
-      if (o.program_id && !coverByProgram.has(String(o.program_id))) {
-        coverByProgram.set(String(o.program_id), img);
-      }
-    }
-  }
 
   const enrolledCourses = enrollsRes.rows.map((e) => {
     const cid = String(e.cohort_id);
     const cohortMats = materials.filter((m) => m.cohortId === cid);
     const completedCount = cohortMats.filter((m) => m.completed).length;
     const totalLessons = cohortMats.length;
-    const nextLesson = cohortMats.find((m) => !m.completed) ?? cohortMats[0] ?? null;
-    const chapterSet = new Set(cohortMats.map((m) => m.moduleName || "Chapter 1"));
+    const nextLesson = cohortMats.find((m) => !m.completed) ?? null;
+    const chapterCount =
+      chapters.filter((ch) => ch.cohortId === cid).length ||
+      new Set(cohortMats.map((m) => m.moduleName)).size;
     const completedMinutes = cohortMats
       .filter((m) => m.completed)
-      .reduce((sum, m) => sum + Number(m.durationMinutes ?? 15), 0);
+      .reduce((sum, m) => sum + Number(m.durationMinutes ?? 0), 0);
     const totalMinutes = cohortMats.reduce(
-      (sum, m) => sum + Number(m.durationMinutes ?? 15),
+      (sum, m) => sum + Number(m.durationMinutes ?? 0),
       0
     );
     const rawEnrollProgress = Number(e.progress_percent ?? 0);
@@ -4078,13 +4639,31 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         ? Math.round((completedCount / totalLessons) * 100)
         : rawEnrollProgress;
     const cert = certByCohort.get(cid) ?? null;
-    const coverImage =
-      (e.activity_id ? coverByActivity.get(String(e.activity_id)) : undefined) ??
-      coverByProgram.get(String(e.program_id)) ??
-      null;
+    // Same rules as the certificate: staff can switch quizzes or assignments off.
+    const rules = (metaOf(e)?.completionRules as Record<string, unknown> | undefined) ?? {};
+    const openQuizzes =
+      rules.requireQuizzes === false
+        ? 0
+        : quizzes.filter((q) => q.cohortId === cid && !q.passed).length;
+    const openAssignments =
+      rules.requireAssignments === false
+        ? 0
+        : assignments.filter(
+            (a) =>
+              a.cohortId === cid &&
+              (!a.submission || a.submission.status === "returned_for_revision")
+          ).length;
 
     return {
+      openQuizzes,
+      openAssignments,
+      isFinished:
+        e.enrollment_status === "completed" ||
+        (totalLessons > 0 &&
+          completedCount >= totalLessons &&
+          openQuizzes + openAssignments === 0),
       enrollmentId: String(e.enrollment_id),
+      courseId: e.course_id ? String(e.course_id) : null,
       cohortId: cid,
       cohortName: String(e.cohort_name),
       cohortStatus: String(e.cohort_status),
@@ -4103,15 +4682,16 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       programName: String(e.program_name),
       programShortName: String(e.program_short_name),
       programSlug: String(e.program_slug),
-      coverImage,
+      coverImage: e.cover_image_url ? String(e.cover_image_url) : null,
       mentors: mentorsByCohort.get(cid) ?? [],
-      totalChapters: chapterSet.size,
+      totalChapters: chapterCount,
       totalLessons,
       completedLessons: completedCount,
       nextLessonId: nextLesson ? nextLesson.id : null,
       nextLessonTitle: nextLesson ? nextLesson.title : null,
       completedMinutes,
       totalMinutes,
+      certificateEnabled: metaOf(e)?.certificateEnabled !== false,
       certificateId: cert ? cert.id : null,
       certificateStatus: cert ? cert.status : null,
     };
@@ -4132,12 +4712,19 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
     endTime: String(s.end_time),
     location: s.location ? String(s.location) : "",
     meetingLink:
-      s.meeting_link && canSeeMeetingLink(classInfo.get(String(s.id)))
+      s.meeting_link &&
+      !expiredCohortIds.has(String(s.cohort_id)) &&
+      canSeeMeetingLink(classInfo.get(String(s.id)))
         ? String(s.meeting_link)
         : null,
-    live: classInfo.get(String(s.id)) ?? null,
+    // Booking and recordings end together with the learner's time in the course.
+    live: expiredCohortIds.has(String(s.cohort_id))
+      ? null
+      : (classInfo.get(String(s.id)) ?? null),
     trainerName: s.trainer_name ? String(s.trainer_name).trim() : "",
     status: String(s.status),
+    startsAt: s.starts_at ? toIsoText(s.starts_at) : null,
+    endsAt: s.ends_at ? toIsoText(s.ends_at) : null,
     rescheduleReason: s.reschedule_reason ? String(s.reschedule_reason) : null,
   }));
 
@@ -4159,7 +4746,10 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
   const attendanceRatePercent =
     attendanceRecords.length > 0
       ? Math.round((attPresentOrLate / attendanceRecords.length) * 100)
-      : 0;
+      : null;
+  const attendedMinutes = attendanceRes.rows
+    .filter((r) => r.status === "present" || r.status === "late")
+    .reduce((sum, r) => sum + Number(r.class_minutes ?? 0), 0);
 
   const avgProgress =
     enrolledCourses.length > 0
@@ -4169,9 +4759,45 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         )
       : 0;
 
+  // Seats of the class a learner would join, and whether this learner can join it now.
+  const seatsRes =
+    catalogCohortIds.length > 0
+      ? await query<{ id: string; capacity: number; learners: number }>(
+          `SELECT c.id, c.capacity,
+                  (SELECT COUNT(*)::int FROM enrollments e
+                   WHERE e.cohort_id = c.id AND e.status = 'active') AS learners
+           FROM cohorts c WHERE c.id = ANY($1::uuid[])`,
+          [catalogCohortIds]
+        )
+      : { rows: [] };
+  const joinInfo = new Map(
+    oppsRes.rows.map((o) => {
+      const seats = seatsRes.rows.find((r) => String(r.id) === String(o.cohort_id));
+      const maxLearners = Number(metaOf(o)?.maxLearners ?? 0);
+      const limit = maxLearners > 0 ? maxLearners : seats ? Number(seats.capacity) : null;
+      const seatsLeft =
+        limit === null ? null : Math.max(0, limit - Number(seats?.learners ?? 0));
+      return [
+        String(o.id),
+        {
+          seatsLeft,
+          availability: courseAvailability(
+            o as unknown as EnrollableCourse,
+            consentRes.rows[0]?.date_of_birth ?? null,
+            seatsLeft
+          ),
+        },
+      ] as const;
+    })
+  );
+
   const upcomingSessionsCount = sessions.filter(
-    (s) => s.status === "scheduled" || s.status === "rescheduled"
+    (s) =>
+      (s.status === "scheduled" || s.status === "rescheduled") &&
+      s.endsAt !== null &&
+      new Date(s.endsAt) > new Date()
   ).length;
+  const enrolledCourseIds = new Set(enrolledCourses.map((c) => c.courseId));
   const pendingAssignmentsCount = assignments.filter((a) => !a.submission).length;
   const submittedAssignmentsCount = assignments.filter((a) => Boolean(a.submission)).length;
 
@@ -4185,12 +4811,16 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       pendingAssignmentsCount,
       submittedAssignmentsCount,
       attendanceRatePercent,
+      learningMinutes:
+        enrolledCourses.reduce((sum, c) => sum + c.completedMinutes, 0) + attendedMinutes,
       certificatesCount: certsRes.rows.filter(
         (c) => c.status === "issued" || c.status === "approved"
       ).length,
       applicationsCount: appsRes.rows.length,
       openCoursesCount: oppsRes.rows.filter(
-        (o) => o.status === "open" || o.status === "closing_soon"
+        (o) =>
+          joinInfo.get(String(o.id))?.availability === "open" &&
+          !enrolledCourseIds.has(String(o.id))
       ).length,
     },
     programs: programsRes.rows.map((p) => ({
@@ -4203,6 +4833,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       mission: String(p.mission),
       status: String(p.status),
     })),
+    guardianConsentMissing: consentRes.rows[0]?.missing === true,
     catalogCourses: oppsRes.rows.map((o) => {
       const meta =
         o.course_meta_json && typeof o.course_meta_json === "object"
@@ -4367,18 +4998,22 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         location: String(o.location ?? ""),
         mode: String(o.mode ?? "in_person"),
         deadline: o.deadline ? String(o.deadline) : "",
+        opensAt: o.opens_at ? toIsoText(o.opens_at) : "",
+        availability: joinInfo.get(String(o.id))?.availability ?? "closed",
+        askedToHear: Boolean(o.asked_to_hear),
+        seatsLeft: joinInfo.get(String(o.id))?.seatsLeft ?? null,
         status: String(o.status),
         coverImage: o.cover_image_url ? String(o.cover_image_url) : null,
         // The course editor stores durationLabel / estimatedHours / instructorName
         // (older rows may use duration / learningHours / instructor).
-        level: meta.level ? String(meta.level) : "beginner",
+        level: meta.level ? String(meta.level) : "",
         duration: String(meta.durationLabel ?? meta.duration ?? ""),
         learningHours:
           Number(meta.estimatedHours ?? meta.learningHours ?? 0) > 0
             ? Number(meta.estimatedHours ?? meta.learningHours)
             : null,
         instructor: String(meta.instructorName ?? meta.instructor ?? ""),
-        language: meta.language ? String(meta.language) : "English",
+        language: meta.language ? String(meta.language) : "",
         subtitle: meta.subtitle ? String(meta.subtitle) : "",
         targetAudience: meta.targetAudience ? String(meta.targetAudience) : "",
         learningObjectives: strList(meta.learningObjectives),
@@ -4386,6 +5021,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         prerequisites: strList(meta.prerequisites),
         tags: strList(meta.tags),
         isFree: meta.isFree !== false,
+        enrolmentMode: courseEnrolmentMode(meta),
         priceAmount: Number(meta.priceAmount ?? 0) || 0,
         maxLearners: Number(meta.maxLearners ?? 0) > 0 ? Number(meta.maxLearners) : null,
         accessDurationDays:
@@ -4434,6 +5070,8 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       status: String(c.status),
       issuedAt: c.issued_at ? toIsoText(c.issued_at) : null,
       createdAt: toIsoText(c.created_at),
+      signatoryName: String(metaOf(c)?.certificateSignatoryName ?? "").trim() || null,
+      signatoryTitle: String(metaOf(c)?.certificateSignatoryTitle ?? "").trim() || null,
     })),
     announcements: announcementsRes.rows.map((an) => ({
       id: String(an.id),
@@ -4446,17 +5084,6 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       body: String(an.body),
       audience: String(an.audience),
       publishedAt: toIsoText(an.published_at),
-    })),
-    messages: messagesRes.rows.map((m) => ({
-      id: String(m.id),
-      senderId: String(m.sender_id),
-      recipientId: String(m.recipient_id),
-      senderName: m.sender_name ? String(m.sender_name).trim() : "",
-      recipientName: m.recipient_name ? String(m.recipient_name).trim() : "",
-      subject: String(m.subject),
-      body: String(m.body),
-      readAt: m.read_at ? toIsoText(m.read_at) : null,
-      createdAt: toIsoText(m.created_at),
     })),
   };
   cacheService.set(cacheKey, result, 45);
@@ -4763,13 +5390,17 @@ export async function listQuizResults(
 ) {
   const { query } = getDeps();
 
-  const qRes = await query<{ id: string; cohort_id: string; title: string }>(
-    "SELECT id, cohort_id, title FROM course_quizzes WHERE id = $1",
-    [quizId]
-  );
+  const qRes = await query<{
+    id: string;
+    cohort_id: string;
+    title: string;
+    questions_json: QuizQuestion[] | null;
+  }>("SELECT id, cohort_id, title, questions_json FROM course_quizzes WHERE id = $1", [quizId]);
   const quiz = qRes.rows[0];
   if (!quiz) throw new NotFoundError("Quiz not found");
   await assertCohortAccess(user, quiz.cohort_id);
+  const questions = Array.isArray(quiz.questions_json) ? quiz.questions_json : [];
+  const shortAnswerQuestions = teacherMarkedQuestions(questions);
 
   const res = await query<Record<string, unknown>>(
     `
@@ -4795,6 +5426,7 @@ export async function listQuizResults(
         : maxScore > 0
         ? Math.round((score / maxScore) * 100)
         : 0;
+    const answers = (r.answers_json as Record<string, unknown>) ?? {};
     return {
       id: String(r.id),
       quizId: String(r.quiz_id),
@@ -4803,7 +5435,12 @@ export async function listQuizResults(
       learnerName: String(r.learner_name ?? "").trim(),
       learnerEmail: String(r.learner_email ?? ""),
       attemptNumber: Number(r.attempt_number ?? 1),
-      answers: (r.answers_json as Record<string, unknown>) ?? {},
+      answers,
+      shortAnswerQuestions,
+      autoScore: quizQuestionResults(questions, answers, {
+        gradingStatus: String(r.grading_status),
+        score,
+      }).autoScore,
       score,
       maxScore,
       percentage,
@@ -4877,6 +5514,7 @@ export async function gradeQuizAttempt(
     scope: "cohort",
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
+  if (passed) await checkCourseFinished(att.participant_id, att.cohort_id);
 
   return updated.rows[0];
 }
@@ -5088,6 +5726,7 @@ export async function attemptQuiz(
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
   if (outcome.problem) throw new ValidationError(outcome.problem);
+  if (passed) await checkCourseFinished(user.id, quiz.cohort_id);
 
   const release = quizRelease({
     usedAttempts: Number(outcome.used ?? 1),
@@ -5096,6 +5735,11 @@ export async function attemptQuiz(
     showResultsImmediately: quiz.show_results_immediately !== false,
     allowAnswerReview: quiz.allow_answer_review !== false,
     gradingStatus,
+  });
+
+  const { items: results } = quizQuestionResults(quizQuestions(quiz), answers, {
+    gradingStatus,
+    score: roundedScore,
   });
 
   return {
@@ -5108,13 +5752,10 @@ export async function attemptQuiz(
     percent: release.showResults ? pct : 0,
     passed: release.showResults && passed,
     review: release.showResults
-      ? graded.map(({ q, marks, correct }) => ({
+      ? graded.map(({ q }, i) => ({
           ...toLearnerQuestion(q, release.showAnswers),
-          questionId: q.id,
           selectedAnswer: answers[q.id] ?? null,
-          correct,
-          marksAwarded: correct ? marks : 0,
-          maxMarks: marks,
+          ...results[i]!,
         }))
       : [],
   };
@@ -5386,7 +6027,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
     dueDate: a.due_date ? toIsoText(a.due_date) : "",
     maxScore: Number(a.max_score ?? 100),
     passingScore: Number(a.passing_score ?? 50),
-    rubric: Array.isArray(a.rubric_json) ? a.rubric_json : [],
+    rubric: assignmentGuide(a.rubric_json, a.max_score),
     submissionCount: Number(a.submission_count ?? 0),
     gradedCount: Number(a.graded_count ?? 0),
     pendingGradeCount: Number(a.pending_grade_count ?? 0),
@@ -5411,7 +6052,7 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
     score: s.score !== null && s.score !== undefined ? Number(s.score) : null,
     maxScore: Number(s.max_score ?? 100),
     passingScore: Number(s.passing_score ?? 50),
-    rubric: Array.isArray(s.rubric_json) ? s.rubric_json : [],
+    rubric: assignmentGuide(s.rubric_json, s.max_score),
     feedback: s.feedback ? String(s.feedback) : "",
     feedbackDocumentId: s.feedback_document_id ? String(s.feedback_document_id) : null,
     feedbackFileName: s.feedback_file_name ? String(s.feedback_file_name) : null,
@@ -5430,15 +6071,9 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
         ? Math.round((score / maxScore) * 100)
         : 0;
     const rawQuestions = Array.isArray(qa.questions_json)
-      ? (qa.questions_json as Array<Record<string, unknown>>)
+      ? (qa.questions_json as QuizQuestion[])
       : [];
-    const shortAnswerQuestions = rawQuestions
-      .filter((q) => String(q.type ?? "") === "short_answer")
-      .map((q) => ({
-        id: String(q.id ?? ""),
-        prompt: String(q.prompt ?? ""),
-        marks: Number(q.marks ?? 1),
-      }));
+    const answers = (qa.answers_json as Record<string, unknown>) ?? {};
 
     return {
       id: String(qa.id),
@@ -5450,8 +6085,12 @@ export async function getAdminAssessmentsHub(user: AuthenticatedRequestUser) {
       learnerName: String(qa.learner_name ?? "").trim() || String(qa.learner_email ?? ""),
       learnerEmail: String(qa.learner_email ?? ""),
       attemptNumber: Number(qa.attempt_number ?? 1),
-      answers: (qa.answers_json as Record<string, unknown>) ?? {},
-      shortAnswerQuestions,
+      answers,
+      shortAnswerQuestions: teacherMarkedQuestions(rawQuestions),
+      autoScore: quizQuestionResults(rawQuestions, answers, {
+        gradingStatus: String(qa.grading_status),
+        score,
+      }).autoScore,
       score,
       maxScore,
       percentage,
@@ -5537,29 +6176,7 @@ export async function enrollInCatalogCourse(
     const opp = oppRes.rows[0];
     if (!opp) throw new NotFoundError("Published course not found");
 
-    const cohortRes = await tx.query<{
-      id: string;
-      name: string;
-      capacity: number;
-      active_count: number;
-      enrolled: boolean;
-    }>(
-      `
-        SELECT c.id, c.name, c.capacity,
-               (SELECT COUNT(*)::int FROM enrollments e
-                WHERE e.cohort_id = c.id AND e.status = 'active') AS active_count,
-               EXISTS (
-                 SELECT 1 FROM enrollments me
-                 WHERE me.cohort_id = c.id AND me.participant_id = $2
-               ) AS enrolled
-        FROM cohorts c
-        WHERE ${cohortCourseIdSql("c")} = $1::uuid
-        ORDER BY enrolled DESC, ${COURSE_COHORT_ORDER_SQL}
-        LIMIT 1
-      `,
-      [opp.id, user.id]
-    );
-    let cohort = cohortRes.rows[0] ?? null;
+    let cohort = await findCourseCohort(tx, opp.id, user.id);
     if (cohort?.enrolled) {
       return { cohortId: cohort.id, cohortName: cohort.name, programName: opp.program_name };
     }
@@ -5567,12 +6184,14 @@ export async function enrollInCatalogCourse(
     const learnerRes = await tx.query<{
       date_of_birth: string | null;
       declared_gender: string | null;
+      guardian_consent: boolean;
     }>(
       `
         SELECT u.date_of_birth::text AS date_of_birth,
                (SELECT a.personal_info->>'gender' FROM applications a
                 WHERE a.applicant_id = u.id AND a.personal_info->>'gender' IS NOT NULL
-                ORDER BY a.updated_at DESC LIMIT 1) AS declared_gender
+                ORDER BY a.updated_at DESC LIMIT 1) AS declared_gender,
+               ${guardianConsentSql("u.id")} AS guardian_consent
         FROM users u
         WHERE u.id = $1
       `,
@@ -5583,6 +6202,7 @@ export async function enrollInCatalogCourse(
       {
         dateOfBirth: learnerRes.rows[0]?.date_of_birth ?? null,
         declaredGender: learnerRes.rows[0]?.declared_gender ?? null,
+        guardianConsent: learnerRes.rows[0]?.guardian_consent === true,
       },
       confirmEligibility
     );
@@ -5595,35 +6215,24 @@ export async function enrollInCatalogCourse(
       );
     } else {
       // The course has no classroom yet, so give it its own instead of sharing one.
-      const maxLearners = Number(opp.course_meta_json?.maxLearners ?? 0);
-      const created = await tx.query<{ id: string; name: string }>(
-        `
-          INSERT INTO cohorts (activity_id, name, start_date, end_date, location, capacity, status, opportunity_id)
-          VALUES ($1, $2, CURRENT_DATE, CURRENT_DATE + INTERVAL '180 days', $3, $4, 'in_progress', $5)
-          RETURNING id, name
-        `,
-        [
-          opp.activity_id,
-          opp.title,
-          opp.location || "Online / Kigali",
-          maxLearners > 0 ? maxLearners : 500,
-          opp.id,
-        ]
-      );
-      cohort = { ...created.rows[0]!, capacity: 0, active_count: 0, enrolled: false };
+      const created = await createCourseCohort(tx, opp);
+      cohort = { ...created, capacity: 0, active_count: 0, enrolled: false };
     }
 
     await tx.query(
       `
         INSERT INTO enrollments (cohort_id, participant_id, status, progress_percent)
         VALUES ($1, $2, 'active', 0)
-        ON CONFLICT (cohort_id, participant_id) DO NOTHING
+        -- Someone who left comes back to their earlier work.
+        ON CONFLICT (cohort_id, participant_id) DO UPDATE SET status = 'active', updated_at = NOW()
+        WHERE enrollments.status = 'withdrawn'
       `,
       [cohort.id, user.id]
     );
     return { cohortId: cohort.id, cohortName: cohort.name, programName: opp.program_name };
   });
 
+  realtimeService.joinCohortRoom(user.id, result.cohortId);
   realtimeService.broadcastInvalidation({
     rooms: [
       `user:${user.id}`,

@@ -1,13 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { FileText, Trash2 } from "lucide-react";
+import { Download, FileText, FolderOpen, HardDrive, Paperclip, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
-import { EmptyState } from "@/components/shared/States";
-import { FileUploadSimulated } from "@/components/forms/FileUploadSimulated";
+import { CountCard } from "@/components/shared/CountCard";
+import { SearchInput } from "@/components/shared/SearchInput";
+import { EmptyState, ErrorState } from "@/components/shared/States";
+import { FileUpload } from "@/components/forms/FileUpload";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,9 +20,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { liveDocumentsApi, type LiveDocumentRow } from "@/lib/api/live-services";
 import { getPrivateDocumentDownloadUrl } from "@/lib/api/media-upload";
-import { siteConfig } from "@/lib/config/site.config";
+import { useLive } from "@/lib/realtime/useLive";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatBytes, formatDate } from "@/lib/utils/formatters";
 import type { UploadedDocument } from "@/types";
@@ -35,38 +38,28 @@ const DOCUMENT_CATEGORIES = [
 ] as const;
 
 export default function ApplicantDocumentsPage() {
-  return siteConfig.demoMode ? <DemoDocumentsPage /> : <LiveDocumentsPage />;
-}
-
-function LiveDocumentsPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const [category, setCategory] =
     React.useState<UploadedDocument["category"]>("ID / Passport");
-  const [docs, setDocs] = React.useState<LiveDocumentRow[] | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<LiveDocumentRow | null>(null);
+  const [search, setSearch] = React.useState("");
+  const [kind, setKind] = React.useState("all");
 
-  const [refreshKey, setRefreshKey] = React.useState(0);
-  const reload = React.useCallback(() => setRefreshKey((k) => k + 1), []);
-  const userId = user?.id;
-
-  React.useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-    liveDocumentsApi
-      .listMine(userId)
-      .then((res) => {
-        if (!cancelled) setDocs(res.documents ?? []);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setDocs([]);
-        toast.error(err instanceof Error ? err.message : "Could not load documents.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, refreshKey]);
+  const { data, error, reload } = useLive(
+    user?.id,
+    async (fresh) => (await liveDocumentsApi.listMine(user?.id ?? "", fresh)).documents ?? [],
+    ["documents", "applications", "learning"]
+  );
+  const docs = data ?? [];
+  const kinds = [...new Set(docs.map((d) => d.category))].sort();
+  const q = search.trim().toLowerCase();
+  const shown = docs.filter(
+    (d) =>
+      (kind === "all" || d.category === kind) &&
+      (!q || `${d.file_name} ${d.used_in ?? ""}`.toLowerCase().includes(q))
+  );
+  const totalBytes = docs.reduce((sum, d) => sum + Number(d.size_bytes), 0);
 
   const handleDownload = async (doc: LiveDocumentRow) => {
     try {
@@ -82,7 +75,7 @@ function LiveDocumentsPage() {
     try {
       await liveDocumentsApi.remove(deleteTarget.id);
       toast.success(`Deleted "${deleteTarget.file_name}".`);
-      reload();
+      await reload(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not delete document.");
     }
@@ -92,9 +85,26 @@ function LiveDocumentsPage() {
     <DashboardRouteGuard allowedRole="applicant">
       <DashboardShell role="applicant" pageTitle="My Documents">
         <div className="space-y-6">
+          {data && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+              <CountCard label="My files" value={docs.length} icon={FolderOpen} />
+              <CountCard
+                label="Used in applications and assignments"
+                value={docs.filter((d) => d.used_in).length}
+                tone="green"
+                icon={Paperclip}
+              />
+              <CountCard
+                label="Size of all files"
+                value={formatBytes(totalBytes)}
+                tone="blue"
+                icon={HardDrive}
+              />
+            </div>
+          )}
           <Card>
             <CardHeader>
-              <CardTitle>Upload New Document</CardTitle>
+              <CardTitle>Add a File</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="max-w-xs space-y-1.5">
@@ -102,7 +112,7 @@ function LiveDocumentsPage() {
                   htmlFor="docs-category"
                   className="text-xs font-bold text-[#14265B]"
                 >
-                  Document category
+                  What is it?
                 </label>
                 <Select
                   value={category}
@@ -122,65 +132,114 @@ function LiveDocumentsPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <FileUploadSimulated
+              <FileUpload
                 ownerId={user?.id ?? ""}
                 category={category}
                 documents={[]}
-                onChange={reload}
+                onChange={() => void reload(true)}
               />
             </CardContent>
           </Card>
 
           <section className="space-y-3">
-            <h2 className="font-serif text-xl font-bold text-[#14265B]">
-              Saved Documents ({docs?.length ?? 0})
-            </h2>
-            {docs === null ? (
-              <p className="text-sm text-[#64748B]">Loading documents…</p>
-            ) : docs.length === 0 ? (
-              <EmptyState
-                title="No documents uploaded yet"
-                description="Documents uploaded here or inside your applications will appear in this list."
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-serif text-xl font-bold text-[#14265B]">My Files</h2>
+              {docs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <SearchInput value={search} onChange={setSearch} placeholder="Search files..." />
+                  <Select value={kinds.includes(kind) ? kind : "all"} onValueChange={setKind}>
+                    <SelectTrigger className="w-[190px] bg-white" aria-label="Which kind of file">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All kinds</SelectItem>
+                      {kinds.map((k) => (
+                        <SelectItem key={k} value={k}>
+                          {k}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+            {data === null && error ? (
+              <ErrorState
+                title="Could not load your files"
+                message={error}
+                onRetry={() => void reload(true)}
               />
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2">
-                {docs.map((doc) => (
-                  <Card key={doc.id}>
-                    <CardContent className="flex items-center justify-between gap-3 pt-5">
-                      <button
-                        type="button"
-                        onClick={() => void handleDownload(doc)}
-                        className="flex min-w-0 items-start gap-3 text-left"
-                      >
-                        <FileText className="mt-1 h-5 w-5 shrink-0 text-[#14265B]" />
-                        <div className="min-w-0 space-y-1">
-                          <p className="truncate text-sm font-bold text-[#14265B] hover:underline">
-                            {doc.file_name}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
-                            <Badge variant="orange">{doc.category}</Badge>
-                            <span>{formatBytes(Number(doc.size_bytes))}</span>
-                            {doc.application_id && <span>· Attached to application</span>}
-                            <span>· {formatDate(doc.created_at)}</span>
-                          </div>
-                        </div>
-                      </button>
-                      {/* Documents attached to an application are evidence for reviewers: keep them. */}
-                      {!doc.application_id && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Delete ${doc.file_name}`}
-                          onClick={() => setDeleteTarget(doc)}
-                        >
-                          <Trash2 className="h-4 w-4 text-[#B91C1C]" />
-                        </Button>
-                      )}
-                    </CardContent>
-                  </Card>
+            ) : data === null ? (
+              <div className="grid gap-4 md:grid-cols-2" aria-busy="true">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-20 w-full rounded-[12px]" />
                 ))}
               </div>
+            ) : shown.length === 0 ? (
+              <EmptyState
+                title={docs.length === 0 ? "No files yet" : "Nothing matches your search"}
+                description={
+                  docs.length === 0
+                    ? "Files you add here, in an application or in an assignment will show in this list."
+                    : "Try another word or another kind of file."
+                }
+              />
+            ) : (
+              <ul className="grid gap-4 md:grid-cols-2">
+                {shown.map((doc) => (
+                  <li key={doc.id}>
+                    <Card className="h-full">
+                      <CardContent className="space-y-3 pt-5">
+                        <div className="flex items-start gap-3">
+                          <FileText className="mt-0.5 h-5 w-5 shrink-0 text-[#14265B]" />
+                          <div className="min-w-0 space-y-1.5">
+                            <p className="break-words text-sm font-bold text-[#14265B]">
+                              {doc.file_name}
+                            </p>
+                            <p className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
+                              <Badge variant="orange">{doc.category}</Badge>
+                              <span>{formatBytes(Number(doc.size_bytes))}</span>
+                              <span>· {formatDate(doc.created_at)}</span>
+                            </p>
+                            {doc.used_in && (
+                              <p className="text-xs text-[#64748B]">Used in: {doc.used_in}</p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Open ${doc.file_name}`}
+                            onClick={() => void handleDownload(doc)}
+                          >
+                            <Download className="h-4 w-4" />
+                            <span>Open</span>
+                          </Button>
+                          {/* Files of sent work stay: the team still reads them. */}
+                          {doc.in_use ? (
+                            <span className="text-xs text-[#64748B]">
+                              You sent this file, so it stays here.
+                            </span>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Delete ${doc.file_name}`}
+                              onClick={() => setDeleteTarget(doc)}
+                            >
+                              <Trash2 className="h-4 w-4 text-[#B91C1C]" />
+                              <span>Delete</span>
+                            </Button>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
         </div>
@@ -190,8 +249,8 @@ function LiveDocumentsPage() {
           onOpenChange={(open) => !open && setDeleteTarget(null)}
           variant="destructive"
           title={`Delete "${deleteTarget?.file_name}"?`}
-          description="This permanently deletes the file from secure storage."
-          confirmLabel="Delete document"
+          description="The file will be gone for good."
+          confirmLabel="Delete"
           onConfirm={handleConfirmDelete}
         />
       </DashboardShell>
@@ -199,193 +258,3 @@ function LiveDocumentsPage() {
   );
 }
 
-function DemoDocumentsPage() {
-  const state = useDemoStore();
-  const user = getActiveDemoUser(state);
-  const { applications } = state.db;
-
-  const [category, setCategory] =
-    React.useState<UploadedDocument["category"]>("ID / Passport");
-  const [standaloneDocs, setStandaloneDocs] = React.useState<UploadedDocument[]>(
-    []
-  );
-  const [deleteTarget, setDeleteTarget] = React.useState<{
-    appId?: string;
-    doc: UploadedDocument;
-  } | null>(null);
-
-  const appDocs = React.useMemo(() => {
-    return applications
-      .filter((a) => a.applicantId === user?.id)
-      .flatMap((a) =>
-        a.documents.map((doc) => ({
-          appId: a.id,
-          reference: a.reference,
-          doc,
-        }))
-      );
-  }, [applications, user?.id]);
-
-  const handleConfirmDelete = () => {
-    if (!deleteTarget) return;
-    if (deleteTarget.appId) {
-      state.updateDb((db) => ({
-        ...db,
-        applications: db.applications.map((a) =>
-          a.id === deleteTarget.appId
-            ? {
-                ...a,
-                documents: a.documents.filter(
-                  (d) => d.id !== deleteTarget.doc.id
-                ),
-              }
-            : a
-        ),
-      }));
-    } else {
-      setStandaloneDocs((prev) =>
-        prev.filter((d) => d.id !== deleteTarget.doc.id)
-      );
-    }
-    toast.success(`Removed "${deleteTarget.doc.name}" (simulated).`);
-  };
-
-  const totalDocs = appDocs.length + standaloneDocs.length;
-
-  return (
-    <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="My Documents">
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Attach New Document (Simulated)</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="max-w-xs space-y-1.5">
-                <label
-                  htmlFor="docs-category"
-                  className="text-xs font-bold text-[#14265B]"
-                >
-                  Document category
-                </label>
-                <Select
-                  value={category}
-                  onValueChange={(v) =>
-                    setCategory(v as UploadedDocument["category"])
-                  }
-                >
-                  <SelectTrigger id="docs-category">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {[
-                      "ID / Passport",
-                      "Academic Transcript",
-                      "Recommendation Letter",
-                      "CV",
-                      "Guardian Consent",
-                      "Other",
-                    ].map((cat) => (
-                      <SelectItem key={cat} value={cat}>
-                        {cat}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <FileUploadSimulated
-                ownerId={user?.id ?? "usr_demo_applicant"}
-                category={category}
-                documents={standaloneDocs}
-                onChange={setStandaloneDocs}
-              />
-            </CardContent>
-          </Card>
-
-          <section className="space-y-3">
-            <h2 className="font-serif text-xl font-bold text-[#14265B]">
-              Saved Documents ({totalDocs})
-            </h2>
-            {totalDocs === 0 ? (
-              <EmptyState
-                title="No documents attached yet"
-                description="Documents uploaded here or inside your applications will appear in this list."
-              />
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2">
-                {appDocs.map(({ appId, reference, doc }) => (
-                  <Card key={doc.id}>
-                    <CardContent className="flex items-center justify-between gap-3 pt-5">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <FileText className="mt-1 h-5 w-5 shrink-0 text-[#14265B]" />
-                        <div className="min-w-0 space-y-1">
-                          <p className="truncate text-sm font-bold text-[#14265B]">
-                            {doc.name}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
-                            <Badge variant="orange">{doc.category}</Badge>
-                            <span>{formatBytes(doc.sizeBytes)}</span>
-                            <span>· {reference}</span>
-                            <span>· {formatDate(doc.uploadedAt)}</span>
-                          </div>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Delete ${doc.name}`}
-                        onClick={() => setDeleteTarget({ appId, doc })}
-                      >
-                        <Trash2 className="h-4 w-4 text-[#B91C1C]" />
-                      </Button>
-                    </CardContent>
-                  </Card>
-                ))}
-
-                {standaloneDocs.map((doc) => (
-                  <Card key={doc.id}>
-                    <CardContent className="flex items-center justify-between gap-3 pt-5">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <FileText className="mt-1 h-5 w-5 shrink-0 text-[#14265B]" />
-                        <div className="min-w-0 space-y-1">
-                          <p className="truncate text-sm font-bold text-[#14265B]">
-                            {doc.name}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
-                            <Badge variant="orange">{doc.category}</Badge>
-                            <span>{formatBytes(doc.sizeBytes)}</span>
-                            <span>· Simulated</span>
-                          </div>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Delete ${doc.name}`}
-                        onClick={() => setDeleteTarget({ doc })}
-                      >
-                        <Trash2 className="h-4 w-4 text-[#B91C1C]" />
-                      </Button>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        <ConfirmationDialog
-          open={Boolean(deleteTarget)}
-          onOpenChange={(open) => !open && setDeleteTarget(null)}
-          variant="destructive"
-          title={`Remove "${deleteTarget?.doc.name}"?`}
-          description="This removes the simulated file metadata from your account."
-          confirmLabel="Remove document"
-          onConfirm={handleConfirmDelete}
-        />
-      </DashboardShell>
-    </DashboardRouteGuard>
-  );
-}
