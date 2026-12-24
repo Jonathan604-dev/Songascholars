@@ -1068,9 +1068,9 @@ export async function changeOwnPassword(
     await tx.query(
       `
         INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-        VALUES ($1, 'password_changed', 'auth', $1, 'User changed own password; other sessions revoked', 'success')
+        VALUES ($1, 'password_changed', 'auth', $2, 'User changed own password; other sessions revoked', 'success')
       `,
-      [userId]
+      [userId, userId]
     );
   });
   invalidateUserSessionCache(userId);
