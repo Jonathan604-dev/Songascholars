@@ -62,7 +62,7 @@ import {
 } from "@/lib/api/course-upload";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { slugify } from "@/lib/utils/formatters";
+import { slugify, kigaliEndOfDayIso, toKigaliDateInput } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
 import type { Program, ProgramActivity, Cohort } from "@/types";
 
@@ -512,7 +512,7 @@ export function CourseEditorModal({
           : ""
       );
       setDeadline(
-        editingCourse.deadline ? editingCourse.deadline.slice(0, 10) : ""
+        toKigaliDateInput(editingCourse.deadline)
       );
       setAccessDurationDays(
         meta.accessDurationDays ? String(meta.accessDurationDays) : ""
@@ -563,7 +563,9 @@ export function CourseEditorModal({
       setDeletedAssignmentIds([]);
 
       // Pre-load full existing curriculum (Chapters, Lessons, Quizzes, Assignments) from Neon
-      let cancelled = false;
+      // Not tied to this effect's clean-up: choosing the activity above runs the effect again,
+      // which used to throw the answer away and show the course as empty
+      const isStale = () => initializedKeyRef.current !== initKey;
       setLoadingCurriculum(true);
       void liveCoordinatorApi
         .getCourseStructure<{
@@ -714,7 +716,7 @@ export function CourseEditorModal({
           }>;
         }>(editingCourse.id)
         .then((structure) => {
-          if (cancelled || !structure) return;
+          if (isStale() || !structure) return;
           if (structure.cohort?.id) {
             setEditingCohortId(structure.cohort.id);
           }
@@ -837,7 +839,7 @@ export function CourseEditorModal({
             assignmentType: a.assignmentType ?? "practical",
             description: a.description ?? "",
             instructions: a.description ?? "",
-            dueDate: a.dueDate ? String(a.dueDate).slice(0, 10) : "",
+            dueDate: toKigaliDateInput(a.dueDate),
             maxScore: String(a.maxScore ?? 100),
             passingScore: String(a.passingScore ?? 60),
             submissionFormat: a.submissionFormat ?? "text_or_file",
@@ -875,14 +877,12 @@ export function CourseEditorModal({
           mappedAssignments.forEach((a) => sigs.set(a.tempId, draftSignature(a, 0)));
           savedSignatureRef.current = sigs;
         })
-        .catch(() => undefined)
+        .catch(() => {
+          toast.error("This course could not be loaded. Close the window and open it again before changing anything.");
+        })
         .finally(() => {
-          if (!cancelled) setLoadingCurriculum(false);
+          if (!isStale()) setLoadingCurriculum(false);
         });
-
-      return () => {
-        cancelled = true;
-      };
     } else {
       setActivityId(activities[0]?.id ?? "");
       setTitle("");
@@ -1694,8 +1694,7 @@ export function CourseEditorModal({
 
     const safeIsoDate = (raw: string, fallbackDaysFromNow: number) => {
       if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-        const d = new Date(`${raw}T23:59:59.000Z`);
-        if (!Number.isNaN(d.getTime())) return d.toISOString();
+        return kigaliEndOfDayIso(raw);
       }
       return new Date(Date.now() + fallbackDaysFromNow * 86400000).toISOString();
     };
@@ -2271,7 +2270,7 @@ export function CourseEditorModal({
 
       toast.success(
         editingCourse
-          ? "Course updated in database."
+          ? "Course updated."
           : finalPublish === "draft"
             ? "Course saved as draft."
             : "Course published successfully!"

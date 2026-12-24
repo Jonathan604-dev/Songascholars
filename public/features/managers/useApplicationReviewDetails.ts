@@ -16,6 +16,7 @@ export interface ReviewNoteItem {
   id: string;
   authorRole: RoleKey;
   note: string;
+  visibleToApplicant: boolean;
   createdAt: string;
 }
 
@@ -24,6 +25,7 @@ interface LiveReviewResponse {
     id: string;
     author_role: RoleKey;
     note: string;
+    visible_to_applicant?: boolean;
     created_at: string;
   }>;
   documents?: Array<{
@@ -52,6 +54,8 @@ export function useApplicationReviewDetails(
   const [live, setLive] = React.useState<
     (ReviewDetails & { applicationId: string }) | null
   >(null);
+  const [version, setVersion] = React.useState(0);
+  const reload = React.useCallback(() => setVersion((v) => v + 1), []);
   const [failedId, setFailedId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -74,6 +78,7 @@ export function useApplicationReviewDetails(
             id: n.id,
             authorRole: n.author_role,
             note: n.note,
+            visibleToApplicant: n.visible_to_applicant === true,
             createdAt: n.created_at,
           })),
         });
@@ -84,7 +89,7 @@ export function useApplicationReviewDetails(
     return () => {
       cancelled = true;
     };
-  }, [applicationId, updatedAt, userId]);
+  }, [applicationId, updatedAt, userId, version]);
 
   if (siteConfig.demoMode) {
     return {
@@ -92,6 +97,7 @@ export function useApplicationReviewDetails(
       reviewNotes: application?.reviewNotes ?? [],
       loading: false,
       failed: false,
+      reload,
     };
   }
   const ready = live !== null && live.applicationId === applicationId;
@@ -101,5 +107,6 @@ export function useApplicationReviewDetails(
     reviewNotes: ready ? live.reviewNotes : [],
     loading: !ready && !failed,
     failed: failed && !ready,
+    reload,
   };
 }

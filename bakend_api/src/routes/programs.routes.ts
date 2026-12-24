@@ -14,6 +14,7 @@ import {
   getCoordinatorCoursesSummaryController,
   getCoordinatorOverviewController,
   getCoordinatorWorkspaceController,
+  duplicateCourseController,
   getCourseStructurePreviewController,
   getProgramReportsController,
   listCohortsController,
@@ -91,6 +92,12 @@ programsRoutes.get(
   authorize("programs", "view"),
   validateRequest({ params: uuidParamSchema }),
   getCourseStructurePreviewController
+);
+programsRoutes.post(
+  "/courses/:id/duplicate",
+  authorize("opportunities", "create"),
+  validateRequest({ params: uuidParamSchema }),
+  duplicateCourseController
 );
 programsRoutes.patch(
   "/courses/:id/publish-status",

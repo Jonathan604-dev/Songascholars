@@ -883,6 +883,11 @@ export const liveCoordinatorApi = {
       entity: "programs",
       skipCache: true,
     }),
+  duplicateCourse: (courseId: string) =>
+    apiFetch<{ id: string; title: string }>(`/programs/courses/${courseId}/duplicate`, {
+      method: "POST",
+      entity: "programs",
+    }),
   generateCourseAiDraft: <T = Record<string, unknown>>(payload: {
     mode:
       | "full_course"

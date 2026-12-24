@@ -117,7 +117,7 @@ export default function CoordinatorCertificatesPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load certificates queue from database."
+            : "Could not load the certificates list."
         );
       } finally {
         setLoading(false);
@@ -127,7 +127,7 @@ export default function CoordinatorCertificatesPage() {
   );
 
   React.useEffect(() => {
-    void loadQueue(false);
+    void loadQueue(true);
   }, [loadQueue]);
 
   // Silent background Socket.IO real-time sync

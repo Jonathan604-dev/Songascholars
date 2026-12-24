@@ -177,7 +177,7 @@ export default function CoordinatorSessionsPage() {
   );
 
   React.useEffect(() => {
-    void syncWorkspace(false);
+    void syncWorkspace(true);
   }, [syncWorkspace]);
 
   React.useEffect(() => {
@@ -286,7 +286,7 @@ export default function CoordinatorSessionsPage() {
       setTitle("");
       setMeetingLink("");
       setFormOpen(false);
-      toast.success("Training session scheduled and saved to database.");
+      toast.success("Training session scheduled.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not schedule session.");
     } finally {

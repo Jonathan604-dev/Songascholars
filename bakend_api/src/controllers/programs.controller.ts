@@ -14,6 +14,7 @@ import {
   getCoordinatorOverview,
   getCoordinatorWorkspace,
   getCourseStructurePreview,
+  duplicateCourse,
   getProgramKpiReports,
   listCohorts,
   listCoordinatorMentors,
@@ -284,6 +285,21 @@ export async function getCourseStructurePreviewController(
       String(req.params.id)
     );
     res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function duplicateCourseController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const auth = requireAuth(req);
+    res
+      .status(201)
+      .json(await duplicateCourse(auth.user!, auth.permissionScope, String(req.params.id)));
   } catch (err) {
     next(err);
   }

@@ -286,7 +286,7 @@ export function ChapterBuilderModal({
           learningObjectives: objectives,
           chapterOrder: chapters.length + 1,
         });
-        toast.success(`Chapter "${trimmedTitle}" added to database.`);
+        toast.success(`Chapter "${trimmedTitle}" added.`);
       }
 
       await invalidateEntityCache("learning");
@@ -489,7 +489,7 @@ export function ChapterBuilderModal({
                   Curriculum Builder — {cohort?.name ?? "Course"}
                 </DialogTitle>
                 <DialogDescription>
-                  Build chapters and lessons across all 7 content types with Neon S3 video uploads, live preview, duplicate, and reorder.
+                  Build chapters and lessons across all 7 content types with video uploads, live preview, duplicate, and reorder.
                 </DialogDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">

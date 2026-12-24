@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { SECURITY_CONSTANTS } from "../config/security.js";
 
-const passwordSchema = z
+export const passwordSchema = z
   .string()
   .min(
     SECURITY_CONSTANTS.minPasswordLength,

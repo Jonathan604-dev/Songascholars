@@ -30,7 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
 import { learningService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
-import { formatDate } from "@/lib/utils/formatters";
+import { formatDate, kigaliEndOfDayIso } from "@/lib/utils/formatters";
 import type { Submission } from "@/types";
 
 export default function MentorAssignmentsPage() {
@@ -67,7 +67,7 @@ export default function MentorAssignmentsPage() {
         cohortId,
         title: title.trim(),
         description: description.trim(),
-        dueDate: new Date(dueDate).toISOString(),
+        dueDate: kigaliEndOfDayIso(dueDate),
         maxScore,
         createdBy: user.id,
       });

@@ -316,7 +316,7 @@ export default function CoordinatorAssessmentsPage() {
 
   React.useEffect(() => {
     setLoading(true);
-    void loadHub(false);
+    void loadHub(true);
   }, [loadHub]);
 
   React.useEffect(() => {

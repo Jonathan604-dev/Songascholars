@@ -63,6 +63,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCoordinatorOverview } from "@/features/coordinators/useCoordinatorOverview";
 import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { usePermission } from "@/lib/permissions/use-permission";
 
 function CoordinatorDashboardSkeleton() {
   return (
@@ -140,6 +141,7 @@ function CoordinatorDashboardSkeleton() {
 export default function CoordinatorDashboardPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
+  const { can } = usePermission();
   const {
     data,
     isLoading,
@@ -348,7 +350,7 @@ export default function CoordinatorDashboardPage() {
                       {stats?.totalCohorts ?? 0}
                     </p>
                     <p className="text-xs font-medium text-[#065F46]/80 dark:text-slate-400">
-                      {stats?.activeCohorts ?? 0} active · {stats?.assignedMentorsCount ?? 0} mentors
+                      {stats?.activeCohorts ?? 0} active · {stats?.assignedMentorsCount ?? 0} {stats?.assignedMentorsCount === 1 ? "mentor" : "mentors"}
                     </p>
                   </div>
                   <span className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#047857] text-white">
@@ -524,7 +526,7 @@ export default function CoordinatorDashboardPage() {
             <div className="grid gap-6 lg:grid-cols-2">
               <ChartCard
                 title="Applications by Status"
-                description="Live database distribution across your assigned program intake."
+                description="Applications in your program, by status."
                 isEmpty={(stats?.totalApplications ?? 0) === 0}
               >
                 <BarChart data={data?.applicationsByStatus ?? []}>
@@ -553,7 +555,7 @@ export default function CoordinatorDashboardPage() {
                 <CardContent>
                   {!data?.pendingApplications.length ? (
                     <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-6 text-center text-sm text-[#64748B]">
-                      No pending applications in the database right now.
+                      No pending applications right now.
                     </div>
                   ) : (
                     <ul className="space-y-3">
@@ -594,6 +596,8 @@ export default function CoordinatorDashboardPage() {
                                 Start Review
                               </Button>
                             )}
+                            {can("applications:approve") && (
+                              <>
                             <Button
                               type="button"
                               size="sm"
@@ -618,11 +622,13 @@ export default function CoordinatorDashboardPage() {
                             >
                               Waitlist
                             </Button>
+                              </>
+                            )}
                             <Link
                               href={`${portalBase}/applications/${app.id}`}
                               className="ml-auto text-xs font-bold text-[#14265B] hover:text-[#C26227]"
                             >
-                              Inspect →
+                              Review →
                             </Link>
                           </div>
                         </li>
@@ -690,7 +696,7 @@ export default function CoordinatorDashboardPage() {
                               <span>
                                 {c.enrolledCount} / {c.capacity} participants ({pct}%)
                               </span>
-                              <span>{c.mentorCount} mentors</span>
+                              <span>{c.mentorCount} {c.mentorCount === 1 ? "mentor" : "mentors"}</span>
                             </div>
                             <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
                               <div
@@ -713,7 +719,7 @@ export default function CoordinatorDashboardPage() {
                       Program Activities &amp; Opportunities
                     </CardTitle>
                     <p className="text-xs text-[#64748B]">
-                      Live tracks and open intake listings from Neon PostgreSQL
+                      Courses and open intakes in your program
                     </p>
                   </div>
                   <SecondaryButton size="sm" asChild>
@@ -794,7 +800,7 @@ export default function CoordinatorDashboardPage() {
                     <span>Create New Cohort</span>
                   </DialogTitle>
                   <DialogDescription>
-                    Saves directly to Neon PostgreSQL and broadcasts a real-time
+                    Saves right away and sends a
                     Socket.IO update.
                   </DialogDescription>
                 </DialogHeader>

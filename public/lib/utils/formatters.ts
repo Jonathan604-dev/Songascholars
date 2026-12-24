@@ -118,3 +118,25 @@ export function countWords(text: string): number {
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
 }
+
+/** The date (yyyy-MM-dd) that a saved moment falls on in Kigali, for a date field. */
+export function toKigaliDateInput(value: string | Date | undefined | null): string {
+  const date = value ? toDate(value) : null;
+  return date ? formatInTimeZone(date, KIGALI_TZ, "yyyy-MM-dd") : "";
+}
+
+/** The same for a date-and-time field (yyyy-MM-ddTHH:mm). */
+export function toKigaliDateTimeInput(value: string | Date): string {
+  const date = toDate(value);
+  return date ? formatInTimeZone(date, KIGALI_TZ, "yyyy-MM-dd'T'HH:mm") : "";
+}
+
+/** Reads a date-and-time field as Kigali time, ready to save. */
+export function kigaliDateTimeToIso(value: string): string {
+  return new Date(`${value.slice(0, 16)}:00+02:00`).toISOString();
+}
+
+/** The last second of a chosen yyyy-MM-dd day in Kigali (UTC+2 all year), ready to save. */
+export function kigaliEndOfDayIso(day: string): string {
+  return new Date(`${day}T23:59:59+02:00`).toISOString();
+}

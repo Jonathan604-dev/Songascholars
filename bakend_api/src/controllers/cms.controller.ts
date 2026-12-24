@@ -113,7 +113,7 @@ export async function deleteEventController(req: Request, res: Response, next: N
 
 export async function listEventRegistrationsController(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json({ items: await listEventRegistrations(String(req.params.id)) });
+    res.json({ items: await listEventRegistrations(requireUser(req), String(req.params.id)) });
   } catch (err) {
     next(err);
   }

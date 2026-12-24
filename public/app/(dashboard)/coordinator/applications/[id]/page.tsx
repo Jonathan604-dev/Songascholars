@@ -27,8 +27,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
 import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { liveApplicationsApi, liveCoordinatorApi } from "@/lib/api/live-services";
+import { getPrivateDocumentDownloadUrl } from "@/lib/api/media-upload";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { usePermission } from "@/lib/permissions/use-permission";
+import { useApplicationReviewDetails } from "@/features/managers/useApplicationReviewDetails";
 import { auditService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { calculateAge, formatBytes, formatDateTime } from "@/lib/utils/formatters";
@@ -46,6 +48,8 @@ export default function CoordinatorApplicationDetailPage() {
 
   const application = scope.applications.find((a) => a.id === params.id);
   const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
+  const review = useApplicationReviewDetails(application, user?.id);
+  const reloadReview = review.reload;
 
   const syncWorkspaceAfterMutation = React.useCallback(async () => {
     await invalidateEntityCache("applications");
@@ -65,7 +69,8 @@ export default function CoordinatorApplicationDetailPage() {
         ? (ws.cohorts as typeof prev.cohorts)
         : prev.cohorts,
     }));
-  }, [user?.id]);
+    reloadReview();
+  }, [user?.id, reloadReview]);
 
   const [revealedMinor, setRevealedMinor] = React.useState(false);
   const [recommendation, setRecommendation] =
@@ -120,6 +125,15 @@ export default function CoordinatorApplicationDetailPage() {
     }
   };
 
+  const handleDownload = async (documentId: string) => {
+    try {
+      const res = await getPrivateDocumentDownloadUrl(documentId);
+      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not open this document. Please try again.");
+    }
+  };
+
   const handleRecommend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !recommendReason.trim()) {
@@ -136,7 +150,7 @@ export default function CoordinatorApplicationDetailPage() {
       await syncWorkspaceAfterMutation();
       setRecommendReason("");
       toast.success(
-        `Recommended "${recommendation}" and saved to database.`
+        "Your recommendation was sent to the manager."
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save recommendation.");
@@ -181,7 +195,7 @@ export default function CoordinatorApplicationDetailPage() {
       );
       await syncWorkspaceAfterMutation();
       setNoteText("");
-      toast.success("Review note saved to database.");
+      toast.success("Review note saved.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save note.");
     } finally {
@@ -295,9 +309,13 @@ export default function CoordinatorApplicationDetailPage() {
                 <div className="space-y-2 text-xs text-[#1E293B]">
                   <p>
                     <strong className="text-[#14265B]">Education:</strong>{" "}
-                    {application.education.currentLevel} at{" "}
-                    {application.education.institution} (
-                    {application.education.yearOrLevel})
+                    {[
+                      application.education.currentLevel,
+                      application.education.institution,
+                      application.education.yearOrLevel,
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || "Not given"}
                   </p>
                   <p>
                     <strong className="text-[#14265B]">Why opportunity:</strong>{" "}
@@ -315,18 +333,37 @@ export default function CoordinatorApplicationDetailPage() {
 
                 <div className="space-y-2">
                   <p className="text-xs font-bold text-[#14265B]">
-                    Attached Documents ({application.documents.length})
+                    Attached Documents{review.loading || review.failed ? "" : ` (${review.documents.length})`}
                   </p>
-                  {application.documents.map((doc) => (
+                  {review.loading ? (
+                    <p className="text-xs text-[#64748B]">Loading…</p>
+                  ) : review.failed ? (
+                    <p className="text-xs text-[#B91C1C]">
+                      These could not be loaded. Refresh the page to try again.
+                    </p>
+                  ) : (
+                    review.documents.length === 0 && (
+                      <p className="text-xs text-[#64748B]">No documents were attached.</p>
+                    )
+                  )}
+                  {review.documents.map((doc) => (
                     <div
                       key={doc.id}
-                      className="flex justify-between rounded border border-[#E5E7EB] px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded border border-[#E5E7EB] px-3 py-2 text-xs"
                     >
                       <span>
                         {doc.name} ({doc.category})
                       </span>
-                      <span className="text-[#64748B]">
+                      <span className="flex items-center gap-2 text-[#64748B]">
                         {formatBytes(doc.sizeBytes)}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleDownload(doc.id)}
+                        >
+                          Open
+                        </Button>
                       </span>
                     </div>
                   ))}
@@ -338,11 +375,22 @@ export default function CoordinatorApplicationDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">
-                  Review Notes ({application.reviewNotes.length})
+                  Review Notes{review.loading || review.failed ? "" : ` (${review.reviewNotes.length})`}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {application.reviewNotes.map((n) => (
+                {review.loading ? (
+                    <p className="text-xs text-[#64748B]">Loading…</p>
+                  ) : review.failed ? (
+                    <p className="text-xs text-[#B91C1C]">
+                      These could not be loaded. Refresh the page to try again.
+                    </p>
+                  ) : (
+                    review.reviewNotes.length === 0 && (
+                      <p className="text-xs text-[#64748B]">No notes yet.</p>
+                    )
+                  )}
+                  {review.reviewNotes.map((n) => (
                   <div
                     key={n.id}
                     className="rounded-[8px] border border-[#E5E7EB] bg-[#F5F6FA] p-3 text-xs"
@@ -458,7 +506,7 @@ export default function CoordinatorApplicationDetailPage() {
                                   "Decision recorded by coordinator"
                                 );
                                 await syncWorkspaceAfterMutation();
-                                toast.success(`Application marked ${st} in database.`);
+                                toast.success(`Application marked ${st}.`);
                               } catch (err) {
                                 toast.error(
                                   err instanceof Error
@@ -497,7 +545,7 @@ export default function CoordinatorApplicationDetailPage() {
                       rows={3}
                       value={infoMessage}
                       onChange={(e) => setInfoMessage(e.target.value)}
-                      placeholder="Message sent to applicant locally..."
+                      placeholder="Tell the applicant what you need..."
                     />
                     <SecondaryButton
                       type="submit"
@@ -562,7 +610,7 @@ export default function CoordinatorApplicationDetailPage() {
             try {
               await liveApplicationsApi.enroll(application.id, enrollCohortId);
               await syncWorkspaceAfterMutation();
-              toast.success("Applicant enrolled and transitioned to Participant in database.");
+              toast.success("Applicant enrolled. They are now a participant.");
             } catch (err) {
               toast.error(err instanceof Error ? err.message : "Could not enroll applicant.");
             }

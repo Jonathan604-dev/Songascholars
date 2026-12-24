@@ -1,5 +1,6 @@
 "use client";
 
+import { kigaliEndOfDayIso } from "@/lib/utils/formatters";
 import * as React from "react";
 import { BookOpen, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -161,7 +162,7 @@ export default function AdminProgramsPage() {
           mode: courseMode,
           location: courseLocation.trim() || "Kigali, Rwanda",
           opensAt: new Date().toISOString(),
-          deadline: `${courseDeadline}T23:59:59Z`,
+          deadline: kigaliEndOfDayIso(courseDeadline),
           startDate: courseStartDate ? `${courseStartDate}T09:00:00Z` : undefined,
           ageMin: Math.max(15, Number(courseAgeMin) || 15),
           ageMax: Math.min(35, Math.max(15, Number(courseAgeMax) || 35)),

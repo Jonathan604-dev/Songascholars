@@ -175,7 +175,7 @@ export default function CoordinatorParticipantsPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load participants from Neon PostgreSQL."
+            : "Could not load participants."
         );
       } finally {
         setIsLoading(false);
@@ -234,16 +234,23 @@ export default function CoordinatorParticipantsPage() {
   }, [acceptedAppId, acceptedApps, targetCohortId, scope.cohorts]);
 
   const rows: CoordParticipantRow[] = React.useMemo(() => {
+    const sessionCohortIds = new Map(
+      state.db.trainingSessions.map((s) => [s.id, s.cohortId])
+    );
+    // One row per cohort, so somebody in two cohorts can be followed in both
     return scope.participants
-      .map((u) => {
-        const enrollment = scope.enrollments.find(
-          (e) => e.participantId === u.id
-        );
+      .flatMap((u) => {
+        const own = scope.enrollments.filter((e) => e.participantId === u.id);
+        return (own.length > 0 ? own : [undefined]).map((enrollment) => ({ u, enrollment }));
+      })
+      .map(({ u, enrollment }) => {
         const cohort =
           scope.cohorts.find((c) => c.id === enrollment?.cohortId) ??
           scope.cohorts.find((c) => c.participantIds.includes(u.id));
         const records = state.db.attendanceRecords.filter(
-          (r) => r.participantId === u.id
+          (r) =>
+            r.participantId === u.id &&
+            sessionCohortIds.get(r.sessionId) === cohort?.id
         );
         const present = records.filter(
           (r) => r.status === "present" || r.status === "late"
@@ -275,16 +282,21 @@ export default function CoordinatorParticipantsPage() {
     scope.enrollments,
     scope.cohorts,
     state.db.attendanceRecords,
+    state.db.trainingSessions,
     cohortFilter,
   ]);
 
   const stats = React.useMemo(() => {
-    const total = rows.length;
-    const active = rows.filter((r) => (r.enrollment?.status ?? "active") === "active").length;
+    const total = new Set(rows.map((r) => r.id)).size;
+    const active = new Set(
+      rows
+        .filter((r) => (r.enrollment?.status ?? "active") === "active")
+        .map((r) => r.id)
+    ).size;
     const completed = rows.filter((r) => r.enrollment?.status === "completed").length;
     const avgProgress =
-      total > 0
-        ? Math.round(rows.reduce((sum, r) => sum + r.progressPct, 0) / total)
+      rows.length > 0
+        ? Math.round(rows.reduce((sum, r) => sum + r.progressPct, 0) / rows.length)
         : 0;
     return { total, active, completed, avgProgress };
   }, [rows]);
@@ -315,7 +327,7 @@ export default function CoordinatorParticipantsPage() {
       await invalidateEntityCache("learning");
       await invalidateEntityCache("programs");
       await syncParticipants({ forceFresh: true, silent: true });
-      toast.success(`Updated ${editTarget.fullName} in database.`);
+      toast.success(`Updated ${editTarget.fullName}.`);
       setEditTarget(null);
     } catch (err) {
       toast.error(
@@ -469,7 +481,7 @@ export default function CoordinatorParticipantsPage() {
             {/* Top Action & Real-Time Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-[#64748B]">
-                Live enrolled scholars from Neon PostgreSQL ({acceptedApps.length}{" "}
+                Enrolled scholars ({acceptedApps.length}{" "}
                 accepted applicant{acceptedApps.length === 1 ? "" : "s"} ready to
                 enroll).
               </p>
@@ -597,7 +609,7 @@ export default function CoordinatorParticipantsPage() {
             <DialogHeader>
               <DialogTitle>Update {editTarget?.fullName}</DialogTitle>
               <DialogDescription>
-                Saves enrollment status and progress directly to Neon PostgreSQL.
+                Saves enrollment status and progress.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -654,7 +666,7 @@ export default function CoordinatorParticipantsPage() {
               <DialogTitle>Enroll Accepted Applicant</DialogTitle>
               <DialogDescription>
                 Promotes the accepted applicant to Participant and enrolls them
-                in the selected cohort in Neon PostgreSQL.
+                in the selected cohort.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -705,7 +717,7 @@ export default function CoordinatorParticipantsPage() {
           open={confirmEnrollOpen}
           onOpenChange={setConfirmEnrollOpen}
           title="Confirm cohort enrollment?"
-          description="This upgrades the applicant role to Participant and adds them to the cohort in Neon PostgreSQL."
+          description="This makes the applicant a participant and adds them to the cohort."
           confirmLabel="Confirm Enrollment"
           onConfirm={async () => {
             if (!actor || !acceptedAppId || !targetCohortId) return;
@@ -715,7 +727,7 @@ export default function CoordinatorParticipantsPage() {
               await invalidateEntityCache("programs");
               await syncParticipants({ forceFresh: true, silent: true });
               setEnrollOpen(false);
-              toast.success("Applicant enrolled into cohort in database.");
+              toast.success("Applicant added to the cohort.");
             } catch (err) {
               toast.error(
                 err instanceof Error ? err.message : "Could not enroll applicant."

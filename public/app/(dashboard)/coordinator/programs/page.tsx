@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Archive,
@@ -134,6 +134,8 @@ function CoursesSkeleton() {
 
 export default function CoordinatorCoursesPage() {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const scope = React.useMemo(
@@ -259,7 +261,7 @@ export default function CoordinatorCoursesPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load courses from database."
+            : "Could not load courses."
         );
       } finally {
         setIsLoading(false);
@@ -269,7 +271,7 @@ export default function CoordinatorCoursesPage() {
   );
 
   React.useEffect(() => {
-    void syncAll(false);
+    void syncAll(true);
   }, [syncAll]);
 
   React.useEffect(() => {
@@ -295,11 +297,14 @@ export default function CoordinatorCoursesPage() {
       setTargetProgram(primaryProgram);
       setEditingCourse(null);
       setCourseModalOpen(true);
+      // Forget the shortcut, or the window opens again by itself once it is closed
+      router.replace(pathname, { scroll: false });
     } else if (tabParam === "curriculum" && scope.cohorts.length > 0 && !chaptersCohort) {
       setChaptersCohort({
         id: scope.cohorts[0].id,
         name: scope.cohorts[0].name,
       });
+      router.replace(pathname, { scroll: false });
     }
   }, [searchParams, primaryProgram, scope.cohorts]);
 
@@ -341,44 +346,11 @@ export default function CoordinatorCoursesPage() {
   const handleDuplicateCourse = async (course: ManagedCourseRecord) => {
     setUpdatingId(course.id);
     try {
-      const meta = course.courseMeta ?? {};
-      const baseSlug = course.slug.replace(/-[a-z0-9]+$/, "") || "course";
-      await liveCoordinatorApi.createOpportunity({
-        slug: `${baseSlug}-copy-${Date.now().toString(36)}`,
-        title: `${course.title} (Copy)`,
-        subtitle: course.subtitle || undefined,
-        programId: course.programId,
-        activityId: course.activityId,
-        category: course.category || "Course",
-        summary: course.summary,
-        description: course.description,
-        location: course.location || "Kigali, Rwanda",
-        mode: course.mode || "online",
-        ageMin: course.ageMin || 15,
-        ageMax: course.ageMax || 35,
-        opensAt: new Date().toISOString(),
-        deadline:
-          course.deadline ||
-          new Date(Date.now() + 60 * 86400000).toISOString(),
-        status: "draft",
-        publishStatus: "draft",
-        level: (meta.level as string) || "beginner",
-        language: (meta.language as string) || "English",
-        estimatedHours: Number(meta.estimatedHours ?? 0),
-        requirements: course.requirements ?? [],
-        eligibility: course.eligibility ?? [],
-        benefits: course.benefits ?? [],
-        genderFocus: course.genderFocus === "female" ? "female" : "all",
-        isFree: meta.isFree !== false,
-        priceAmount: Number(meta.priceAmount ?? 0),
-        certificateEnabled: meta.certificateEnabled !== false,
-        allowDownloads: meta.allowDownloads !== false,
-        allowQuizRetakes: meta.allowQuizRetakes !== false,
-      });
+      await liveCoordinatorApi.duplicateCourse(course.id);
       await invalidateEntityCache("opportunities");
       await invalidateEntityCache("programs");
       await syncAll(true);
-      toast.success(`Duplicated "${course.title}" as a draft.`);
+      toast.success(`"${course.title}" was copied with its lessons and quizzes. The copy is a draft.`);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not duplicate course."
@@ -439,7 +411,7 @@ export default function CoordinatorCoursesPage() {
       });
       await invalidateEntityCache("programs");
       await syncAll(true);
-      toast.success(`Cohort "${cohortName.trim()}" saved to database.`);
+      toast.success(`Cohort "${cohortName.trim()}" saved.`);
       setCohortModalOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not create cohort.");
@@ -765,7 +737,7 @@ export default function CoordinatorCoursesPage() {
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <PlayCircle className="h-3.5 w-3.5 text-[#EF863E]" />
-                              {lessonCount} lessons
+                              {lessonCount} {lessonCount === 1 ? "lesson" : "lessons"}
                             </span>
                             {estHours > 0 && (
                               <span className="inline-flex items-center gap-1">
@@ -931,7 +903,7 @@ export default function CoordinatorCoursesPage() {
                                 {c.participantIds.length} / {c.capacity} enrolled
                                 ({pct}%)
                               </span>
-                              <span>{c.mentorIds.length} mentors</span>
+                              <span>{c.mentorIds.length} {c.mentorIds.length === 1 ? "mentor" : "mentors"}</span>
                             </p>
                             <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
                               <div
@@ -943,7 +915,7 @@ export default function CoordinatorCoursesPage() {
                           <div className="flex items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2.5">
                             <span className="inline-flex items-center gap-1 font-semibold text-[#14265B]">
                               <PlayCircle className="h-3.5 w-3.5 text-[#EF863E]" />
-                              {lessonsCount} chapter lessons
+                              {lessonsCount} {lessonsCount === 1 ? "lesson" : "lessons"}
                             </span>
                             <PrimaryButton
                               type="button"
@@ -989,7 +961,7 @@ export default function CoordinatorCoursesPage() {
                 Create New Cohort
               </DialogTitle>
               <DialogDescription>
-                Saves directly to Neon PostgreSQL under{" "}
+                Saved under{" "}
                 <strong>{targetProgram?.name}</strong>.
               </DialogDescription>
             </DialogHeader>

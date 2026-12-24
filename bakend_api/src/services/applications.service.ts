@@ -815,7 +815,7 @@ export async function recommendApplication(
     assertTransitionAllowed(app.status, nextStatus);
   }
 
-  await transaction(async (tx) => {
+  const managerIds = await transaction(async (tx) => {
     await tx.query(
       `
         UPDATE applications
@@ -854,7 +854,34 @@ export async function recommendApplication(
       `,
       [user.id, app.id, `Set recommendation=${input.recommendation}`]
     );
+
+    const alerted = await tx.query<{ user_id: string }>(
+      `
+        INSERT INTO notifications (user_id, title, body, category, link)
+        SELECT u.id, $2, $3, 'Application', $4
+        FROM program_staff_assignments psa
+        INNER JOIN users u ON u.id = psa.user_id
+        WHERE psa.program_id = $1 AND u.role = 'manager' AND u.status = 'active' AND u.id <> $5
+        RETURNING user_id
+      `,
+      [
+        app.program_id,
+        "A coordinator sent a recommendation",
+        `They recommend to ${input.recommendation} this applicant: ${input.reason.slice(0, 200)}`,
+        `/manager/applications/${app.id}`,
+        user.id,
+      ]
+    );
+    return alerted.rows.map((r) => r.user_id);
   });
+
+  if (managerIds.length > 0) {
+    realtimeService.emitToRooms(
+      managerIds.map((id) => `user:${id}`),
+      SOCKET_EVENTS.NOTIFICATION_NEW,
+      { category: "Application", applicationId: app.id }
+    );
+  }
 
   realtimeService.broadcastInvalidation({
     rooms: [`program:${app.program_id}`, "role:manager", "role:admin"],
@@ -878,8 +905,9 @@ export async function applyApplicationDecision(
 ) {
   const { query, transaction } = getDeps();
 
-  // Enforce platform_settings.coordinators_can_approve_applications flag
-  if (user.role === "coordinator") {
+  // Coordinators can move an application along; the final answer needs the platform setting
+  const isFinalDecision = ["accepted", "rejected", "waitlisted"].includes(input.status);
+  if (user.role === "coordinator" && isFinalDecision) {
     const settingsRes = await query<{
       coordinators_can_approve_applications: boolean;
     }>(
@@ -889,7 +917,7 @@ export async function applyApplicationDecision(
       settingsRes.rows[0]?.coordinators_can_approve_applications === true;
     if (!allowed) {
       throw new ForbiddenError(
-        "Coordinators are not permitted to make final application decisions under current platform settings"
+        "Only a manager can make the final decision. Open the application and send your recommendation instead."
       );
     }
   }

@@ -133,7 +133,7 @@ export default function CoordinatorMessagesPage() {
   );
 
   React.useEffect(() => {
-    void loadInbox(false);
+    void loadInbox(true);
   }, [loadInbox]);
 
   // Silent real-time Socket.IO sync so admins see new applicant messages immediately

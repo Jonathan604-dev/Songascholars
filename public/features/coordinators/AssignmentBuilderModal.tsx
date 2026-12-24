@@ -42,7 +42,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
-import { formatDate, formatDateTime } from "@/lib/utils/formatters";
+import { formatDate, formatDateTime, kigaliDateTimeToIso, toKigaliDateTimeInput } from "@/lib/utils/formatters";
 
 interface RubricCriterion {
   criterion: string;
@@ -122,13 +122,7 @@ const ASSIGNMENT_TYPES = [
 ] as const;
 
 function toDateTimeLocal(iso?: string): string {
-  if (!iso) {
-    const d = new Date(Date.now() + 7 * 86400 * 1000);
-    return d.toISOString().slice(0, 16);
-  }
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toISOString().slice(0, 16);
+  return toKigaliDateTimeInput(iso ?? new Date(Date.now() + 7 * 86400 * 1000));
 }
 
 export function AssignmentBuilderModal({
@@ -293,7 +287,7 @@ export function AssignmentBuilderModal({
       toast.error("Please enter a valid title and description (min 5 characters).");
       return;
     }
-    const isoDue = new Date(dueDate).toISOString();
+    const isoDue = kigaliDateTimeToIso(dueDate);
     const cleanRubric = rubric
       .filter((r) => r.criterion.trim() && Number(r.maxMarks) > 0)
       .map((r) => ({

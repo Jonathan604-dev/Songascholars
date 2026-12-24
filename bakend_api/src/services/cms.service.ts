@@ -3,7 +3,7 @@ import { getPool, type QueryExecutor } from "../config/database.js";
 import { DEFAULT_PUBLIC_SITE_CONTENT } from "../db/seed-data.js";
 import { SOCKET_EVENTS } from "../sockets/events.js";
 import type { AuthenticatedRequestUser } from "../types/index.js";
-import { NotFoundError, ValidationError } from "../utils/errors.js";
+import { ForbiddenError, NotFoundError, ValidationError } from "../utils/errors.js";
 import { cacheService } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
@@ -249,11 +249,42 @@ async function resolveEventCoverMediaId(
   return null;
 }
 
+/** Coordinators may only touch events that belong to a program they are assigned to. */
+function assertEventProgram(user: AuthenticatedRequestUser, programId: unknown): void {
+  if (user.role !== "coordinator") return;
+  if (typeof programId !== "string" || !user.assignedProgramIds.includes(programId)) {
+    throw new ForbiddenError("You can only manage events for your own program");
+  }
+}
+
+function assertEventTimes(startTime: unknown, endTime: unknown): void {
+  const clock = (time: unknown) => String(time ?? "").padStart(5, "0").slice(0, 5);
+  if (clock(endTime) <= clock(startTime)) {
+    throw new ValidationError("The end time must be after the start time");
+  }
+}
+
+async function getEventOrThrow(eventId: string) {
+  const res = await getQuery()<{
+    program_id: string | null;
+    start_time: string;
+    end_time: string;
+  }>("SELECT program_id, start_time, end_time FROM events WHERE id = $1", [eventId]);
+  const event = res.rows[0];
+  if (!event) throw new NotFoundError("Event not found");
+  return event;
+}
+
 export async function createCmsEvent(
   user: AuthenticatedRequestUser,
   input: Record<string, unknown>
 ) {
   const query = getQuery();
+  const resolvedProgramId =
+    input.programId ??
+    (user.role === "coordinator" ? user.assignedProgramIds[0] ?? null : null);
+  assertEventProgram(user, resolvedProgramId);
+  assertEventTimes(input.startTime, input.endTime);
   const coverMediaId = await resolveEventCoverMediaId(
     query,
     user.id,
@@ -261,9 +292,6 @@ export async function createCmsEvent(
     input.coverMediaId,
     input.coverImageUrl
   );
-  const resolvedProgramId =
-    input.programId ??
-    (user.role === "coordinator" ? user.assignedProgramIds[0] ?? null : null);
 
   const res = await query<{ id: string }>(
     `
@@ -310,6 +338,12 @@ export async function updateCmsEvent(
   patch: Record<string, unknown>
 ) {
   const query = getQuery();
+  const current = await getEventOrThrow(eventId);
+  assertEventProgram(user, current.program_id);
+  if (patch.programId) assertEventProgram(user, patch.programId);
+  if (patch.startTime || patch.endTime) {
+    assertEventTimes(patch.startTime ?? current.start_time, patch.endTime ?? current.end_time);
+  }
   const coverMediaId = await resolveEventCoverMediaId(
     query,
     user.id,
@@ -384,8 +418,14 @@ export async function deleteCmsEvent(eventId: string) {
   return { deleted: true };
 }
 
-export async function listEventRegistrations(eventId: string) {
+export async function listEventRegistrations(
+  user: AuthenticatedRequestUser,
+  eventId: string
+) {
   const query = getQuery();
+  if (user.role === "coordinator") {
+    assertEventProgram(user, (await getEventOrThrow(eventId)).program_id);
+  }
   const res = await query(
     `
       SELECT id, event_id, user_id, name, email, phone, created_at

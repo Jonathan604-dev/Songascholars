@@ -400,6 +400,11 @@ export function RealtimeSyncProvider() {
             auditLogs: Array.isArray(ws.auditLogs)
               ? (ws.auditLogs as typeof prev.auditLogs)
               : prev.auditLogs,
+            platformSettings: {
+              ...prev.platformSettings,
+              coordinatorsCanApproveApplications:
+                ws.coordinatorsCanApproveApplications === true,
+            },
           };
         });
       } catch {

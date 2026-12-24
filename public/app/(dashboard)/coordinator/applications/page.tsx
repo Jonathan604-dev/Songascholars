@@ -46,6 +46,7 @@ import {
   subscribeCacheInvalidation,
 } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { usePermission } from "@/lib/permissions/use-permission";
 import { calculateAge, formatDate } from "@/lib/utils/formatters";
 import type { Application } from "@/types";
 
@@ -84,6 +85,7 @@ function ApplicationsSkeleton() {
 export default function CoordinatorApplicationsPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
+  const { can } = usePermission();
   const scope = React.useMemo(
     () => getCoordinatorScope(state.db, user?.id),
     [state.db, user?.id]
@@ -153,7 +155,7 @@ export default function CoordinatorApplicationsPage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load applications from Neon PostgreSQL."
+            : "Could not load applications."
         );
       } finally {
         setIsLoading(false);
@@ -226,7 +228,7 @@ export default function CoordinatorApplicationsPage() {
       await invalidateEntityCache("programs");
       await syncApplications({ forceFresh: true, silent: true });
       toast.success(
-        `${decisionTarget.applicantName} marked as ${decisionTarget.decision} in database.`
+        `${decisionTarget.applicantName} marked as ${decisionTarget.decision}.`
       );
       setDecisionTarget(null);
       setDecisionNote("");
@@ -349,7 +351,9 @@ export default function CoordinatorApplicationsPage() {
       header: "Decision & Actions",
       cell: ({ row }) => {
         const app = row.original;
-        const canDecide = DECIDABLE_STATUSES.has(app.status);
+        const isOpen = DECIDABLE_STATUSES.has(app.status);
+        const canDecide =
+          isOpen && can("applications:approve", { programId: app.programId });
         const name = getApplicantName(app);
 
         return (
@@ -394,7 +398,7 @@ export default function CoordinatorApplicationsPage() {
             <Button type="button" size="sm" variant="outline" asChild className="h-7 px-2.5 text-xs gap-1">
               <Link href={`${portalBase}/applications/${app.id}`}>
                 <Eye className="h-3.5 w-3.5" />
-                <span>Review</span>
+                <span>{isOpen && !canDecide ? "Review & recommend" : "Review"}</span>
               </Link>
             </Button>
           </div>
@@ -432,7 +436,7 @@ export default function CoordinatorApplicationsPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-[#64748B]">
-                Review all applicants and accept or reject applications.
+                Review all applicants and move their applications forward.
               </p>
             </div>
 
@@ -615,7 +619,7 @@ export default function CoordinatorApplicationsPage() {
               <DialogDescription>
                 This updates application{" "}
                 <strong>{decisionTarget?.application.reference}</strong> directly
-                in Neon PostgreSQL and notifies the applicant.
+                and notifies the applicant.
               </DialogDescription>
             </DialogHeader>
 

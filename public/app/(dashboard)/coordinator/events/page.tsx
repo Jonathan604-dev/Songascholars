@@ -13,13 +13,11 @@ import {
   Radio,
   RefreshCw,
   Search,
-  Trash2,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import {
   CoverFlyerBanner,
   DEFAULT_COVER_FLYER,
@@ -144,7 +142,6 @@ export default function CoordinatorEventsPage() {
   const [loadingRsvps, setLoadingRsvps] = React.useState(false);
 
   // Delete confirmation & quick-status state
-  const [deleteTarget, setDeleteTarget] = React.useState<Event | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
   const syncWorkspace = React.useCallback(
@@ -189,7 +186,7 @@ export default function CoordinatorEventsPage() {
   );
 
   React.useEffect(() => {
-    void syncWorkspace(false);
+    void syncWorkspace(true);
   }, [syncWorkspace]);
 
   React.useEffect(() => {
@@ -294,6 +291,11 @@ export default function CoordinatorEventsPage() {
       return;
     }
 
+    if (endTime.padStart(5, "0") <= startTime.padStart(5, "0")) {
+      toast.error("The end time must be after the start time.");
+      return;
+    }
+
     const parsedCapacity =
       capacity.trim() === "" ? null : Number.parseInt(capacity.trim(), 10);
     if (
@@ -338,8 +340,8 @@ export default function CoordinatorEventsPage() {
 
       toast.success(
         editing
-          ? "Event updated in database."
-          : "Event created and published to database."
+          ? "Event updated."
+          : "Event created and published."
       );
       setOpen(false);
     } catch (err) {
@@ -361,22 +363,6 @@ export default function CoordinatorEventsPage() {
       toast.success(`"${evt.title}" marked as ${nextStatus}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update status.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setBusyId(deleteTarget.id);
-    try {
-      await liveCoordinatorApi.deleteEvent(deleteTarget.id);
-      await invalidateEntityCache("events");
-      await syncWorkspace(true);
-      toast.success(`"${deleteTarget.title}" deleted.`);
-      setDeleteTarget(null);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not delete event.");
     } finally {
       setBusyId(null);
     }
@@ -662,16 +648,6 @@ export default function CoordinatorEventsPage() {
                                 Reopen
                               </Button>
                             )}
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="sm"
-                              disabled={isBusy}
-                              onClick={() => setDeleteTarget(evt)}
-                              aria-label={`Delete ${evt.title}`}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
                           </div>
                         </div>
                       </CardContent>
@@ -691,7 +667,7 @@ export default function CoordinatorEventsPage() {
                 {editing ? "Edit Program Event" : "Create New Program Event"}
               </DialogTitle>
               <DialogDescription>
-                Fill in all event details below. Upcoming events are saved to the database
+                Fill in all event details below. Upcoming events are saved
                 and displayed immediately on the public /events page.
               </DialogDescription>
             </DialogHeader>
@@ -922,16 +898,6 @@ export default function CoordinatorEventsPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Delete Event Confirmation */}
-        <ConfirmationDialog
-          open={Boolean(deleteTarget)}
-          onOpenChange={(isOpen) => !isOpen && setDeleteTarget(null)}
-          variant="destructive"
-          title={`Delete "${deleteTarget?.title}"?`}
-          description="This permanently removes the event and its registrations from the database."
-          confirmLabel="Delete event"
-          onConfirm={handleDelete}
-        />
       </DashboardShell>
     </DashboardRouteGuard>
   );

@@ -143,7 +143,17 @@ export function attachSocketServer(
           [row.user_id]
         ),
         query<{ cohort_id: string }>(
-          "SELECT cohort_id FROM cohort_mentors WHERE mentor_id = $1",
+          // Coordinators and managers follow every cohort of the programs they are assigned to
+          `
+            SELECT cohort_id FROM cohort_mentors WHERE mentor_id = $1
+            UNION
+            SELECT c.id
+            FROM cohorts c
+            INNER JOIN program_activities a ON a.id = c.activity_id
+            INNER JOIN program_staff_assignments psa ON psa.program_id = a.program_id
+            INNER JOIN users u ON u.id = psa.user_id
+            WHERE psa.user_id = $1 AND u.role IN ('coordinator', 'manager')
+          `,
           [row.user_id]
         ),
       ]);

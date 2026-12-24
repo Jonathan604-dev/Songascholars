@@ -251,7 +251,7 @@ export default function ApplicantApplicationsPage() {
           onOpenChange={(open) => !open && setWithdrawTarget(null)}
           variant="destructive"
           title={`Withdraw application ${withdrawTarget?.reference}?`}
-          description="Your application will be marked as withdrawn in the database."
+          description="Your application will be marked as withdrawn."
           confirmLabel="Withdraw"
           onConfirm={async () => {
             if (!withdrawTarget) return;

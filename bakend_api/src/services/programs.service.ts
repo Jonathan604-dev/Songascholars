@@ -307,6 +307,9 @@ export async function createCohort(
     opportunityId?: string;
   }
 ) {
+  if (new Date(input.endDate) <= new Date(input.startDate)) {
+    throw new ValidationError("The end date must be after the start date");
+  }
   const { query, transaction } = getDeps();
   const activityRes = await query<{ program_id: string }>(
     "SELECT id, program_id FROM program_activities WHERE id = $1",
@@ -820,17 +823,18 @@ export async function getCoordinatorCoursesSummary(
       ),
       query<{
         activity_id: string;
+        opportunity_id: string | null;
         enrolled_count: number;
         avg_progress: number | null;
       }>(
-        `SELECT c.activity_id,
+        `SELECT c.activity_id, c.opportunity_id,
                 COUNT(e.id)::int AS enrolled_count,
                 AVG(e.progress_percent)::float AS avg_progress
          FROM cohorts c
          INNER JOIN program_activities pa ON pa.id = c.activity_id
          LEFT JOIN enrollments e ON e.cohort_id = c.id
          WHERE pa.program_id = ANY($1::uuid[])
-         GROUP BY c.activity_id`,
+         GROUP BY c.activity_id, c.opportunity_id`,
         [programIds]
       ),
       query<{ assignments_count: number; quizzes_count: number }>(
@@ -850,9 +854,11 @@ export async function getCoordinatorCoursesSummary(
   const appsByOpp = new Map(
     appsCountRes.rows.map((r) => [r.opportunity_id, Number(r.count)])
   );
-  const enrollByAct = new Map(
+  // A course counts the learners of its own cohort; older cohorts that belong to no
+  // single course are only known by their activity
+  const enrollStats = new Map(
     enrollStatsRes.rows.map((r) => [
-      r.activity_id,
+      r.opportunity_id ?? r.activity_id,
       {
         enrolled: Number(r.enrolled_count ?? 0),
         avgProgress: Math.round(Number(r.avg_progress ?? 0)),
@@ -865,7 +871,8 @@ export async function getCoordinatorCoursesSummary(
     const publishStatus = String(
       o.publish_status || (o.status === "draft" ? "draft" : "published")
     );
-    const actStats = enrollByAct.get(String(o.activity_id)) ?? {
+    const actStats = enrollStats.get(String(o.id)) ??
+      enrollStats.get(String(o.activity_id)) ?? {
       enrolled: 0,
       avgProgress: 0,
     };
@@ -913,8 +920,10 @@ export async function getCoordinatorCoursesSummary(
   const averageCompletionPercent =
     progressRows.length > 0
       ? Math.round(
-          progressRows.reduce((s, r) => s + Number(r.avg_progress ?? 0), 0) /
-            progressRows.length
+          progressRows.reduce(
+            (s, r) => s + Number(r.avg_progress ?? 0) * Number(r.enrolled_count),
+            0
+          ) / totalEnrolledLearners
         )
       : 0;
 
@@ -1960,10 +1969,15 @@ export async function getCoordinatorWorkspace(
       : { rows: [] };
 
   const programIds = programsRes.rows.map((p) => String(p.id));
+  const settingsRes = await query<{ allowed: boolean }>(
+    "SELECT coordinators_can_approve_applications AS allowed FROM platform_settings WHERE id = 'default'"
+  );
+  const coordinatorsCanApproveApplications = settingsRes.rows[0]?.allowed === true;
 
   if (programIds.length === 0) {
     return {
       assignedProgramIds: [],
+      coordinatorsCanApproveApplications,
       programs: [],
       activities: [],
       cohorts: [],
@@ -2317,6 +2331,7 @@ export async function getCoordinatorWorkspace(
       durationMinutes: lm.duration_minutes ? Number(lm.duration_minutes) : undefined,
       addedAt: String(lm.added_at),
     })),
+    coordinatorsCanApproveApplications,
     users: usersAndNotifsRes.rows.map((u) => ({
       id: String(u.id),
       firstName: String(u.first_name),
@@ -2695,6 +2710,159 @@ export async function getCourseStructurePreview(
       checks,
     },
   };
+}
+
+/**
+ * Copies a course with its chapters, lessons, files, quizzes and assignments into a
+ * new draft that has its own empty cohort. Learners and their work are not copied.
+ */
+export async function duplicateCourse(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  courseId: string
+) {
+  // Also checks that the course exists and belongs to one of the user's programs
+  const source = await getCourseStructurePreview(user, scope, courseId);
+  const sourceCohortId = source.cohort?.id ?? null;
+  const { transaction } = getDeps();
+
+  const copy = await transaction(async (tx) => {
+    const courseRes = await tx.query<{ id: string; title: string }>(
+      `
+        INSERT INTO opportunities (
+          slug, title, program_id, activity_id, category, summary, description, location, mode,
+          opens_at, deadline, start_date, status, publish_status, eligibility, benefits,
+          requirements, age_min, age_max, gender_focus, cover_image_url, cover_media_id,
+          course_meta_json
+        )
+        SELECT LEFT(slug, 100) || '-copy-' || $2, LEFT(title, 140) || ' (Copy)', program_id,
+          activity_id, category, summary, description, location, mode, NOW(),
+          GREATEST(deadline, NOW() + INTERVAL '60 days'), start_date, 'draft', 'draft',
+          eligibility, benefits, requirements, age_min, age_max, gender_focus, cover_image_url,
+          cover_media_id, course_meta_json
+        FROM opportunities
+        WHERE id = $1
+        RETURNING id, title
+      `,
+      [courseId, crypto.randomUUID().slice(0, 8)]
+    );
+    const course = courseRes.rows[0]!;
+    if (!sourceCohortId) return course;
+
+    const cohortRes = await tx.query<{ id: string }>(
+      `
+        INSERT INTO cohorts (activity_id, opportunity_id, name, start_date, end_date, location, capacity, status)
+        SELECT activity_id, $2, LEFT(name, 140) || ' (Copy)', CURRENT_DATE,
+          CURRENT_DATE + (end_date::date - start_date::date), location, capacity, 'upcoming'
+        FROM cohorts
+        WHERE id = $1
+        RETURNING id
+      `,
+      [sourceCohortId, course.id]
+    );
+    const cohortId = cohortRes.rows[0]!.id;
+
+    // New ids are chosen here so that lessons, quizzes and files keep pointing at their own copies
+    const newIds = async (table: string) => {
+      const res = await tx.query<{ id: string }>(`SELECT id FROM ${table} WHERE cohort_id = $1`, [
+        sourceCohortId,
+      ]);
+      return {
+        old: res.rows.map((r) => r.id),
+        next: res.rows.map(() => crypto.randomUUID() as string),
+      };
+    };
+    const chapters = await newIds("course_chapters");
+    const lessons = await newIds("learning_materials");
+
+    await tx.query(
+      `
+        INSERT INTO course_chapters (id, cohort_id, title, description, learning_objectives, cover_image_url, chapter_order, created_by)
+        SELECT m.new_id, $3, c.title, c.description, c.learning_objectives, c.cover_image_url, c.chapter_order, $4
+        FROM course_chapters c
+        INNER JOIN UNNEST($1::uuid[], $2::uuid[]) AS m(old_id, new_id) ON m.old_id = c.id
+      `,
+      [chapters.old, chapters.next, cohortId, user.id]
+    );
+    await tx.query(
+      `
+        INSERT INTO learning_materials (
+          id, cohort_id, added_by, chapter_id, media_id, lesson_order, is_locked, duration_minutes,
+          video_transcript, video_captions_url, practical_instructions, learning_objectives, title,
+          type, category, url, module_name, description, content_markdown, video_thumbnail_url
+        )
+        SELECT m.new_id, $5, $6, ch.new_id, l.media_id, l.lesson_order, l.is_locked,
+          l.duration_minutes, l.video_transcript, l.video_captions_url, l.practical_instructions,
+          l.learning_objectives, l.title, l.type, l.category, l.url, l.module_name, l.description,
+          l.content_markdown, l.video_thumbnail_url
+        FROM learning_materials l
+        INNER JOIN UNNEST($1::uuid[], $2::uuid[]) AS m(old_id, new_id) ON m.old_id = l.id
+        LEFT JOIN UNNEST($3::uuid[], $4::uuid[]) AS ch(old_id, new_id) ON ch.old_id = l.chapter_id
+      `,
+      [lessons.old, lessons.next, chapters.old, chapters.next, cohortId, user.id]
+    );
+    await tx.query(
+      `
+        INSERT INTO lesson_resources (lesson_id, uploaded_by, allow_download, document_id, media_id, file_name, size_bytes, description, file_type, url)
+        SELECT m.new_id, $3, r.allow_download, r.document_id, r.media_id, r.file_name, r.size_bytes, r.description, r.file_type, r.url
+        FROM lesson_resources r
+        INNER JOIN UNNEST($1::uuid[], $2::uuid[]) AS m(old_id, new_id) ON m.old_id = r.lesson_id
+      `,
+      [lessons.old, lessons.next, user.id]
+    );
+    const links = [
+      sourceCohortId,
+      chapters.old,
+      chapters.next,
+      lessons.old,
+      lessons.next,
+      cohortId,
+      user.id,
+    ];
+    await tx.query(
+      `
+        INSERT INTO course_quizzes (
+          cohort_id, created_by, chapter_id, lesson_id, title, description, instructions,
+          questions_json, total_marks, passing_score, max_attempts, time_limit_minutes,
+          randomize_questions, show_results_immediately, allow_answer_review
+        )
+        SELECT $6, $7, ch.new_id, le.new_id, q.title, q.description, q.instructions,
+          q.questions_json, q.total_marks, q.passing_score, q.max_attempts, q.time_limit_minutes,
+          q.randomize_questions, q.show_results_immediately, q.allow_answer_review
+        FROM course_quizzes q
+        LEFT JOIN UNNEST($2::uuid[], $3::uuid[]) AS ch(old_id, new_id) ON ch.old_id = q.chapter_id
+        LEFT JOIN UNNEST($4::uuid[], $5::uuid[]) AS le(old_id, new_id) ON le.old_id = q.lesson_id
+        WHERE q.cohort_id = $1
+      `,
+      links
+    );
+    await tx.query(
+      `
+        INSERT INTO assignments (
+          cohort_id, created_by, chapter_id, lesson_id, title, description, instructions,
+          assignment_type, resource_url, due_date, max_score, passing_score, max_attempts,
+          max_file_size_mb, late_policy, submission_format, allowed_file_types,
+          starter_files_json, rubric_json
+        )
+        SELECT $6, $7, ch.new_id, le.new_id, a.title, a.description, a.instructions,
+          a.assignment_type, a.resource_url,
+          a.due_date + (CURRENT_DATE - (SELECT start_date::date FROM cohorts WHERE id = $1)) * INTERVAL '1 day',
+          a.max_score, a.passing_score, a.max_attempts, a.max_file_size_mb, a.late_policy,
+          a.submission_format, a.allowed_file_types, a.starter_files_json, a.rubric_json
+        FROM assignments a
+        LEFT JOIN UNNEST($2::uuid[], $3::uuid[]) AS ch(old_id, new_id) ON ch.old_id = a.chapter_id
+        LEFT JOIN UNNEST($4::uuid[], $5::uuid[]) AS le(old_id, new_id) ON le.old_id = a.lesson_id
+        WHERE a.cohort_id = $1
+      `,
+      links
+    );
+    return course;
+  });
+
+  for (const prefix of ["programs:", "coordinator:", "learning:", "public:"]) {
+    cacheService.invalidatePrefix(prefix);
+  }
+  return copy;
 }
 
 export async function updateCoursePublishStatus(

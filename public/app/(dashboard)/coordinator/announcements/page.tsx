@@ -147,7 +147,7 @@ export default function CoordinatorAnnouncementsPage() {
   );
 
   React.useEffect(() => {
-    void syncWorkspace(false);
+    void syncWorkspace(true);
   }, [syncWorkspace]);
 
   React.useEffect(() => {
@@ -244,7 +244,7 @@ export default function CoordinatorAnnouncementsPage() {
 
       setTitle("");
       setBody("");
-      toast.success("Announcement published to database.");
+      toast.success("Announcement published.");
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not publish announcement."
