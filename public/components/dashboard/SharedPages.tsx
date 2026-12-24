@@ -543,7 +543,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
               : u
           ),
         }));
-        toast.success("Profile saved to database.");
+        toast.success("Profile saved.");
       } else {
         await usersService.updateProfile(user.id, {
           firstName: firstName.trim(),
@@ -586,7 +586,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      toast.success("Password updated in database.");
+      toast.success("Password updated.");
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not update password."
@@ -740,7 +740,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
             <CardHeader>
               <CardTitle>Change Password</CardTitle>
               <CardDescription>
-                Update your account password securely in the database.
+                Update your account password.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -914,10 +914,10 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
     try {
       const saved = await liveProfileApi.updateSettings(patch);
       setUpdatedAt(saved.updatedAt);
-      toast.success(`${label} saved to database.`);
+      toast.success(`${label} saved.`);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not save setting to database."
+        err instanceof Error ? err.message : "Could not save this setting."
       );
     } finally {
       setSavingKey(null);
@@ -959,7 +959,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                     <CardTitle>Notification Preferences</CardTitle>
                     <CardDescription>
                       Choose which real-time notification categories appear in your
-                      inbox. Changes save directly to Neon PostgreSQL.
+                      inbox. Changes are saved straight away.
                     </CardDescription>
                   </div>
                   {updatedAt && (
@@ -1187,7 +1187,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
           onOpenChange={setLogoutAllConfirmOpen}
           variant="destructive"
           title="Sign out from all devices?"
-          description="This revokes every active session token in the database and returns you to the sign-in screen."
+          description="This signs you out on every phone and computer, including this one."
           confirmLabel="Sign out everywhere"
           onConfirm={async () => {
             try {

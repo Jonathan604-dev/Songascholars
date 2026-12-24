@@ -16,7 +16,7 @@ import {
   ValidationError,
 } from "../utils/errors.js";
 import { hashPassword } from "../utils/password.js";
-import { cacheService } from "./cache.service.js";
+import { cacheService, invalidateUserSessionCache } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface ProgramsServiceDeps {
@@ -72,35 +72,55 @@ export async function createProgram(
   user: AuthenticatedRequestUser,
   input: Record<string, unknown>
 ) {
-  const { query } = getDeps();
-  const res = await query(
-    `
-      INSERT INTO programs (slug, name, short_name, audience, description, mission, status, manager_id)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      RETURNING *
-    `,
-    [
-      input.slug,
-      input.name,
-      input.shortName,
-      input.audience,
-      input.description,
-      input.mission,
-      input.status ?? "active",
-      input.managerId ?? null,
-    ]
-  );
+  const { transaction } = getDeps();
+  // A manager only sees programs they are assigned to, so the one they create
+  // must be theirs from the start.
+  const ownedByCreator = user.role === "manager";
+  const program = await transaction(async (tx) => {
+    const res = await tx.query<{ id: string }>(
+      `
+        INSERT INTO programs (slug, name, short_name, audience, description, mission, status, manager_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING *
+      `,
+      [
+        input.slug,
+        input.name,
+        input.shortName,
+        input.audience,
+        input.description,
+        input.mission,
+        input.status ?? "active",
+        ownedByCreator ? user.id : (input.managerId ?? null),
+      ]
+    );
+    const created = res.rows[0];
 
-  await query(
-    `
-      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-      VALUES ($1, 'program_created', 'programs', $2, 'Created program', 'success')
-    `,
-    [user.id, res.rows[0]?.id ?? null]
-  );
+    if (created && ownedByCreator) {
+      await tx.query(
+        `
+          INSERT INTO program_staff_assignments (user_id, program_id, assignment_role)
+          VALUES ($1, $2, 'manager')
+          ON CONFLICT (user_id, program_id, assignment_role) DO NOTHING
+        `,
+        [user.id, created.id]
+      );
+    }
 
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, 'program_created', 'programs', $2, 'Created program', 'success')
+      `,
+      [user.id, created?.id ?? null]
+    );
+    return created;
+  });
+
+  if (ownedByCreator) invalidateUserSessionCache(user.id);
   cacheService.invalidatePrefix("public:");
-  return res.rows[0];
+  cacheService.invalidatePrefix("coordinator:");
+  return program;
 }
 
 export async function updateProgram(
@@ -139,6 +159,7 @@ export async function updateProgram(
   if (res.rows.length === 0) throw new NotFoundError("Program not found");
 
   cacheService.invalidatePrefix("public:");
+  cacheService.invalidatePrefix("coordinator:");
   return res.rows[0];
 }
 
@@ -198,6 +219,7 @@ export async function updateActivityStatus(
   );
 
   cacheService.invalidatePrefix("public:");
+  cacheService.invalidatePrefix("coordinator:");
   return updated.rows[0];
 }
 
@@ -217,8 +239,62 @@ export async function listCohorts() {
   return res.rows;
 }
 
+export async function createActivity(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  input: {
+    programId: string;
+    name: string;
+    description: string;
+    type: string;
+    status?: string;
+    plannedYear?: number | null;
+  }
+) {
+  assertProgramAccess(user, scope, input.programId);
+
+  const { transaction } = getDeps();
+  const created = await transaction(async (tx) => {
+    const res = await tx.query<{ id: string }>(
+      `
+        INSERT INTO program_activities (program_id, name, description, type, status, planned_year)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (program_id, name) DO NOTHING
+        RETURNING *
+      `,
+      [
+        input.programId,
+        input.name,
+        input.description,
+        input.type,
+        input.status ?? "planned",
+        input.plannedYear ?? null,
+      ]
+    );
+    const activity = res.rows[0];
+    if (!activity) {
+      throw new ConflictError(
+        "This program already has an activity with that name"
+      );
+    }
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, 'activity_created', 'programs', $2, 'Created program activity', 'success')
+      `,
+      [user.id, activity.id]
+    );
+    return activity;
+  });
+
+  cacheService.invalidatePrefix("public:");
+  cacheService.invalidatePrefix("coordinator:");
+  return created;
+}
+
 export async function createCohort(
   user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
   input: {
     activityId: string;
     name: string;
@@ -231,7 +307,15 @@ export async function createCohort(
     opportunityId?: string;
   }
 ) {
-  const { transaction } = getDeps();
+  const { query, transaction } = getDeps();
+  const activityRes = await query<{ program_id: string }>(
+    "SELECT id, program_id FROM program_activities WHERE id = $1",
+    [input.activityId]
+  );
+  const activity = activityRes.rows[0];
+  if (!activity) throw new NotFoundError("Activity not found");
+  assertProgramAccess(user, scope, activity.program_id);
+
   const created = await transaction(async (tx) => {
     const res = await tx.query<{ id: string }>(
       `
@@ -273,6 +357,7 @@ export async function createCohort(
     return cohort;
   });
 
+  cacheService.invalidatePrefix("coordinator:");
   return created;
 }
 
@@ -1730,8 +1815,8 @@ export async function toggleCohortMentorAssignment(
       [cohort.id, mentor.id]
     );
     await query(
-      `INSERT INTO notifications (user_id, title, body, link_href, is_read)
-       VALUES ($1, $2, $3, '/mentor/programs', FALSE)`,
+      `INSERT INTO notifications (user_id, title, body, category, link)
+       VALUES ($1, $2, $3, 'Training', '/mentor/programs')`,
       [
         mentor.id,
         `Assigned to ${cohort.name}`,

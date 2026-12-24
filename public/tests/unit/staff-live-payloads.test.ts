@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // The backend's own strict request schemas: every live write must produce bodies they accept.
 import {
+  createActivityBodySchema,
   createArticleBodySchema,
   createCohortBodySchema,
   createEvaluationBodySchema,
@@ -150,6 +151,21 @@ describe("live staff writes match backend schemas", () => {
 
     await adminService.updatePermissionMatrix(DEFAULT_PERMISSION_MATRIX, "x");
     expect(updateRoleMatrixBodySchema.safeParse({ entries: body("updateRoleMatrix") }).error).toBeUndefined();
+  });
+
+  it("createActivity sends a body the server accepts", async () => {
+    await operationsService.createActivity(
+      {
+        programId: "11111111-1111-4111-8111-111111111111",
+        name: "Robotics Club",
+        description: "Weekly robotics sessions",
+        type: "training",
+        status: "active",
+        plannedYear: undefined,
+      },
+      "u1"
+    );
+    expect(() => createActivityBodySchema.parse(calls.createActivity?.[0])).not.toThrow();
   });
 
   it("Operations: event, program, cohort, evaluation", async () => {

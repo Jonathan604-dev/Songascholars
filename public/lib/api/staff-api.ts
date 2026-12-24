@@ -71,6 +71,7 @@ export const liveStaffApi = {
   // --- Programs (manager / admin) ---
   createProgram: (body: Body) => send("/programs", "POST", "programs", body),
   updateProgram: (id: string, body: Body) => send(`/programs/${id}`, "PATCH", "programs", body),
+  createActivity: (body: Body) => send("/programs/activities", "POST", "programs", body),
   createCohort: (body: Body) => send("/programs/cohorts", "POST", "programs", body),
   updateActivityStatus: (id: string, body: Body) =>
     send(`/programs/activities/${id}/status`, "PATCH", "programs", body),

@@ -16,7 +16,11 @@ export interface BreadcrumbsProps {
   className?: string;
 }
 
+const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function formatSegment(segment: string): string {
+  // Record ids mean nothing to readers
+  if (RECORD_ID.test(segment)) return "Details";
   return segment
     .replace(/-/g, " ")
     .replace(/\b\w/g, (ch) => ch.toUpperCase());

@@ -36,9 +36,11 @@ export default function ManagerEvaluationPage() {
   );
   const currentEval = scope.evaluations.find((e) => e.id === selectedId);
 
-  const [programId, setProgramId] = React.useState(
-    currentEval?.programId ?? scope.programs[0]?.id ?? ""
+  const [pickedProgramId, setProgramId] = React.useState(
+    currentEval?.programId ?? ""
   );
+  // Programs load after the page opens, so the default is worked out here
+  const programId = pickedProgramId || scope.programs[0]?.id || "";
   const [objectivesText, setObjectivesText] = React.useState(
     currentEval?.objectives.join("\n") ?? ""
   );
@@ -46,13 +48,13 @@ export default function ManagerEvaluationPage() {
     currentEval?.expectedOutcomes.join("\n") ?? ""
   );
   const [indicatorName, setIndicatorName] = React.useState(
-    currentEval?.indicators[0]?.name ?? "Cohort attendance rate"
+    currentEval?.indicators[0]?.name ?? ""
   );
   const [indicatorTarget, setIndicatorTarget] = React.useState(
-    currentEval?.indicators[0]?.target ?? "85%"
+    currentEval?.indicators[0]?.target ?? ""
   );
   const [indicatorCurrent, setIndicatorCurrent] = React.useState(
-    currentEval?.indicators[0]?.currentDemoValue ?? "88%"
+    currentEval?.indicators[0]?.currentDemoValue ?? ""
   );
   const [notes, setNotes] = React.useState(currentEval?.notes ?? "");
   const [recommendations, setRecommendations] = React.useState(
@@ -67,9 +69,12 @@ export default function ManagerEvaluationPage() {
     setSelectedId(id);
     const ev = scope.evaluations.find((e) => e.id === id);
     if (!ev) {
-      setProgramId(scope.programs[0]?.id ?? "");
+      setProgramId("");
       setObjectivesText("");
       setOutcomesText("");
+      setIndicatorName("");
+      setIndicatorTarget("");
+      setIndicatorCurrent("");
       setNotes("");
       setRecommendations("");
       setStatus("draft");
@@ -88,7 +93,21 @@ export default function ManagerEvaluationPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !programId) return;
+    if (!user) return;
+    if (!programId) {
+      toast.error("Choose a program for this evaluation.");
+      return;
+    }
+    const indicator = {
+      name: indicatorName.trim(),
+      target: indicatorTarget.trim(),
+      currentDemoValue: indicatorCurrent.trim(),
+    };
+    const hasIndicator = Object.values(indicator).some(Boolean);
+    if (hasIndicator && !Object.values(indicator).every(Boolean)) {
+      toast.error("Fill in the indicator name, target and current value, or leave all three empty.");
+      return;
+    }
     setSaving(true);
     try {
       const saved = await operationsService.saveEvaluation(
@@ -103,13 +122,7 @@ export default function ManagerEvaluationPage() {
             .split("\n")
             .map((s) => s.trim())
             .filter(Boolean),
-          indicators: [
-            {
-              name: indicatorName.trim() || "Progress Indicator",
-              target: indicatorTarget.trim() || "80%",
-              currentDemoValue: indicatorCurrent.trim() || "80%",
-            },
-          ],
+          indicators: hasIndicator ? [indicator] : [],
           notes: notes.trim(),
           recommendations: recommendations.trim(),
           status,
@@ -152,11 +165,17 @@ export default function ManagerEvaluationPage() {
                     <CardTitle className="text-base">{prog?.name}</CardTitle>
                   </CardHeader>
                   <CardContent className="text-xs text-[#64748B]">
-                    {ev.indicators[0]?.name}:{" "}
-                    <strong className="text-[#14265B]">
-                      {ev.indicators[0]?.currentDemoValue}
-                    </strong>{" "}
-                    / {ev.indicators[0]?.target}
+                    {ev.indicators[0] ? (
+                      <>
+                        {ev.indicators[0].name}:{" "}
+                        <strong className="text-[#14265B]">
+                          {ev.indicators[0].currentDemoValue}
+                        </strong>{" "}
+                        / {ev.indicators[0].target}
+                      </>
+                    ) : (
+                      "No indicator recorded"
+                    )}
                   </CardContent>
                 </Card>
               );
@@ -180,7 +199,7 @@ export default function ManagerEvaluationPage() {
                   <FormField id="ev-prog" label="Program">
                     <Select value={programId} onValueChange={setProgramId}>
                       <SelectTrigger id="ev-prog">
-                        <SelectValue />
+                        <SelectValue placeholder="Choose a program" />
                       </SelectTrigger>
                       <SelectContent>
                         {scope.programs.map((p) => (
@@ -237,6 +256,7 @@ export default function ManagerEvaluationPage() {
                   <FormField id="ind-name" label="Indicator">
                     <Input
                       id="ind-name"
+                      placeholder="e.g. Attendance rate"
                       value={indicatorName}
                       onChange={(e) => setIndicatorName(e.target.value)}
                     />
@@ -244,6 +264,7 @@ export default function ManagerEvaluationPage() {
                   <FormField id="ind-target" label="Target">
                     <Input
                       id="ind-target"
+                      placeholder="e.g. 85%"
                       value={indicatorTarget}
                       onChange={(e) => setIndicatorTarget(e.target.value)}
                     />
@@ -251,6 +272,7 @@ export default function ManagerEvaluationPage() {
                   <FormField id="ind-curr" label="Current Value">
                     <Input
                       id="ind-curr"
+                      placeholder="e.g. 70%"
                       value={indicatorCurrent}
                       onChange={(e) => setIndicatorCurrent(e.target.value)}
                     />

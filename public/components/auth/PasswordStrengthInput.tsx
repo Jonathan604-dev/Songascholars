@@ -78,7 +78,7 @@ export const PasswordInput = React.forwardRef<
           </div>
           <p className="text-xs text-[#64748B]">
             Password strength:{" "}
-            <strong className="text-[#14265B]">{strength.label}</strong> (min 8
+            <strong className="text-[#14265B]">{strength.label}</strong> (min 10
             chars, upper, lower, number, symbol)
           </p>
         </div>

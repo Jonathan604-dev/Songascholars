@@ -49,10 +49,11 @@ export default function ManagerProgramsPage() {
   const [progDesc, setProgDesc] = React.useState("");
 
   const [cohortDialogOpen, setCohortDialogOpen] = React.useState(false);
-  const [cohortActivityId, setCohortActivityId] = React.useState(
-    scope.activities[0]?.id ?? ""
-  );
+  const [pickedActivityId, setCohortActivityId] = React.useState("");
+  // Activities load after the page opens, so the default is worked out here
+  const cohortActivityId = pickedActivityId || scope.activities[0]?.id || "";
   const [cohortName, setCohortName] = React.useState("");
+  const [cohortLocation, setCohortLocation] = React.useState("Kigali, Rwanda");
   const [cohortStart, setCohortStart] = React.useState(() =>
     new Date().toISOString().slice(0, 10)
   );
@@ -86,6 +87,14 @@ export default function ManagerProgramsPage() {
       toast.error("Program name and mission are required.");
       return;
     }
+    if (progName.trim().length < 3 || progAudience.trim().length < 3) {
+      toast.error("Use at least 3 characters for the program name and target audience.");
+      return;
+    }
+    if (progMission.trim().length < 5 || progDesc.trim().length < 5) {
+      toast.error("Write at least 5 characters for the mission and the description.");
+      return;
+    }
     setSaving(true);
     try {
       await operationsService.saveProgram(
@@ -98,7 +107,7 @@ export default function ManagerProgramsPage() {
         },
         user.id
       );
-      toast.success(editingProg ? "Program updated." : "program created.");
+      toast.success(editingProg ? "Program updated." : "Program created.");
       setProgDialogOpen(false);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
@@ -113,6 +122,14 @@ export default function ManagerProgramsPage() {
       toast.error("Activity and cohort name are required.");
       return;
     }
+    if (cohortName.trim().length < 3 || cohortLocation.trim().length < 2) {
+      toast.error("Use at least 3 characters for the cohort name, and add a location.");
+      return;
+    }
+    if (!cohortStart || !cohortEnd || cohortEnd < cohortStart) {
+      toast.error("Choose an end date that is after the start date.");
+      return;
+    }
     setSaving(true);
     try {
       await operationsService.saveCohort(
@@ -121,7 +138,7 @@ export default function ManagerProgramsPage() {
           name: cohortName.trim(),
           startDate: new Date(cohortStart).toISOString(),
           endDate: new Date(cohortEnd).toISOString(),
-          location: "Kigali, Rwanda",
+          location: cohortLocation.trim(),
           capacity: cohortCapacity,
           mentorIds: [],
           status: "upcoming",
@@ -130,7 +147,7 @@ export default function ManagerProgramsPage() {
       );
       setCohortName("");
       setCohortDialogOpen(false);
-      toast.success("cohort created.");
+      toast.success("Cohort created.");
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
     } finally {
@@ -245,7 +262,7 @@ export default function ManagerProgramsPage() {
                   onChange={(e) => setProgMission(e.target.value)}
                 />
               </FormField>
-              <FormField id="mp-desc" label="Description">
+              <FormField id="mp-desc" label="Description" required>
                 <Textarea
                   id="mp-desc"
                   rows={3}
@@ -285,7 +302,13 @@ export default function ManagerProgramsPage() {
                   onValueChange={setCohortActivityId}
                 >
                   <SelectTrigger id="mc-act">
-                    <SelectValue />
+                    <SelectValue
+                      placeholder={
+                        scope.activities.length === 0
+                          ? "Create an activity first"
+                          : "Choose an activity"
+                      }
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     {scope.activities.map((a) => (
@@ -301,6 +324,13 @@ export default function ManagerProgramsPage() {
                   id="mc-name"
                   value={cohortName}
                   onChange={(e) => setCohortName(e.target.value)}
+                />
+              </FormField>
+              <FormField id="mc-loc" label="Location" required>
+                <Input
+                  id="mc-loc"
+                  value={cohortLocation}
+                  onChange={(e) => setCohortLocation(e.target.value)}
                 />
               </FormField>
               <div className="grid gap-3 sm:grid-cols-3">

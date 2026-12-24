@@ -289,17 +289,19 @@ export default function CoordinatorParticipantsPage() {
     return { total, active, completed, avgProgress };
   }, [rows]);
 
-  const revealMinorInfo = (participantId: string, fullName: string) => {
+  const revealMinorInfo = async (participantId: string, fullName: string) => {
     if (!actor) return;
-    setRevealedIds((prev) => new Set(prev).add(participantId));
-    auditService.log({
-      userId: actor.id,
-      action: "reveal_minor_data",
-      module: "participants",
-      description: `Revealed minor DOB & phone for ${fullName}`,
-      status: "success",
-    });
-    toast.info("Minor contact details revealed and written to audit log.");
+    try {
+      await auditService.recordMinorReveal({
+        userId: actor.id,
+        target: { participantId },
+        description: `Revealed minor DOB & phone for ${fullName}`,
+      });
+      setRevealedIds((prev) => new Set(prev).add(participantId));
+      toast.info("Details shown. This view has been recorded.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not record this access, so the details stay hidden. Please try again.");
+    }
   };
 
   const handleSaveEdit = async () => {

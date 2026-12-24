@@ -1,6 +1,7 @@
 // Phase 8: Authenticated program, activity, cohort, opportunity & evaluation management routes.
 import { Router } from "express";
 import {
+  createActivityController,
   createCohortController,
   createCoordinatorMentorController,
   createEvaluationController,
@@ -28,10 +29,11 @@ import {
   updateProgramController,
 } from "../controllers/programs.controller.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
-import { authorize } from "../middlewares/rbac.middleware.js";
+import { authorize, authorizeAny } from "../middlewares/rbac.middleware.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import { uuidParamSchema } from "../validators/common.validator.js";
 import {
+  createActivityBodySchema,
   createCohortBodySchema,
   createCoordinatorMentorBodySchema,
   createEvaluationBodySchema,
@@ -124,8 +126,18 @@ programsRoutes.patch(
 );
 programsRoutes.get("/cohorts", authorize("programs", "view"), listCohortsController);
 programsRoutes.post(
+  "/activities",
+  authorize("programs", "edit"),
+  validateRequest({ body: createActivityBodySchema }),
+  createActivityController
+);
+programsRoutes.post(
   "/cohorts",
-  authorize("training", "create"),
+  // Managers run cohorts through programs:edit; coordinators through training:create
+  authorizeAny([
+    ["training", "create"],
+    ["programs", "edit"],
+  ]),
   validateRequest({ body: createCohortBodySchema }),
   createCohortController
 );

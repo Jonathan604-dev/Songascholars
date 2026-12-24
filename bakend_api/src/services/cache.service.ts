@@ -52,4 +52,6 @@ export function sessionCacheKey(userId: string, sessionId: string): string {
 /** Call after revoking a user's sessions or changing their role, status, or assignments. */
 export function invalidateUserSessionCache(userId: string): void {
   cacheService.invalidatePrefix(`auth:session:${userId}:`);
+  // The workspace is built from the same program assignments
+  cacheService.invalidatePrefix(`coordinator:workspace:${userId}:`);
 }

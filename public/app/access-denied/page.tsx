@@ -26,7 +26,7 @@ export default function AccessDeniedPage() {
       </h1>
       <p className="mt-3 max-w-md text-sm text-[#64748B]">
         Your current role does not permit access to this route. Return to
-        your assigned dashboard or switch roles using the platform switcher.
+        your own dashboard, or ask an administrator if you need access.
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <PrimaryButton asChild>

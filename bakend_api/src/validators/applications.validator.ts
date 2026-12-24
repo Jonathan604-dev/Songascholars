@@ -164,6 +164,16 @@ export const changeOwnPasswordBodySchema = z
   })
   .strict();
 
+export const minorDataAccessBodySchema = z
+  .object({
+    applicationId: z.string().uuid().optional(),
+    participantId: z.string().uuid().optional(),
+  })
+  .strict()
+  .refine((v) => Boolean(v.applicationId) !== Boolean(v.participantId), {
+    message: "Provide either applicationId or participantId",
+  });
+
 export const updateOwnSettingsBodySchema = z
   .object({
     notificationPreferences: z

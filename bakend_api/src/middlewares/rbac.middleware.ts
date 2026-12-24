@@ -100,6 +100,16 @@ export function authorize(
   module: PermissionModule,
   action: PermissionAction
 ) {
+  return authorizeAny([[module, action]]);
+}
+
+/**
+ * Allows the request when the role holds at least one of the listed permissions.
+ * The scope of the first permission that matches is applied to the request.
+ */
+export function authorizeAny(
+  options: ReadonlyArray<readonly [PermissionModule, PermissionAction]>
+) {
   return async (
     req: Request,
     _res: Response,
@@ -113,12 +123,18 @@ export function authorize(
 
     try {
       const rolePerms = await getEffectivePermissionsForRole(authReq.user.role);
-      const rule = rolePerms[module];
+      const match = options.find(([module, action]) =>
+        rolePerms[module]?.actions.includes(action)
+      );
+      const rule = match ? rolePerms[match[0]] : undefined;
 
-      if (!rule || !rule.actions.includes(action)) {
+      if (!rule) {
+        const wanted = options
+          .map(([module, action]) => `'${action}' on '${module}'`)
+          .join(" or ");
         next(
           new ForbiddenError(
-            `Role '${authReq.user.role}' is not permitted to '${action}' on '${module}'`
+            `Role '${authReq.user.role}' is not permitted to ${wanted}`
           )
         );
         return;

@@ -25,9 +25,8 @@ export default function ManagerBudgetsPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#EF863E]/50 bg-[#FDEEE3] p-4 text-xs text-[#14265B]">
             <span>
-              <strong>Read-only Finance link:</strong> Figures reflect Finance
-              Officer budget allocations and recorded expenses in the shared demo
-              store.
+              <strong>View only:</strong> These figures come from the budgets
+              and expenses recorded by the Finance Officer.
             </span>
           </div>
 

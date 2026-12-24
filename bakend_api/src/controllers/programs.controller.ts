@@ -2,6 +2,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { AuthorizedRequest } from "../middlewares/rbac.middleware.js";
 import {
+  createActivity,
   createCohort,
   createCoordinatorMentor,
   createEvaluation,
@@ -96,10 +97,20 @@ export async function listCohortsController(_req: Request, res: Response, next: 
   }
 }
 
+export async function createActivityController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = requireAuth(req);
+    const created = await createActivity(auth.user!, auth.permissionScope, req.body);
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function createCohortController(req: Request, res: Response, next: NextFunction) {
   try {
     const auth = requireAuth(req);
-    const created = await createCohort(auth.user!, req.body);
+    const created = await createCohort(auth.user!, auth.permissionScope, req.body);
     res.status(201).json(created);
   } catch (err) {
     next(err);
@@ -399,6 +410,7 @@ export const programsController = {
   updateProgramController,
   updateActivityStatusController,
   listCohortsController,
+  createActivityController,
   createCohortController,
   listOpportunitiesController,
   createOpportunityController,

@@ -521,7 +521,41 @@ export async function submitApplication(
       [user.id, app.id]
     );
 
-    return updated.rows[0];
+    // Tell the program's manager and coordinators there is something to review
+    const reviewers = await tx.query<{ id: string; role: string }>(
+      `
+        SELECT DISTINCT u.id, u.role
+        FROM program_staff_assignments psa
+        INNER JOIN users u ON u.id = psa.user_id
+        WHERE psa.program_id = $1
+          AND u.status = 'active'
+          AND u.role IN ('manager', 'coordinator')
+      `,
+      [app.program_id]
+    );
+    const resubmitted = app.status === "information_required";
+    const reference = String(updated.rows[0]?.reference ?? "");
+    for (const reviewer of reviewers.rows) {
+      await tx.query(
+        `
+          INSERT INTO notifications (user_id, title, body, category, link)
+          VALUES ($1, $2, $3, 'Application', $4)
+        `,
+        [
+          reviewer.id,
+          resubmitted ? "Application updated" : "New application received",
+          resubmitted
+            ? `Application ${reference} was sent back with the information you asked for.`
+            : `Application ${reference} is waiting for your review.`,
+          `/${reviewer.role}/applications/${app.id}`,
+        ]
+      );
+    }
+
+    return {
+      row: updated.rows[0],
+      reviewerIds: reviewers.rows.map((r) => r.id),
+    };
   });
 
   realtimeService.broadcastInvalidation({
@@ -531,8 +565,76 @@ export async function submitApplication(
     ids: [app.id],
     domainEvent: SOCKET_EVENTS.APPLICATION_UPDATED,
   });
+  if (submitted.reviewerIds.length > 0) {
+    realtimeService.broadcastInvalidation({
+      rooms: submitted.reviewerIds.map((id) => `user:${id}`),
+      entity: "notifications",
+      scope: "user",
+      ids: submitted.reviewerIds,
+    });
+  }
 
-  return submitted;
+  return submitted.row;
+}
+
+/**
+ * Records that a reviewer opened a minor's hidden contact details. The screen
+ * only shows the details once this has been saved.
+ */
+export async function recordMinorDataReveal(
+  user: AuthenticatedRequestUser,
+  scope: PermissionScope | undefined,
+  input: { applicationId?: string; participantId?: string }
+) {
+  const { query } = getDeps();
+  let targetId: string;
+  let module: string;
+
+  if (input.applicationId) {
+    const res = await query<{ program_id: string }>(
+      "SELECT id, program_id FROM applications WHERE id = $1",
+      [input.applicationId]
+    );
+    const app = res.rows[0];
+    if (!app) throw new NotFoundError("Application not found");
+    assertReviewerProgramScope(user, scope, app.program_id);
+    targetId = input.applicationId;
+    module = "applications";
+  } else {
+    const participantId = String(input.participantId);
+    const res = await query<{ program_id: string }>(
+      `
+        SELECT DISTINCT pa.program_id
+        FROM enrollments e
+        INNER JOIN cohorts c ON c.id = e.cohort_id
+        INNER JOIN program_activities pa ON pa.id = c.activity_id
+        WHERE e.participant_id = $1
+      `,
+      [participantId]
+    );
+    if (res.rows.length === 0) throw new NotFoundError("Participant not found");
+    const seesAll =
+      scope === "all" || user.role === "admin" || user.role === "super_admin";
+    if (
+      !seesAll &&
+      !res.rows.some((r) => user.assignedProgramIds.includes(r.program_id))
+    ) {
+      throw new ForbiddenError(
+        "You are not assigned to a program this participant is in"
+      );
+    }
+    targetId = participantId;
+    module = "participants";
+  }
+
+  await query(
+    `
+      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+      VALUES ($1, 'reveal_minor_data', $2, $3, 'Viewed the date of birth and phone number of a minor', 'success')
+    `,
+    [user.id, module, targetId]
+  );
+  return { recorded: true };
 }
 
 export async function withdrawApplication(

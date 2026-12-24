@@ -23,6 +23,23 @@ export const createProgramBodySchema = z
 
 export const updateProgramBodySchema = createProgramBodySchema.partial().strict();
 
+export const createActivityBodySchema = z
+  .object({
+    programId: uuidSchema,
+    name: z.string().trim().min(3).max(200),
+    description: z.string().trim().min(5).max(4000),
+    type: z.enum([
+      "bootcamp",
+      "school_sessions",
+      "course",
+      "training",
+      "social_enterprise",
+    ]),
+    status: z.enum(["active", "planned"]).default("planned"),
+    plannedYear: z.number().int().min(2025).max(2035).nullable().optional(),
+  })
+  .strict();
+
 export const updateActivityStatusBodySchema = z
   .object({
     status: z.enum(["active", "planned", "completed"]),

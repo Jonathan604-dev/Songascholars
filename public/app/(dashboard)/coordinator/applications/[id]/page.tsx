@@ -105,17 +105,19 @@ export default function CoordinatorApplicationDetailPage() {
     programId: application.programId,
   });
 
-  const handleRevealMinor = () => {
+  const handleRevealMinor = async () => {
     if (!user) return;
-    setRevealedMinor(true);
-    auditService.log({
-      userId: user.id,
-      action: "reveal_minor_data",
-      module: "applications",
-      description: `Coordinator revealed minor DOB/phone on ${application.reference}`,
-      status: "success",
-    });
-    toast.info("Minor details revealed and logged in audit trail.");
+    try {
+      await auditService.recordMinorReveal({
+        userId: user.id,
+        target: { applicationId: application.id },
+        description: `Coordinator revealed minor DOB/phone on ${application.reference}`,
+      });
+      setRevealedMinor(true);
+      toast.info("Details shown. This view has been recorded.");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not record this access, so the details stay hidden. Please try again.");
+    }
   };
 
   const handleRecommend = async (e: React.FormEvent) => {

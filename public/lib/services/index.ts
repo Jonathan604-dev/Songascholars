@@ -6,7 +6,7 @@ import { cmsService } from "./cms.service";
 import { financeService } from "./finance.service";
 import { adminService } from "./admin.service";
 import { useDemoStore } from "@/lib/store/demo-store";
-import { livePublicApi } from "@/lib/api/live-services";
+import { liveApplicationsApi, livePublicApi } from "@/lib/api/live-services";
 import { siteConfig } from "@/lib/config/site.config";
 import { paginateList, simulateLatency } from "./service-utils";
 import type {
@@ -357,6 +357,27 @@ export const auditService = {
     await simulateLatency();
     const items = [...useDemoStore.getState().db.auditLogs];
     return paginateList(items, params);
+  },
+  /**
+   * Records that a minor's hidden details are being opened. Await this before
+   * showing them: if the record cannot be saved, it throws.
+   */
+  async recordMinorReveal(input: {
+    userId: string;
+    target: { applicationId: string } | { participantId: string };
+    description: string;
+  }): Promise<void> {
+    if (!siteConfig.demoMode) {
+      await liveApplicationsApi.recordMinorDataAccess(input.target);
+      return;
+    }
+    auditService.log({
+      userId: input.userId,
+      action: "reveal_minor_data",
+      module: "applicationId" in input.target ? "applications" : "participants",
+      description: input.description,
+      status: "success",
+    });
   },
   log(entry: Omit<AuditLog, "id" | "timestamp">): void {
     useDemoStore.getState().updateDb((db) => ({
