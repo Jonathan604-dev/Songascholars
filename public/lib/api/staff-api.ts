@@ -58,6 +58,8 @@ export const liveStaffApi = {
   createUser: (body: Body) => send("/admin/users", "POST", "users", body),
   updateUser: (id: string, body: Body) => send(`/admin/users/${id}`, "PATCH", "users", body),
   listStaff: (userId: string) => get("/admin/staff", "users", userId),
+  setStaffProgram: (staffId: string, programId: string, assign: boolean) =>
+    send(`/admin/staff/${staffId}/programs/${programId}`, assign ? "PUT" : "DELETE", "users"),
   getRoleMatrix: (userId: string) => get("/admin/roles/matrix", "permissions", userId),
   updateRoleMatrix: (entries: unknown[]) =>
     send("/admin/roles/matrix", "PUT", "permissions", { entries }),

@@ -1,6 +1,7 @@
 // Phase 9: Admin & Super-Admin Governance controller.
 import type { NextFunction, Request, Response } from "express";
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.js";
+import type { AuthorizedRequest } from "../middlewares/rbac.middleware.js";
 import type { ValidatedPayload } from "../middlewares/validate.middleware.js";
 import {
   createStaffOrUser,
@@ -12,6 +13,7 @@ import {
   listStaffDirectory,
   listUsers,
   restoreEncryptedBackup,
+  setStaffProgramAssignment,
   updatePlatformSettings,
   updateRolePermissionMatrix,
   updateUserByAdmin,
@@ -51,6 +53,40 @@ export async function updateUserController(req: Request, res: Response, next: Ne
 export async function listStaffController(_req: Request, res: Response, next: NextFunction) {
   try {
     res.json({ items: await listStaffDirectory() });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function assignStaffProgramController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await setStaffProgramAssignment(
+      requireUser(req),
+      (req as AuthorizedRequest).permissionScope,
+      {
+        staffId: String(req.params.id),
+        programId: String(req.params.programId),
+        assign: true,
+      }
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function unassignStaffProgramController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await setStaffProgramAssignment(
+      requireUser(req),
+      (req as AuthorizedRequest).permissionScope,
+      {
+        staffId: String(req.params.id),
+        programId: String(req.params.programId),
+        assign: false,
+      }
+    );
+    res.json(result);
   } catch (err) {
     next(err);
   }

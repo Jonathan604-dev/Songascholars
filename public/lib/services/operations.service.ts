@@ -795,17 +795,7 @@ export const operationsService = {
     actorId: string;
   }): Promise<void> {
     if (IS_LIVE) {
-      const db = useDemoStore.getState().db;
-      const coordinator = db.users.find((u) => u.id === input.coordinatorId);
-      const current = new Set(
-        coordinator?.assignedProgramIds ??
-          db.programs.filter((p) => p.coordinatorIds.includes(input.coordinatorId)).map((p) => p.id)
-      );
-      if (input.assign) current.add(input.programId);
-      else current.delete(input.programId);
-      await liveStaffApi.updateUser(input.coordinatorId, {
-        assignedProgramIds: [...current].filter((id) => isUuid(id)),
-      });
+      await liveStaffApi.setStaffProgram(input.coordinatorId, input.programId, input.assign);
       await refreshAfterStaffWrite();
       return;
     }

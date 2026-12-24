@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { QueryResult, QueryResultRow } from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { QueryExecutor } from "../src/config/database.js";
 import { setAuthMiddlewareDeps } from "../src/middlewares/auth.middleware.js";
@@ -23,6 +23,9 @@ import {
 } from "../src/utils/backupCrypto.js";
 import { signAccessToken } from "../src/utils/jwt.js";
 import { hashPassword } from "../src/utils/password.js";
+
+// Argon2 hashing is deliberately slow; allow extra time when suites run in parallel.
+vi.setConfig({ testTimeout: 20_000 });
 
 describe("Phase 9: Admin & Super-Admin Governance, Encrypted Backups & Authenticated Socket.IO", () => {
   const originalJwtSecret = process.env.JWT_ACCESS_SECRET;
@@ -108,8 +111,15 @@ describe("Phase 9: Admin & Super-Admin Governance, Encrypted Backups & Authentic
         ) as unknown as QueryResult<T>;
       }
 
+      if (sql.startsWith("SELECT id FROM programs WHERE id = $1")) {
+        return ok([{ id: params[0] }]) as unknown as QueryResult<T>;
+      }
+
       if (sql.startsWith("DELETE FROM program_staff_assignments WHERE user_id = $1")) {
-        assignments = assignments.filter((a) => a.user_id !== params[0]);
+        const onlyProgram = sql.includes("AND program_id = $2") ? params[1] : null;
+        assignments = assignments.filter(
+          (a) => a.user_id !== params[0] || (onlyProgram !== null && a.program_id !== onlyProgram)
+        );
         return ok() as unknown as QueryResult<T>;
       }
 
@@ -243,6 +253,58 @@ describe("Phase 9: Admin & Super-Admin Governance, Encrypted Backups & Authentic
     expect(await patchUser({ firstName: "Updated" })).toHaveLength(2);
     expect(await patchUser({ assignedProgramIds: [programB] })).toEqual([`${programB}:coordinator`]);
     expect(await patchUser({ assignedProgramIds: [] })).toEqual([]);
+  });
+
+  it("lets managers assign coordinators to their own programs only", async () => {
+    const manager = await createUser("manager@songa.org", "manager");
+    const coordinator = await createUser("coord@songa.org", "coordinator");
+    const mentor = await createUser("mentor@songa.org", "mentor");
+    const admin = await createUser("admin@songa.org", "admin");
+    const ownProgram = crypto.randomUUID();
+    const otherProgram = crypto.randomUUID();
+    assignments.push(
+      { user_id: manager.id, program_id: ownProgram, role: "manager" },
+      { user_id: coordinator.id, program_id: otherProgram, role: "coordinator" }
+    );
+    const call = async (
+      actor: { token: string },
+      method: "PUT" | "DELETE",
+      staffId: string,
+      programId: string
+    ) =>
+      (
+        await fetch(`${baseUrl}/api/v1/admin/staff/${staffId}/programs/${programId}`, {
+          method,
+          headers: { Authorization: `Bearer ${actor.token}` },
+        })
+      ).status;
+    const programsOf = (id: string) =>
+      assignments.filter((a) => a.user_id === id).map((a) => a.program_id);
+
+    expect(await call(manager, "PUT", coordinator.id, ownProgram)).toBe(200);
+    expect(programsOf(coordinator.id)).toEqual([otherProgram, ownProgram]);
+    // Removing one program keeps the coordinator's others
+    expect(await call(manager, "DELETE", coordinator.id, ownProgram)).toBe(200);
+    expect(programsOf(coordinator.id)).toEqual([otherProgram]);
+
+    // Not their program, not a coordinator, not themselves
+    expect(await call(manager, "DELETE", coordinator.id, otherProgram)).toBe(403);
+    expect(await call(manager, "PUT", mentor.id, ownProgram)).toBe(403);
+    expect(await call(manager, "PUT", manager.id, otherProgram)).toBe(403);
+    // Coordinators cannot assign anyone
+    expect(await call(coordinator, "PUT", coordinator.id, ownProgram)).toBe(403);
+    // Managers still cannot edit users
+    const editUser = await fetch(`${baseUrl}/api/v1/admin/users/${coordinator.id}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${manager.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "manager" }),
+    });
+    expect(editUser.status).toBe(403);
+    expect(programsOf(coordinator.id)).toEqual([otherProgram]);
+
+    // Admins are not limited to their own programs
+    expect(await call(admin, "PUT", mentor.id, otherProgram)).toBe(200);
+    expect(programsOf(mentor.id)).toEqual([otherProgram]);
   });
 
   it("blocks Admin from viewing, creating, modifying, or deactivating Super Admin accounts (403)", async () => {

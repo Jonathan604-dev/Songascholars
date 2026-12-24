@@ -2,6 +2,7 @@
 // Note: audit-logs is strictly read-only (ZERO PUT/PATCH/DELETE routes exist).
 import { Router } from "express";
 import {
+  assignStaffProgramController,
   createUserController,
   exportBackupController,
   getExecutiveReportsController,
@@ -11,6 +12,7 @@ import {
   listStaffController,
   listUsersController,
   restoreBackupController,
+  unassignStaffProgramController,
   updateRoleMatrixController,
   updateSettingsController,
   updateUserController,
@@ -22,6 +24,7 @@ import {
   auditLogsQuerySchema,
   createUserBodySchema,
   restoreBackupBodySchema,
+  staffProgramParamsSchema,
   updatePlatformSettingsBodySchema,
   updateRoleMatrixBodySchema,
   updateUserBodySchema,
@@ -46,6 +49,18 @@ adminRoutes.patch(
   updateUserController
 );
 adminRoutes.get("/staff", authorize("staff", "view"), listStaffController);
+adminRoutes.put(
+  "/staff/:id/programs/:programId",
+  authorize("staff", "edit"),
+  validateRequest({ params: staffProgramParamsSchema }),
+  assignStaffProgramController
+);
+adminRoutes.delete(
+  "/staff/:id/programs/:programId",
+  authorize("staff", "edit"),
+  validateRequest({ params: staffProgramParamsSchema }),
+  unassignStaffProgramController
+);
 
 // Roles & Dynamic Permission Matrix (Super Admin ONLY for writes)
 adminRoutes.get("/roles/matrix", authorize("roles", "view"), getRoleMatrixController);
