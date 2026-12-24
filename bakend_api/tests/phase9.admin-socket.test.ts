@@ -44,6 +44,7 @@ describe("Phase 9: Admin & Super-Admin Governance, Encrypted Backups & Authentic
     }
   >();
   const emittedEvents: RealtimeEmittedEvent[] = [];
+  let assignments: Array<{ user_id: string; program_id: string; role: string }> = [];
 
   async function createUser(email: string, role: RoleKey, plainPassword = "AdminPassword123!") {
     const id = crypto.randomUUID();
@@ -68,6 +69,7 @@ describe("Phase 9: Admin & Super-Admin Governance, Encrypted Backups & Authentic
     process.env.BACKUP_ENCRYPTION_KEY = "phase9-aes-256-gcm-super-secret-backup-key";
     users.clear();
     emittedEvents.length = 0;
+    assignments = [];
 
     setRealtimeObserver((evt) => emittedEvents.push(evt));
 
@@ -101,6 +103,22 @@ describe("Phase 9: Admin & Super-Admin Governance, Encrypted Backups & Authentic
       }
 
       if (sql.startsWith("SELECT program_id FROM program_staff_assignments")) {
+        return ok(
+          assignments.filter((a) => a.user_id === params[0]).map((a) => ({ program_id: a.program_id }))
+        ) as unknown as QueryResult<T>;
+      }
+
+      if (sql.startsWith("DELETE FROM program_staff_assignments WHERE user_id = $1")) {
+        assignments = assignments.filter((a) => a.user_id !== params[0]);
+        return ok() as unknown as QueryResult<T>;
+      }
+
+      if (sql.startsWith("INSERT INTO program_staff_assignments")) {
+        assignments.push({
+          user_id: String(params[0]),
+          program_id: String(params[1]),
+          role: String(params[2]),
+        });
         return ok() as unknown as QueryResult<T>;
       }
 
@@ -197,6 +215,34 @@ describe("Phase 9: Admin & Super-Admin Governance, Encrypted Backups & Authentic
       });
       server = null;
     }
+  });
+
+  it("saves program assignments when an admin edits a staff member", async () => {
+    const admin = await createUser("admin@songa.org", "admin");
+    const coordinator = await createUser("coord@songa.org", "coordinator");
+    const programA = crypto.randomUUID();
+    const programB = crypto.randomUUID();
+    const patchUser = async (body: Record<string, unknown>) => {
+      const res = await fetch(`${baseUrl}/api/v1/admin/users/${coordinator.id}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${admin.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      return assignments.map((a) => `${a.program_id}:${a.role}`);
+    };
+
+    expect(await patchUser({ assignedProgramIds: [programA, programB] })).toEqual([
+      `${programA}:coordinator`,
+      `${programB}:coordinator`,
+    ]);
+    // Omitting the list leaves assignments alone; sending one replaces it
+    expect(await patchUser({ firstName: "Updated" })).toHaveLength(2);
+    expect(await patchUser({ assignedProgramIds: [programB] })).toEqual([`${programB}:coordinator`]);
+    expect(await patchUser({ assignedProgramIds: [] })).toEqual([]);
   });
 
   it("blocks Admin from viewing, creating, modifying, or deactivating Super Admin accounts (403)", async () => {

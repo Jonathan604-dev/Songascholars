@@ -65,7 +65,13 @@ export async function listUsers(actor: AuthenticatedRequestUser) {
   const res = await query(
     `
       SELECT id, first_name, last_name, email, phone, country, role, status,
-             last_login_at, created_at
+             last_login_at, created_at,
+             COALESCE(
+               (SELECT json_agg(DISTINCT psa.program_id)
+                FROM program_staff_assignments psa
+                WHERE psa.user_id = users.id),
+               '[]'::json
+             ) AS assigned_program_ids
       FROM users
       ${whereClause}
       ORDER BY created_at DESC
@@ -200,6 +206,25 @@ export async function updateUserByAdmin(
         target.id,
       ]
     );
+
+    // The submitted list is the complete set of programs, so it replaces the current one.
+    if (patch.assignedProgramIds) {
+      await tx.query("DELETE FROM program_staff_assignments WHERE user_id = $1", [target.id]);
+
+      const nextRole = patch.role ?? target.role;
+      if (nextRole === "manager" || nextRole === "coordinator" || nextRole === "mentor") {
+        for (const programId of new Set(patch.assignedProgramIds)) {
+          await tx.query(
+            `
+              INSERT INTO program_staff_assignments (user_id, program_id, assignment_role)
+              VALUES ($1, $2, $3)
+              ON CONFLICT (user_id, program_id, assignment_role) DO NOTHING
+            `,
+            [target.id, programId, nextRole]
+          );
+        }
+      }
+    }
 
     if (patch.status === "deactivated") {
       await tx.query(

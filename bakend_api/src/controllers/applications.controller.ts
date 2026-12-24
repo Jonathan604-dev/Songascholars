@@ -277,6 +277,7 @@ export async function changeOwnPasswordController(
     const authReq = requireAuth(req);
     const result = await changeOwnPassword(
       authReq.user!.id,
+      authReq.user!.sessionId,
       String(req.body.currentPassword),
       String(req.body.newPassword)
     );

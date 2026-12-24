@@ -1,8 +1,9 @@
+import { hashPassword, verifyPassword } from "../src/utils/password.js";
 import crypto from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { QueryResult, QueryResultRow } from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { QueryExecutor } from "../src/config/database.js";
 import { setAuthMiddlewareDeps } from "../src/middlewares/auth.middleware.js";
@@ -50,6 +51,9 @@ interface MemApp {
   updated_at: string;
 }
 
+// Argon2 hashing is deliberately slow; allow extra time when suites run in parallel.
+vi.setConfig({ testTimeout: 20_000 });
+
 describe("Phase 6: Applications Intake, Review Workflow, Safeguarding & Atomic Enrollment", () => {
   const originalJwtSecret = process.env.JWT_ACCESS_SECRET;
   let server: http.Server | null = null;
@@ -73,6 +77,9 @@ describe("Phase 6: Applications Intake, Review Workflow, Safeguarding & Atomic E
   const ownedDocuments = new Map<string, { id: string; owner_id: string; application_id: string | null }>();
   const emittedEvents: RealtimeEmittedEvent[] = [];
   let coordinatorsCanApprove = false;
+  let passwordHash = "";
+  let revokedSessions: string[] = [];
+  const otherSessionId = crypto.randomUUID();
 
   function createUser(
     email: string,
@@ -121,6 +128,19 @@ describe("Phase 6: Applications Intake, Review Workflow, Safeguarding & Atomic E
         oid: 0,
         fields: [],
       });
+
+      if (sql.startsWith("SELECT id, password_hash FROM users WHERE id = $1")) {
+        return ok([{ id: params[0], password_hash: passwordHash }]) as unknown as QueryResult<T>;
+      }
+      if (sql.startsWith("UPDATE users SET password_hash = $1")) {
+        passwordHash = String(params[0]);
+        return ok() as unknown as QueryResult<T>;
+      }
+      if (sql.startsWith("UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND id <> $2")) {
+        const own = users.get(String(params[0]))!.sessionId;
+        revokedSessions = [own, otherSessionId].filter((id) => id !== params[1]);
+        return ok() as unknown as QueryResult<T>;
+      }
 
       if (sql.includes("FROM user_sessions s INNER JOIN users u")) {
         const u = users.get(String(params[1]));
@@ -556,5 +576,27 @@ describe("Phase 6: Applications Intake, Review Workflow, Safeguarding & Atomic E
     });
     expect(okPatch.status).toBe(200);
     expect(users.get(applicant.id)?.bio).toBe("Aspiring young leader from Kigali");
+  });
+
+  it("signs out other devices, but not the current one, when a user changes their password", async () => {
+    passwordHash = await hashPassword("OldPassword123!");
+    revokedSessions = [];
+    const applicant = createUser("password@songa.org", "applicant");
+    const change = (currentPassword: string) =>
+      fetch(`${baseUrl}/api/v1/users/me/password`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${applicant.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ currentPassword, newPassword: "NewPassword456!" }),
+      });
+
+    expect((await change("WrongPassword123!")).status).toBe(401);
+    expect(revokedSessions).toEqual([]);
+
+    expect((await change("OldPassword123!")).status).toBe(200);
+    expect(revokedSessions).toEqual([otherSessionId]);
+    expect(await verifyPassword(passwordHash, "NewPassword456!")).toBe(true);
   });
 });

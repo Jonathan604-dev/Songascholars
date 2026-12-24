@@ -1037,10 +1037,11 @@ export async function updateOwnProfile(
 
 export async function changeOwnPassword(
   userId: string,
+  currentSessionId: string,
   currentPassword: string,
   newPassword: string
 ) {
-  const { query } = getDeps();
+  const { query, transaction } = getDeps();
   const res = await query<{ id: string; password_hash: string }>(
     "SELECT id, password_hash FROM users WHERE id = $1",
     [userId]
@@ -1054,17 +1055,25 @@ export async function changeOwnPassword(
   }
 
   const nextHash = await hashPassword(newPassword);
-  await query(
-    "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2",
-    [nextHash, userId]
-  );
-  await query(
-    `
-      INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
-      VALUES ($1, 'password_changed', 'auth', $1, 'User updated own account password', 'success')
-    `,
-    [userId]
-  );
+  await transaction(async (tx) => {
+    await tx.query(
+      "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2",
+      [nextHash, userId]
+    );
+    // Sign out every other device; the session making this change stays signed in.
+    await tx.query(
+      "UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
+      [userId, currentSessionId]
+    );
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, 'password_changed', 'auth', $1, 'User changed own password; other sessions revoked', 'success')
+      `,
+      [userId]
+    );
+  });
+  invalidateUserSessionCache(userId);
 
   return { ok: true };
 }
