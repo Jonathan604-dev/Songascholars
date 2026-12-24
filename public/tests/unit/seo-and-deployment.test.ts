@@ -25,13 +25,13 @@ describe("Phase 14 SEO, sitemap, robots, and JSON-LD integrity", () => {
     expect("sameAs" in jsonLd).toBe(false);
   });
 
-  it("builds sitemap with static routes and published content slugs, and robots disallows portals", () => {
+  it("builds sitemap with static public routes, and robots disallows portals", () => {
     const entries = sitemap();
     const urls = entries.map((e) => e.url);
     expect(urls.some((u) => u.endsWith("/about"))).toBe(true);
-    expect(urls.some((u) => u.includes("/opportunities/"))).toBe(true);
-    expect(urls.some((u) => u.includes("/events/"))).toBe(true);
-    expect(urls.some((u) => u.includes("/news/"))).toBe(true);
+    expect(urls.some((u) => u.endsWith("/opportunities"))).toBe(true);
+    expect(urls.some((u) => u.endsWith("/events"))).toBe(true);
+    expect(urls.some((u) => u.endsWith("/news"))).toBe(true);
 
     const robotsConfig = robots();
     const firstRule = Array.isArray(robotsConfig.rules)

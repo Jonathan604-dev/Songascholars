@@ -163,13 +163,15 @@ describe("Phase 7: Cohort Learning Delivery, Anti-IDOR & Anonymous Feedback", ()
         return ok() as unknown as QueryResult<T>;
       }
 
-      if (sql.includes("SELECT id, cohort_id, due_date FROM assignments WHERE id = $1")) {
+      if (sql.includes("SELECT id, cohort_id, due_date, late_policy, max_attempts FROM assignments WHERE id = $1")) {
         if (params[0] === pastAssignmentA) {
           return ok([
             {
               id: pastAssignmentA,
               cohort_id: cohortA,
               due_date: new Date(Date.now() - 86_400_000).toISOString(), // yesterday -> late
+              late_policy: "allow_with_flag",
+              max_attempts: 2,
             },
           ]) as unknown as QueryResult<T>;
         }

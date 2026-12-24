@@ -15,19 +15,28 @@ interface AccountSeed {
   programSlug?: "girls-initiative" | "leadership-academy";
 }
 
+// SECURITY: this repository is public, so passwords must never have a fallback in code.
+function requirePassword(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value || value.length < 10 || value.startsWith("CHANGE_ME")) {
+    throw new Error(`${name} must be set to a strong password (at least 10 characters).`);
+  }
+  return value;
+}
+
 const ACCOUNTS: AccountSeed[] = [
   {
     firstName: "Songa",
     lastName: "Super Admin",
     email: "superadmin@songascholars.org",
-    password: process.env.BOOTSTRAP_SUPER_ADMIN_PASSWORD || "Songa!SuperAdmin#2026",
+    password: requirePassword("BOOTSTRAP_SUPER_ADMIN_PASSWORD"),
     role: "super_admin",
   },
   {
     firstName: "Girls Initiative",
     lastName: "Coordinator",
     email: "girls.initiative@songascholars.org",
-    password: process.env.GIRLS_INITIATIVE_PASSWORD || "Songa!GirlsInit#2026",
+    password: requirePassword("GIRLS_INITIATIVE_PASSWORD"),
     role: "coordinator",
     programSlug: "girls-initiative",
   },
@@ -35,7 +44,7 @@ const ACCOUNTS: AccountSeed[] = [
     firstName: "Leadership Academy",
     lastName: "Coordinator",
     email: "leadership.academy@songascholars.org",
-    password: process.env.LEADERSHIP_ACADEMY_PASSWORD || "Songa!Leadership#2026",
+    password: requirePassword("LEADERSHIP_ACADEMY_PASSWORD"),
     role: "coordinator",
     programSlug: "leadership-academy",
   },

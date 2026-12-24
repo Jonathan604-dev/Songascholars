@@ -29,6 +29,7 @@ import {
   ValidationError,
 } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
+import { invalidateUserSessionCache } from "./cache.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface AdminServiceDeps {
@@ -217,6 +218,7 @@ export async function updateUserByAdmin(
 
     return res.rows[0];
   });
+  invalidateUserSessionCache(target.id);
 
   return updated;
 }

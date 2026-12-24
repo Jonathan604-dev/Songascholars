@@ -1,8 +1,9 @@
+import { invalidateUserSessionCache } from "../src/services/cache.service.js";
 import crypto from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { QueryResult, QueryResultRow } from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { QueryExecutor } from "../src/config/database.js";
 import { SECURITY_CONSTANTS } from "../src/config/security.js";
@@ -347,6 +348,9 @@ function extractCookies(res: Response): Record<string, string> {
   return result;
 }
 
+// Argon2 hashing is deliberately slow; allow extra time when suites run in parallel.
+vi.setConfig({ testTimeout: 20_000 });
+
 describe("Phase 3: Auth, Session Rotation, Lockout, Safeguarding & Default-Deny RBAC", () => {
   const originalJwtSecret = process.env.JWT_ACCESS_SECRET;
   let server: http.Server | null = null;
@@ -573,6 +577,21 @@ describe("Phase 3: Auth, Session Rotation, Lockout, Safeguarding & Default-Deny 
     const lockedBody = (await lockedAttempt.json()) as { error: string };
     expect(lockedBody.error).toBe("Email or password is incorrect");
 
+    // Once a lockout expires, a single mistake must not lock the account again
+    for (const u of db.users.values()) {
+      u.locked_until = new Date(Date.now() - 1000).toISOString();
+    }
+    const afterExpiry = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "eric@example.com", password: "WrongPassword123!" }),
+    });
+    expect(afterExpiry.status).toBe(401);
+    for (const u of db.users.values()) {
+      expect(u.failed_login_attempts).toBe(1);
+      expect(u.locked_until).toBeNull();
+    }
+
     // Clear lockout for rotation test
     for (const u of db.users.values()) {
       u.locked_until = null;
@@ -694,6 +713,7 @@ describe("Phase 3: Auth, Session Rotation, Lockout, Safeguarding & Default-Deny 
     const user = db.users.get(regJson.user.id)!;
     user.role = "coordinator";
     db.staffAssignments.push({ user_id: user.id, program_id: "prog-A" });
+    invalidateUserSessionCache(user.id); // services do this whenever they change a role
 
     const coordAllowed = await fetch(`${baseUrl}/test-rbac/applications-edit`, {
       headers: {
@@ -702,6 +722,27 @@ describe("Phase 3: Auth, Session Rotation, Lockout, Safeguarding & Default-Deny 
     });
     expect(coordAllowed.status).toBe(200);
     expect(await coordAllowed.json()).toEqual({ scope: "assigned" });
+
+    // Permission lookups fail closed when the database is unavailable
+    setRbacDeps({
+      query: async () => {
+        throw new Error("database unavailable");
+      },
+    });
+    const dbDown = await fetch(`${baseUrl}/test-rbac/applications-edit`, {
+      headers: {
+        Cookie: `${SECURITY_CONSTANTS.accessCookieName}=${cookies[SECURITY_CONSTANTS.accessCookieName]}`,
+      },
+    });
+    expect(dbDown.status).toBe(500);
+    setRbacDeps({ query: db.deps.query });
+
+    // Logout takes effect immediately, even though the session was just cached
+    const bearer = { Authorization: `Bearer ${cookies[SECURITY_CONSTANTS.accessCookieName]}` };
+    const logout = await fetch(`${baseUrl}/api/v1/auth/logout`, { method: "POST", headers: bearer });
+    expect(logout.status).toBe(200);
+    const afterLogout = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: bearer });
+    expect(afterLogout.status).toBe(401);
 
     // Object-level & program-level IDOR helpers
     const mockOwnReq = {

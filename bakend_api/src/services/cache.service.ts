@@ -44,3 +44,12 @@ class MemoryCacheService {
 }
 
 export const cacheService = new MemoryCacheService();
+
+export function sessionCacheKey(userId: string, sessionId: string): string {
+  return `auth:session:${userId}:${sessionId}`;
+}
+
+/** Call after revoking a user's sessions or changing their role, status, or assignments. */
+export function invalidateUserSessionCache(userId: string): void {
+  cacheService.invalidatePrefix(`auth:session:${userId}:`);
+}

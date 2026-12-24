@@ -60,6 +60,35 @@ describe("Phase 2: Security-First Middleware Pipeline & Env Hardening", () => {
     }
   });
 
+  it("parses COOKIE_SECURE=false as false", () => {
+    const backup = { ...process.env };
+    try {
+      const secret = "x".repeat(32);
+      Object.assign(process.env, {
+        CORS_ALLOWED_ORIGINS: "http://localhost:3000",
+        FRONTEND_URL: "http://localhost:3000",
+        DATABASE_URL: "test",
+        DIRECT_URL: "test",
+        S3_ENDPOINT: "http://localhost",
+        S3_REGION: "test",
+        S3_ACCESS_KEY_ID: "test",
+        S3_SECRET_ACCESS_KEY: "test",
+        S3_PUBLIC_BUCKET: "test",
+        S3_PRIVATE_BUCKET: "test",
+        S3_PUBLIC_BASE_URL: "http://localhost",
+        JWT_ACCESS_SECRET: secret,
+        JWT_REFRESH_SECRET: secret,
+        COOKIE_SECRET: secret,
+        COOKIE_SECURE: "false",
+      });
+      expect(loadEnv().COOKIE_SECURE).toBe(false);
+      process.env.COOKIE_SECURE = "true";
+      expect(loadEnv().COOKIE_SECURE).toBe(true);
+    } finally {
+      process.env = backup;
+    }
+  });
+
   it("sets strict Helmet security headers, hides X-Powered-By, and attaches x-request-id", async () => {
     const srv = await startTestServer();
     activeServers.push(srv);
