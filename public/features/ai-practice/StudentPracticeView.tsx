@@ -16,6 +16,8 @@ import { aiPracticeApi, type MyAi, type PastPractice } from "@/lib/api/ai-practi
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const PAGE = "/applicant/practice";
 const FIRST_PAST = 5;
@@ -84,12 +86,13 @@ function useMyPractice() {
         if (active && saved) setMine((current) => current ?? saved);
       });
     }
-    void load();
+    const cancelFirst = runSoon(() => void load());
     const stop = subscribeCacheInvalidation((event) => {
       if (event.entity === "practice" || event.entity === "learning") void load();
     });
     return () => {
       active = false;
+      cancelFirst();
       stop();
     };
   }, [load, userId]);
@@ -108,14 +111,15 @@ export function StudentPracticeView() {
 }
 
 function PracticeList({ onOpen }: { onOpen: (id: string) => void }) {
+  const { t } = useLanguage();
   const { mine, error, load } = useMyPractice();
   const [startingId, setStartingId] = React.useState<string | null>(null);
 
   if (!mine) {
     return error ? (
       <ErrorState
-        title="Could not load your practice"
-        message={error}
+        title={t("Could not load your practice")}
+        message={t(error)}
         onRetry={() => void load()}
       />
     ) : (
@@ -154,14 +158,14 @@ function PracticeList({ onOpen }: { onOpen: (id: string) => void }) {
           <CardContent className="flex flex-col items-center py-12 text-center">
             <MessageSquare className="mb-3 h-10 w-10 text-[#94A3B8]" />
             <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-              {closed.title}
+              {t(closed.title)}
             </h2>
             <p className="mb-4 mt-1 max-w-md text-sm text-[#64748B] dark:text-slate-400">
-              {closed.text}
+              {t(closed.text)}
             </p>
             {closed.link && (
               <PrimaryButton size="sm" asChild>
-                <Link href={closed.link.href}>{closed.link.label}</Link>
+                <Link href={closed.link.href}>{t(closed.link.label)}</Link>
               </PrimaryButton>
             )}
           </CardContent>
@@ -175,7 +179,7 @@ function PracticeList({ onOpen }: { onOpen: (id: string) => void }) {
               <CardContent className="space-y-1.5 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
-                    {label}
+                    {t(label)}
                   </span>
                   <Icon className="h-4 w-4 shrink-0 text-[#EF863E]" />
                 </div>
@@ -190,15 +194,14 @@ function PracticeList({ onOpen }: { onOpen: (id: string) => void }) {
         <>
           <div className="max-w-2xl space-y-2">
             <p className="text-sm text-[#475569] dark:text-slate-300">
-              Practise a real conversation with an AI partner. When you finish, you get feedback. It
-              does not affect any grade.
+              {t("Practise a real conversation with an AI partner. When you finish, you get feedback. It does not affect any grade.")}
             </p>
             <AiNotice />
           </div>
           {mine.scenarios.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center text-sm text-[#64748B] dark:text-slate-400">
-                There is nothing to practise yet. New practices will show here.
+                {t("There is nothing to practise yet. New practices will show here.")}
               </CardContent>
             </Card>
           ) : (
@@ -246,6 +249,7 @@ function ScenarioCard({
   onStart: () => void;
   onOpen: (id: string) => void;
 }) {
+  const { t } = useLanguage();
   const unfinished = past.find((p) => p.canContinue);
   const last = past.find((p) => p.status === "finished");
   const StartButton = unfinished ? SecondaryButton : PrimaryButton;
@@ -260,7 +264,7 @@ function ScenarioCard({
         </div>
         <p className="text-sm text-[#475569] dark:text-slate-300">{scenario.situation}</p>
         <div className="flex-1 text-xs text-[#64748B] dark:text-slate-400">
-          <p className="font-semibold">You practise:</p>
+          <p className="font-semibold">{t("You practise:")}</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
             {scenario.criteria.map((c) => (
               <li key={c}>{c}</li>
@@ -269,21 +273,21 @@ function ScenarioCard({
         </div>
         {last && last.skills > 0 && (
           <p className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-            Last time: {last.skillsDone} of {last.skills} skills done well
+            {t("Last time:")}{" "}{last.skillsDone}{" "}{t("of")}{" "}{last.skills}{" "}{t("skills done well")}
           </p>
         )}
         {program?.limitReached && (
           <p className="text-xs text-[#64748B] dark:text-slate-400">
             {program.limitReached === "month"
-              ? "Your program has used all AI messages for this month. Please come back next month."
-              : "You have used all your messages for today. Please come back tomorrow."}
+              ? t("Your program has used all AI messages for this month. Please come back next month.")
+              : t("You have used all your messages for today. Please come back tomorrow.")}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
           {unfinished && (
             <PrimaryButton type="button" size="sm" onClick={() => onOpen(unfinished.id)}>
               <MessageSquare className="h-4 w-4" />
-              <span>Continue</span>
+              <span>{t("Continue")}</span>
             </PrimaryButton>
           )}
           <StartButton
@@ -293,7 +297,7 @@ function ScenarioCard({
             disabled={busy || !program?.messagesLeft}
             onClick={onStart}
           >
-            {unfinished ? "Start a new one" : last ? "Practise again" : "Start"}
+            {unfinished ? t("Start a new one") : last ? t("Practise again") : t("Start")}
           </StartButton>
         </div>
       </CardContent>
@@ -308,12 +312,13 @@ function PastPractices({
   history: PastPractice[];
   onOpen: (id: string) => void;
 }) {
+  const { t } = useLanguage();
   const [showAll, setShowAll] = React.useState(false);
   if (history.length === 0) return null;
   return (
     <section className="space-y-3">
       <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-        Your past practice
+        {t("Your past practice")}
       </h2>
       <ul className="divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-900">
         {(showAll ? history : history.slice(0, FIRST_PAST)).map((h) => (
@@ -323,19 +328,19 @@ function PastPractices({
               <p className="text-xs text-[#64748B] dark:text-slate-400">
                 {formatDate(h.updatedAt)},{" "}
                 {h.status === "finished"
-                  ? `${h.skillsDone} of ${h.skills} skills done well`
-                  : "not finished"}
+                  ? t("{0} of {1} skills done well", h.skillsDone, h.skills)
+                  : t("not finished")}
               </p>
             </div>
             <SecondaryButton type="button" size="sm" onClick={() => onOpen(h.id)}>
-              {h.status === "finished" ? "See feedback" : h.canContinue ? "Continue" : "Read"}
+              {h.status === "finished" ? t("See feedback") : h.canContinue ? t("Continue") : t("Read")}
             </SecondaryButton>
           </li>
         ))}
       </ul>
       {history.length > FIRST_PAST && (
         <SecondaryButton type="button" size="sm" onClick={() => setShowAll((v) => !v)}>
-          {showAll ? "Show less" : `Show all (${history.length})`}
+          {showAll ? t("Show less") : t("Show all ({0})", history.length)}
         </SecondaryButton>
       )}
     </section>

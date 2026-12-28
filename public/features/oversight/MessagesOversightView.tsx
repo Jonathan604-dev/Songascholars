@@ -37,6 +37,7 @@ import { cmsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDateTime } from "@/lib/utils/formatters";
 import type { ContactMessage, RoleKey } from "@/types";
+import { useChanged } from "@/lib/hooks/useChanged";
 
 const STATUS_OPTIONS = [
   { value: "new", label: "New" },
@@ -138,9 +139,7 @@ function ContactInbox() {
 
   // An answer or the learner can change the status while the window is open
   const liveStatus = selected?.status;
-  React.useEffect(() => {
-    if (liveStatus) setEditStatus(liveStatus);
-  }, [liveStatus]);
+  if (useChanged(liveStatus) && liveStatus) setEditStatus(liveStatus);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();

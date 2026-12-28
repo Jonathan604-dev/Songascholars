@@ -5,6 +5,7 @@ import { AlertCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { guidanceApi, type GuidanceSetup } from "@/lib/api/guidance-api";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export const LEVEL_LABEL = {
   beginner: "Beginner",
@@ -27,9 +28,9 @@ export function useGuidanceSetup() {
       setError(errorText(err, "Could not load this page."));
     }
   }, []);
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void reload();
-  }, [reload]);
+  }), [reload]);
   return { setup, error, reload };
 }
 

@@ -51,6 +51,11 @@ import {
   loadLearnerClassInfo,
 } from "./live-class-data.js";
 import { listCohortLearnerIds, notifyUsers } from "./notifications.service.js";
+import {
+  assertRequiredCoursesDone,
+  loadRequiredCourses,
+  requiredCourseIds,
+} from "./required-courses.js";
 import { realtimeService } from "./realtime.service.js";
 import { createCourseCohort, findCourseCohort } from "./course-cohort.js";
 import { toIsoText } from "../utils/dates.js";
@@ -1887,6 +1892,7 @@ export async function gradeSubmission(
         : `You scored ${input.score} out of ${Number(sub.max_score)}.`,
       category: "Training",
       link: "/applicant/assignments",
+      email: true,
     });
   }
   realtimeService.broadcastInvalidation({
@@ -2044,6 +2050,7 @@ const CERTIFICATE_ISSUED_NOTICE = {
   body: "Congratulations! Open Certificates to view and download it.",
   category: "Certificate",
   link: "/applicant/certificates",
+  email: true,
 };
 
 export async function issueCertificate(
@@ -4922,6 +4929,15 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
           [catalogCohortIds]
         )
       : { rows: [] };
+  const requiredById = new Map(
+    (
+      await loadRequiredCourses(
+        query,
+        user.id,
+        Array.from(new Set(oppsRes.rows.flatMap((o) => requiredCourseIds(metaOf(o)))))
+      )
+    ).map((c) => [c.id, c])
+  );
   const joinInfo = new Map(
     oppsRes.rows.map((o) => {
       const seats = seatsRes.rows.find((r) => String(r.id) === String(o.cohort_id));
@@ -5171,6 +5187,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
         learningObjectives: strList(meta.learningObjectives),
         skills: strList(meta.skills),
         prerequisites: strList(meta.prerequisites),
+        requiredCourses: requiredCourseIds(meta).flatMap((id) => requiredById.get(id) ?? []),
         tags: strList(meta.tags),
         isFree: meta.isFree !== false,
         enrolmentMode: courseEnrolmentMode(meta),
@@ -5266,8 +5283,8 @@ function mapQuizRow(row: Record<string, unknown>) {
     totalMarks,
     passingScore: Number(row.passing_score ?? 70),
     maxAttempts: Number(row.max_attempts ?? 3),
-    availableFrom: row.available_from ? String(row.available_from) : null,
-    availableUntil: row.available_until ? String(row.available_until) : null,
+    availableFrom: row.available_from ? toIsoText(row.available_from) : null,
+    availableUntil: row.available_until ? toIsoText(row.available_until) : null,
     randomizeQuestions: Boolean(row.randomize_questions ?? false),
     showResultsImmediately: Boolean(row.show_results_immediately ?? true),
     allowAnswerReview: Boolean(row.allow_answer_review ?? true),
@@ -5659,6 +5676,7 @@ export async function gradeQuizAttempt(
     body: `You scored ${clampedScore} out of ${maxScore}.`,
     category: "Training",
     link: "/applicant/assignments",
+    email: true,
   });
 
   realtimeService.broadcastInvalidation({
@@ -6360,6 +6378,8 @@ export async function enrollInCatalogCourse(
       },
       confirmEligibility
     );
+
+    await assertRequiredCoursesDone(tx.query.bind(tx), user.id, opp.course_meta_json);
 
     if (cohort) {
       assertSeatAvailable(

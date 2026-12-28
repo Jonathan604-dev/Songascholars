@@ -7,6 +7,13 @@ import { IS_LIVE, compact, toDateOnly, uuidOr } from "./live-helpers";
 import { simulateLatency } from "./service-utils";
 import type { Product, Sale, Transaction } from "@/types";
 
+/** The transaction was saved, so the form must close: saving again would record it twice. */
+export class ReceiptNotAttachedError extends Error {
+  constructor() {
+    super("The transaction is saved, but the receipt was not added. Add it from Financial Documents.");
+  }
+}
+
 export const financeService = {
   async recordTransaction(
     input: Omit<Transaction, "id" | "isDemo">,
@@ -27,8 +34,16 @@ export const financeService = {
           description: input.description,
         })
       );
-      await refreshAfterStaffWrite();
       const row = ((res as Row).transaction ?? res) as Row;
+      try {
+        for (const doc of input.attachments) {
+          await liveStaffApi.attachReceipt(String(row.id), { documentId: doc.id });
+        }
+      } catch {
+        await refreshAfterStaffWrite();
+        throw new ReceiptNotAttachedError();
+      }
+      await refreshAfterStaffWrite();
       return normalizeTransaction({ ...input, ...row });
     }
     await simulateLatency();
@@ -142,10 +157,13 @@ export const financeService = {
     actorId: string
   ): Promise<void> {
     if (IS_LIVE) {
-      void transactionId;
-      void doc;
       void actorId;
-      throw new Error("Attaching receipts to transactions isn't available on the live server yet.");
+      await liveStaffApi.attachReceipt(transactionId, {
+        documentId: doc.id,
+        category: doc.category,
+      });
+      await refreshAfterStaffWrite();
+      return;
     }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({

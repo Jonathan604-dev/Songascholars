@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { StudentQuizQuestion } from "@/features/student/useStudentWorkspace";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 /** One question with the right input for its type. Used by quizzes and the starting test. */
 export function QuizAnswerField({
@@ -18,6 +19,7 @@ export function QuizAnswerField({
   answer: unknown;
   onChange: (answer: unknown) => void;
 }) {
+  const { t } = useLanguage();
   const qType = q.type ?? "multiple_choice";
   return (
     <div
@@ -28,7 +30,7 @@ export function QuizAnswerField({
           {number}. {q.prompt}
         </p>
         <Badge variant="outline" className="shrink-0 text-[11px]">
-          {q.marks ?? 1} {(q.marks ?? 1) === 1 ? "mark" : "marks"}
+          {q.marks ?? 1} {(q.marks ?? 1) === 1 ? t("mark") : t("marks")}
         </Badge>
       </div>
 
@@ -72,7 +74,7 @@ export function QuizAnswerField({
       {qType === "multi_select" && (
         <div className="space-y-1.5">
           <p className="text-[11px] text-slate-500">
-            Choose all the right answers:
+            {t("Choose all the right answers:")}
           </p>
           {q.options.map((opt, optIdx) => {
             const selectedArr = Array.isArray(answer)
@@ -112,7 +114,7 @@ export function QuizAnswerField({
           onChange={(e) =>
             onChange(e.target.value)
           }
-          placeholder="Write your answer..."
+          placeholder={t("Write your answer...")}
           className="bg-white dark:bg-slate-950"
         />
       )}
@@ -124,7 +126,7 @@ export function QuizAnswerField({
           onChange={(e) =>
             onChange(e.target.value)
           }
-          placeholder="Write your answer here..."
+          placeholder={t("Write your answer here...")}
           className="bg-white dark:bg-slate-950"
         />
       )}
@@ -151,7 +153,7 @@ export function QuizAnswerField({
                   }
                   className="h-11 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
                 >
-                  <option value="">Choose...</option>
+                  <option value="">{t("Choose...")}</option>
                   {(q.matchingRightOptions ?? []).map((rOpt, rIdx) => (
                     <option key={rIdx} value={rOpt}>
                       {rOpt}

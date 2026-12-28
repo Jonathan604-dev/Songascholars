@@ -24,6 +24,7 @@ import { liveLearningApi } from "@/lib/api/live-services";
 import { useLive } from "@/lib/realtime/useLive";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDateTime, formatPersonName } from "@/lib/utils/formatters";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const CONTACTS_SHOWN = 8;
 
@@ -42,6 +43,7 @@ function PersonButton({
   active: boolean;
   onClick: () => void;
 }) {
+  const { t } = useLanguage();
   return (
     <li>
       <button
@@ -59,7 +61,7 @@ function PersonButton({
           {unread > 0 && (
             <span className="shrink-0 rounded-full bg-[#C26227] px-2 py-0.5 text-[11px] font-bold text-white">
               {unread}
-              <span className="sr-only"> new</span>
+              <span className="sr-only">{" "}{t("new")}</span>
             </span>
           )}
         </span>
@@ -81,6 +83,7 @@ function Chat({
   onBack: () => void;
   onSent: () => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const draft = useDraft<string>(`chat:${person.id}`);
   const [text, setText] = React.useState(() => draft.read() ?? "");
   const [sending, setSending] = React.useState<string | null>(null);
@@ -103,7 +106,7 @@ function Chat({
     } catch (err) {
       // Nothing is lost: the words go back into the box.
       setText((current) => current || body);
-      toast.error(err instanceof Error && err.message ? err.message : "Could not send. Please try again.");
+      toast.error(err instanceof Error && err.message ? err.message : t("Could not send. Please try again."));
     } finally {
       setSending(null);
     }
@@ -118,7 +121,7 @@ function Chat({
           size="icon"
           className="lg:hidden"
           onClick={onBack}
-          aria-label="Back to all chats"
+          aria-label={t("Back to all chats")}
         >
           <ArrowLeft className="h-4 w-4" />
         </Button>
@@ -136,7 +139,7 @@ function Chat({
       <div ref={box} className="flex-1 overflow-y-auto p-4" aria-live="polite">
         {count === 0 && !sending ? (
           <p className="py-10 text-center text-sm text-[#64748B]">
-            No messages yet. Write the first one below.
+            {t("No messages yet. Write the first one below.")}
           </p>
         ) : (
           <ol className="space-y-3">
@@ -160,11 +163,11 @@ function Chat({
                     {mine &&
                       (m.readAt ? (
                         <span className="inline-flex items-center gap-0.5 text-[#047857]">
-                          <CheckCheck className="h-3.5 w-3.5" /> Read
+                          <CheckCheck className="h-3.5 w-3.5" />{" "}{t("Read")}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-0.5">
-                          <Check className="h-3.5 w-3.5" /> Sent
+                          <Check className="h-3.5 w-3.5" />{" "}{t("Sent")}
                         </span>
                       ))}
                   </span>
@@ -176,7 +179,7 @@ function Chat({
                 <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-xl bg-[#14265B] px-4 py-2.5 text-sm text-white opacity-70">
                   {sending}
                 </div>
-                <span className="mt-1 px-1 text-[11px] text-[#64748B]">Sending...</span>
+                <span className="mt-1 px-1 text-[11px] text-[#64748B]">{t("Sending...")}</span>
               </li>
             )}
           </ol>
@@ -204,13 +207,13 @@ function Chat({
           }}
           rows={2}
           maxLength={4000}
-          placeholder="Write a message..."
-          aria-label="Your message"
+          placeholder={t("Write a message...")}
+          aria-label={t("Your message")}
           className="min-h-[56px]"
         />
         <PrimaryButton type="submit" size="sm" disabled={sending !== null || !text.trim()}>
           <Send className="h-4 w-4" />
-          <span>Send</span>
+          <span>{t("Send")}</span>
         </PrimaryButton>
       </form>
     </>
@@ -219,6 +222,7 @@ function Chat({
 
 /** Chats between learners and staff. Every portal uses the same view. */
 export function ChatView() {
+  const { t } = useLanguage();
   const user = getActiveDemoUser(useDemoStore());
   const myId = user?.id ?? "";
   const router = useRouter();
@@ -272,8 +276,8 @@ export function ChatView() {
     if (error) {
       return (
         <ErrorState
-          title="Could not load your messages"
-          message={error}
+          title={t("Could not load your messages")}
+          message={t(error)}
           onRetry={() => void reload(true)}
         />
       );
@@ -304,9 +308,9 @@ export function ChatView() {
     <div className="space-y-4">
       {error && (
         <p role="alert" className="text-sm text-[#B91C1C]">
-          Could not load new messages.{" "}
+          {t("Could not load new messages.")}{" "}
           <button type="button" className="font-bold underline" onClick={() => void reload(true)}>
-            Try again
+            {t("Try again")}
           </button>
         </p>
       )}
@@ -319,16 +323,16 @@ export function ChatView() {
           <div className="space-y-2 border-b border-[#E5E7EB] p-3">
             <p className="text-sm font-bold text-[#14265B]">
               {totalUnread === 0
-                ? "Chats"
-                : `${totalUnread} new ${totalUnread === 1 ? "message" : "messages"}`}
+                ? t("Chats")
+                : t("{0} new {1}", totalUnread, totalUnread === 1 ? "message" : "messages")}
             </p>
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search people or messages..."
-                aria-label="Search people or messages"
+                placeholder={t("Search people or messages...")}
+                aria-label={t("Search people or messages")}
                 className="pl-9"
               />
             </div>
@@ -355,7 +359,7 @@ export function ChatView() {
             {others.length > 0 && (
               <>
                 <p className="bg-[#F8FAFC] px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                  Start a new chat
+                  {t("Start a new chat")}
                 </p>
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                   {others.slice(0, CONTACTS_SHOWN).map((c) => (
@@ -370,14 +374,14 @@ export function ChatView() {
                 </ul>
                 {others.length > CONTACTS_SHOWN && (
                   <p className="px-4 py-3 text-xs text-[#64748B]">
-                    {others.length - CONTACTS_SHOWN} more. Search for a name to find them.
+                    {others.length - CONTACTS_SHOWN}{" "}{t("more. Search for a name to find them.")}
                   </p>
                 )}
               </>
             )}
             {shownChats.length + others.length === 0 && (
               <p className="px-4 py-10 text-center text-sm text-[#64748B]">
-                {q ? "Nobody matches your search." : "There is nobody to write to yet."}
+                {q ? t("Nobody matches your search.") : t("There is nobody to write to yet.")}
               </p>
             )}
           </div>
@@ -400,8 +404,8 @@ export function ChatView() {
             <div className="flex flex-1 items-center justify-center p-6">
               <EmptyState
                 icon={<MessageSquare className="h-5 w-5" />}
-                title="Choose a person"
-                description="Press a name on the left to read and write messages."
+                title={t("Choose a person")}
+                description={t("Press a name on the left to read and write messages.")}
                 className="w-full border-0 bg-transparent"
               />
             </div>

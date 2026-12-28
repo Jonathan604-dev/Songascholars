@@ -10,6 +10,7 @@ import { DataTable } from "@/components/shared/DataTable";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
+import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ export default function ContentNewsletterPage() {
     "Thank you for following Songa Scholars Foundation in Kigali, Rwanda. Review our open 2027 Leadership Academy preparations, Girls Initiative craft updates, and upcoming community milestones."
   );
   const [sending, setSending] = React.useState(false);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
 
   const activeSubscribers = React.useMemo(
     () =>
@@ -77,23 +79,35 @@ export default function ContentNewsletterPage() {
     toast.success(`${sub.email} unsubscribed.`);
   };
 
-  const handleSimulateSend = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !subject.trim() || !body.trim()) {
-      toast.error("Subject and newsletter body are required.");
+    if (subject.trim().length < 3 || body.trim().length < 10) {
+      toast.error("Please write a subject and a longer newsletter text.");
       return;
     }
+    setConfirmOpen(true);
+  };
+
+  const handleSend = async () => {
+    if (!user) return;
     setSending(true);
     try {
-      const count = await cmsService.simulateSendNewsletter(
-        subject.trim(),
+      const count = await cmsService.sendNewsletter(
+        {
+          subject: subject.trim(),
+          preheader: preheader.trim(),
+          headline: headline.trim(),
+          body: body.trim(),
+        },
         user.id
       );
       toast.success(
-        `Marked as sent here (${count} subscribed contacts) – no emails were delivered.`
+        siteConfig.demoMode
+          ? `Marked as sent here (${count} subscribed contacts) – no emails were delivered.`
+          : `Sending to ${count} subscribers. You will get a notification when it is finished.`
       );
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+      toast.error(err instanceof Error && err.message ? err.message : "Could not send. Please try again.");
     } finally {
       setSending(false);
     }
@@ -145,9 +159,8 @@ export default function ContentNewsletterPage() {
           Manage subscribers, and write and preview a newsletter.
         </p>
         <div className="mb-6 rounded-[10px] border border-[#1D4ED8]/25 bg-[#DBEAFE]/50 p-4 text-xs text-[#1E3A8A]">
-          Sending from this page is not available yet. Download the subscribers and
-          send the newsletter with your email tool. Drafts are not saved when you
-          leave this page.
+          Every email has an unsubscribe link. Drafts are not saved when you leave
+          this page.
         </div>
 
         <Tabs defaultValue="subscribers" className="space-y-6">
@@ -190,7 +203,7 @@ export default function ContentNewsletterPage() {
                   <CardTitle>Compose Newsletter Draft</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <form onSubmit={handleSimulateSend} className="space-y-4">
+                  <form onSubmit={handleSubmit} className="space-y-4">
                     <FormField label="Email Subject" id="nl-subj" required>
                       <Input
                         id="nl-subj"
@@ -227,9 +240,9 @@ export default function ContentNewsletterPage() {
                       <Badge variant="orange">
                         Target: {activeSubscribers} active subscribers
                       </Badge>
-                      <PrimaryButton type="submit" disabled={sending || !siteConfig.demoMode}>
+                      <PrimaryButton type="submit" disabled={sending || activeSubscribers === 0}>
                         <Send className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                        {siteConfig.demoMode ? "Simulate Send" : "Sending not available yet"}
+                        {sending ? "Sending..." : siteConfig.demoMode ? "Simulate Send" : "Send newsletter"}
                       </PrimaryButton>
                     </div>
                   </form>
@@ -316,6 +329,15 @@ export default function ContentNewsletterPage() {
             </div>
           </TabsContent>
         </Tabs>
+
+        <ConfirmationDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          title="Send this newsletter?"
+          description={`"${subject.trim()}" will be emailed to ${activeSubscribers} subscribers. This cannot be undone.`}
+          confirmLabel="Send now"
+          onConfirm={handleSend}
+        />
       </DashboardShell>
     </DashboardRouteGuard>
   );

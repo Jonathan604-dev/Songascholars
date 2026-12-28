@@ -30,8 +30,8 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { INCOME_CATEGORIES } from "@/features/finance/finance-selectors";
-import { siteConfig } from "@/lib/config/site.config";
 import { financeService } from "@/lib/services";
+import { ReceiptNotAttachedError } from "@/lib/services/finance.service";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
 import { formatDate, formatRwf } from "@/lib/utils/formatters";
@@ -111,6 +111,10 @@ export default function FinanceIncomePage() {
       setAttachments([]);
       setOpen(false);
     } catch (err) {
+      if (err instanceof ReceiptNotAttachedError) {
+        setAttachments([]);
+        setOpen(false);
+      }
       toast.error(err instanceof Error ? err.message : "Failed to save income.");
     } finally {
       setSaving(false);
@@ -311,17 +315,15 @@ export default function FinanceIncomePage() {
                   />
                 </FormField>
 
-                {siteConfig.demoMode && (
-                  <FormField id="inc-file" label="Receipt">
-                    <FileUpload
-                      ownerId={user?.id ?? "usr_demo_finance"}
-                      category="Receipt"
-                      documents={attachments}
-                      onChange={setAttachments}
-                      maxFiles={2}
-                    />
-                  </FormField>
-                )}
+                <FormField id="inc-file" label="Receipt">
+                  <FileUpload
+                    ownerId={user?.id ?? "usr_demo_finance"}
+                    category="Receipt"
+                    documents={attachments}
+                    onChange={setAttachments}
+                    maxFiles={2}
+                  />
+                </FormField>
 
                 <div className="flex justify-end gap-3 pt-2">
                   <SecondaryButton

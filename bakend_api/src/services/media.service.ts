@@ -423,9 +423,10 @@ function tellOwnerDocumentsChanged(ownerId: string): void {
   });
 }
 
-/** Files that belong to sent work or a sent application stay: staff still need them. */
+/** Files that belong to sent work, a sent application or a finance record stay: staff still need them. */
 const DOCUMENT_IN_USE_SQL = `(
   d.submission_id IS NOT NULL
+  OR d.transaction_id IS NOT NULL
   OR EXISTS (
     SELECT 1 FROM applications a WHERE a.id = d.application_id AND a.status <> 'draft'
   )
@@ -494,11 +495,12 @@ export async function getPrivateDocumentDownloadUrl(
     s3_key: string;
     file_name: string;
     upload_status: string;
+    transaction_id: string | null;
     program_id: string | null;
   }>(
     `
       SELECT d.id, d.owner_id, d.s3_bucket, d.s3_key, d.file_name, d.upload_status,
-             ${DOCUMENT_PROGRAM_SQL} AS program_id
+             d.transaction_id, ${DOCUMENT_PROGRAM_SQL} AS program_id
       FROM uploaded_documents d
       WHERE d.id = $1
     `,
@@ -511,11 +513,11 @@ export async function getPrivateDocumentDownloadUrl(
   }
 
   const isOwner = doc.owner_id === user.id;
-  // Coordinators and managers never open files sent to another program.
+  // Coordinators and managers never open receipts or files sent to another program.
   const isOtherProgram =
     PROGRAM_STAFF_ROLES.has(user.role) &&
-    Boolean(doc.program_id) &&
-    !user.assignedProgramIds.includes(String(doc.program_id));
+    (Boolean(doc.transaction_id) ||
+      (Boolean(doc.program_id) && !user.assignedProgramIds.includes(String(doc.program_id))));
   const isPrivilegedReviewer = PRIVILEGED_DOC_VIEW_ROLES.has(user.role) && !isOtherProgram;
   if (!isOwner && !isPrivilegedReviewer && !(await isCourseFileForLearner(user, doc.id))) {
     throw new ForbiddenError(
@@ -575,7 +577,7 @@ export async function deletePrivateDocument(
   }
   if (doc.in_use && !isAdmin) {
     throw new ConflictError(
-      "This file is part of an application or an assignment you sent, so it cannot be deleted."
+      "This file is part of an application, an assignment or a finance record, so it cannot be deleted."
     );
   }
 

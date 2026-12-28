@@ -38,6 +38,10 @@ export const newsletterSubscribeBodySchema = z
   })
   .strict();
 
+export const newsletterUnsubscribeBodySchema = z
+  .object({ token: z.string().trim().min(10).max(200) })
+  .strict();
+
 export const contactSubmitBodySchema = z
   .object({
     name: z.string().trim().min(2).max(200),

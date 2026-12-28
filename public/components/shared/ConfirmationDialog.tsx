@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export interface ConfirmationDialogProps {
   open: boolean;
@@ -40,6 +41,7 @@ export function ConfirmationDialog({
   typedConfirmationText,
   onConfirm,
 }: ConfirmationDialogProps) {
+  const { t } = useLanguage();
   const [typed, setTyped] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
 
@@ -62,7 +64,7 @@ export function ConfirmationDialog({
       handleOpenChange(false);
     } catch (err) {
       // Keep the dialog open so the user can retry or cancel
-      toast.error(err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.");
+      toast.error(err instanceof Error && err.message ? err.message : t("Something went wrong. Please try again."));
     } finally {
       setSubmitting(false);
     }
@@ -79,7 +81,7 @@ export function ConfirmationDialog({
         {typedConfirmationText && (
           <div className="my-2 space-y-2">
             <Label htmlFor="typed-confirmation-input">
-              Type <span className="font-mono text-[#B91C1C]">{typedConfirmationText}</span> to confirm
+              {t("Type")}{" "}<span className="font-mono text-[#B91C1C]">{typedConfirmationText}</span>{" "}{t("to confirm")}
             </Label>
             <Input
               id="typed-confirmation-input"
@@ -93,7 +95,7 @@ export function ConfirmationDialog({
 
         <AlertDialogFooter>
           <AlertDialogCancel disabled={submitting}>
-            {cancelLabel}
+            {t(cancelLabel)}
           </AlertDialogCancel>
           <AlertDialogAction
             disabled={!isMatched || submitting}
@@ -107,7 +109,7 @@ export function ConfirmationDialog({
               })
             )}
           >
-            {submitting ? "Working..." : confirmLabel}
+            {submitting ? t("Working...") : t(confirmLabel)}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

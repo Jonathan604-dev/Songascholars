@@ -147,8 +147,8 @@ describe("Phase 9 content editor portal & safeguarding CMS workflows", () => {
       expect(updatedSub?.status).toBe("unsubscribed");
     }
 
-    const activeSent = await cmsService.simulateSendNewsletter(
-      "2027 Demo Digest",
+    const activeSent = await cmsService.sendNewsletter(
+      { subject: "2027 Demo Digest", body: "Demo newsletter text" },
       "usr_demo_content"
     );
     expect(activeSent).toBeGreaterThanOrEqual(0);

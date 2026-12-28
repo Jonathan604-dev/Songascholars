@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { liveLearningApi } from "@/lib/api/live-services";
+import { useChanged } from "@/lib/hooks/useChanged";
 
 const SAVE_DELAY_MS = 900;
 
@@ -43,9 +44,9 @@ export function useLessonNote(lessonId: string | null, savedNote: string) {
     void send(next.id);
   }, [send]);
 
+  if (useChanged(lessonId)) setStatus("idle");
   React.useEffect(() => {
     currentId.current = lessonId;
-    setStatus("idle");
     return flush;
   }, [lessonId, flush]);
 

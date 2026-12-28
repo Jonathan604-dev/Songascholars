@@ -49,6 +49,7 @@ import {
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { formatDate, formatDateTime, kigaliDateTimeToIso, toKigaliDateTimeInput } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
 
 interface ManagedAssignmentRecord {
   id: string;
@@ -175,13 +176,14 @@ export function AssignmentBuilderModal({
   const [uploadingFeedbackDoc, setUploadingFeedbackDoc] = React.useState(false);
   const [savingGrade, setSavingGrade] = React.useState(false);
 
+  const cohortId = cohort?.id;
   const loadAssignments = React.useCallback(async () => {
-    if (!cohort?.id) return;
+    if (!cohortId) return;
     setLoading(true);
     try {
       const res = await liveCoordinatorApi.listAssignments<{
         items: ManagedAssignmentRecord[];
-      }>(cohort.id);
+      }>(cohortId);
       setAssignments(res?.items ?? []);
     } catch (err) {
       toast.error(
@@ -190,7 +192,7 @@ export function AssignmentBuilderModal({
     } finally {
       setLoading(false);
     }
-  }, [cohort?.id]);
+  }, [cohortId]);
 
   const openCreateForm = React.useCallback(
     (prefillChapter?: string | null, prefillLesson?: string | null) => {
@@ -216,7 +218,7 @@ export function AssignmentBuilderModal({
     []
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (open && cohort?.id) {
       setEditingId(null);
       setGradingAssignment(null);
@@ -227,7 +229,7 @@ export function AssignmentBuilderModal({
         setView("list");
       }
     }
-  }, [
+  }), [
     open,
     cohort?.id,
     loadAssignments,

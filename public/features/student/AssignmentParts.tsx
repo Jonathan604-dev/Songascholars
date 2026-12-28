@@ -26,6 +26,7 @@ import type { StudentAssignmentItem } from "@/features/student/useStudentWorkspa
 import { liveLearningApi } from "@/lib/api/live-services";
 import { getPrivateDocumentDownloadUrl, uploadFileToNeonS3 } from "@/lib/api/media-upload";
 import { formatBytes, formatDateTime } from "@/lib/utils/formatters";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const chipClass =
   "inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 pointer-coarse:min-h-9 text-xs font-medium text-[#14265B] hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100";
@@ -40,6 +41,7 @@ export function FileChip({
   url?: string | null;
   documentId?: string | null;
 }) {
+  const { t } = useLanguage();
   const label = (
     <>
       <Download className="h-3.5 w-3.5 shrink-0 text-[#EF863E]" />
@@ -63,7 +65,7 @@ export function FileChip({
           const file = await getPrivateDocumentDownloadUrl(documentId);
           window.open(file.downloadUrl, "_blank", "noopener,noreferrer");
         } catch (err) {
-          toast.error(err instanceof Error ? err.message : "Could not open the file.");
+          toast.error(err instanceof Error ? err.message : t("Could not open the file."));
         }
       }}
     >
@@ -87,6 +89,7 @@ export function AssignmentGuide({
   /** New work has no marks yet, even when older work had. */
   justSent?: boolean;
 }) {
+  const { t } = useLanguage();
   const guide = a.rubric ?? [];
   if (guide.length === 0) return null;
   const given = !justSent && a.submission?.score != null ? (a.submission.rubricScores ?? {}) : {};
@@ -97,8 +100,8 @@ export function AssignmentGuide({
     >
       <summary className="cursor-pointer font-semibold text-[#14265B] dark:text-slate-100">
         {Object.keys(given).length > 0
-          ? "Marking guide: where your marks come from"
-          : "Marking guide: how your work is marked"}
+          ? t("Marking guide: where your marks come from")
+          : t("Marking guide: how your work is marked")}
       </summary>
       <ul className="mt-2 space-y-2">
         {guide.map((part) => (
@@ -108,7 +111,7 @@ export function AssignmentGuide({
               <span className="shrink-0 font-semibold text-[#14265B] dark:text-slate-100">
                 {given[part.criterion] !== undefined
                   ? `${given[part.criterion]}/${part.maxMarks}`
-                  : countLabel(part.maxMarks, "mark")}
+                  : t(countLabel(part.maxMarks, "mark"))}
               </span>
             </div>
             {part.description && <p className="break-words">{part.description}</p>}
@@ -121,6 +124,7 @@ export function AssignmentGuide({
 
 /** Everything the teacher added to help: files, a link, and how the marks are given. */
 export function AssignmentHelp({ assignment: a }: { assignment: StudentAssignmentItem }) {
+  const { t } = useLanguage();
   const files = a.starterFiles ?? [];
   const guide = a.rubric ?? [];
   const link = a.resourceUrl && /^https?:\/\//i.test(a.resourceUrl) ? a.resourceUrl : null;
@@ -135,7 +139,7 @@ export function AssignmentHelp({ assignment: a }: { assignment: StudentAssignmen
           {link && (
             <a href={link} target="_blank" rel="noopener noreferrer" className={chipClass}>
               <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#EF863E]" />
-              <span>Helpful link</span>
+              <span>{t("Helpful link")}</span>
             </a>
           )}
         </div>
@@ -147,13 +151,14 @@ export function AssignmentHelp({ assignment: a }: { assignment: StudentAssignmen
 
 /** What the learner sent and what the teacher answered. */
 export function SubmissionSummary({ assignment: a }: { assignment: StudentAssignmentItem }) {
+  const { t } = useLanguage();
   const sent = a.submission;
   if (!sent) return null;
   return (
     <div className="space-y-2 rounded-[8px] border border-[#E5E7EB] bg-white p-3 text-xs dark:border-slate-700 dark:bg-slate-950">
       <p className="font-bold text-[#14265B] dark:text-slate-100">
-        Sent {formatDateTime(sent.submittedAt)} ·{" "}
-        {sent.score !== null ? `Score: ${sent.score}/${a.maxScore}` : "Waiting for a grade"}
+        {t("Sent")}{" "}{formatDateTime(sent.submittedAt)} ·{" "}
+        {sent.score !== null ? t("Score: {0}/{1}", sent.score, a.maxScore) : t("Waiting for a grade")}
       </p>
       {sent.files && sent.files.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
@@ -164,7 +169,7 @@ export function SubmissionSummary({ assignment: a }: { assignment: StudentAssign
       )}
       {sent.feedback && (
         <p className="whitespace-pre-line text-[#047857] dark:text-emerald-400">
-          Teacher: {sent.feedback}
+          {t("Teacher:")}{" "}{sent.feedback}
         </p>
       )}
       {sent.feedbackFile && (
@@ -208,6 +213,7 @@ function SubmitForm({
   onClose: () => void;
   onSubmitted: () => Promise<unknown>;
 }) {
+  const { t } = useLanguage();
   const draft = useDraft<string>(`assignment:${a.id}`);
   const [text, setText] = React.useState(() => draft.read() ?? a.submission?.textResponse ?? "");
   const [file, setFile] = React.useState<File | null>(null);
@@ -236,10 +242,10 @@ function SubmitForm({
     if (!answer && !file) {
       toast.error(
         !withFile
-          ? "Write your answer first."
+          ? t("Write your answer first.")
           : withText
-            ? "Write your answer or add a file first."
-            : "Add your file first."
+            ? t("Write your answer or add a file first.")
+            : t("Add your file first.")
       );
       return;
     }
@@ -261,7 +267,7 @@ function SubmitForm({
       await onSubmitted();
       setSent(true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not send your work.");
+      toast.error(err instanceof Error ? err.message : t("Could not send your work."));
     } finally {
       setSending(false);
     }
@@ -271,16 +277,15 @@ function SubmitForm({
     return (
       <>
         <DialogHeader>
-          <DialogTitle className="text-[#14265B] dark:text-slate-100">Your work was sent</DialogTitle>
+          <DialogTitle className="text-[#14265B] dark:text-slate-100">{t("Your work was sent")}</DialogTitle>
           <DialogDescription>
-            Your teacher will read &quot;{a.title}&quot; and give your marks. We will tell you when
-            they are ready.
+            {t("Your teacher will read \"")}{a.title}{t("\" and give your marks. We will tell you when they are ready.")}
           </DialogDescription>
         </DialogHeader>
         <AssignmentGuide assignment={a} justSent />
         <div className="flex justify-end">
           <PrimaryButton type="button" size="sm" onClick={onClose}>
-            Done
+            {t("Done")}
           </PrimaryButton>
         </div>
       </>
@@ -299,15 +304,15 @@ function SubmitForm({
         )}
         <AssignmentHelp assignment={a} />
         <p className="text-xs text-[#64748B] dark:text-slate-400">
-          Send by {formatDateTime(a.dueDate)} · {marksLabel(a)}
-          {triesLeft > 0 && ` · You can send it ${triesLeft} more ${triesLeft === 1 ? "time" : "times"}`}
+          {t("Send by")}{" "}{formatDateTime(a.dueDate)} · {t(marksLabel(a))}
+          {triesLeft > 0 && t(" · You can send it {0} more {1}", triesLeft, triesLeft === 1 ? "time" : "times")}
         </p>
       </div>
       <form onSubmit={send} className="space-y-4">
         {withText && (
           <FormField
             id="as-body"
-            label={a.submissionFormat === "url_or_file" ? "Your link or answer" : "Your answer"}
+            label={a.submissionFormat === "url_or_file" ? t("Your link or answer") : t("Your answer")}
           >
             <Textarea
               id="as-body"
@@ -318,7 +323,7 @@ function SubmitForm({
                 setText(e.target.value);
                 draft.write(e.target.value);
               }}
-              placeholder="Write here..."
+              placeholder={t("Write here...")}
             />
           </FormField>
         )}
@@ -330,7 +335,7 @@ function SubmitForm({
               accept={rules.extensions.map((ext) => `.${ext}${ext === "jpg" ? ",.jpeg" : ""}`).join(",")}
               onChange={chooseFile}
               className="sr-only"
-              aria-label="Choose a file"
+              aria-label={t("Choose a file")}
             />
             {file ? (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm dark:border-slate-700">
@@ -342,7 +347,7 @@ function SubmitForm({
                   variant="ghost"
                   size="sm"
                   disabled={sending}
-                  aria-label="Remove the file"
+                  aria-label={t("Remove the file")}
                   onClick={() => setFile(null)}
                 >
                   <X className="h-4 w-4" />
@@ -351,25 +356,25 @@ function SubmitForm({
             ) : (
               <SecondaryButton type="button" size="sm" onClick={() => inputRef.current?.click()}>
                 <Paperclip className="h-4 w-4" />
-                <span>Add a file</span>
+                <span>{t("Add a file")}</span>
               </SecondaryButton>
             )}
             <p className="text-xs text-[#64748B] dark:text-slate-400">
-              {rules.extensions.join(", ")} · up to {rules.maxMb} MB
+              {rules.extensions.join(", ")}{" "}{t("· up to")}{" "}{rules.maxMb}{" "}{t("MB")}
             </p>
             {Boolean(a.submission?.files?.length) && (
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Your teacher still sees the files you sent before.
+                {t("Your teacher still sees the files you sent before.")}
               </p>
             )}
           </div>
         )}
         <div className="flex justify-end gap-2">
           <SecondaryButton type="button" size="sm" disabled={sending} onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </SecondaryButton>
           <PrimaryButton type="submit" size="sm" loading={sending}>
-            Send my work
+            {t("Send my work")}
           </PrimaryButton>
         </div>
       </form>

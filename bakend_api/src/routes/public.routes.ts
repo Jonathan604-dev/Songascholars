@@ -18,6 +18,7 @@ import {
   registerEventController,
   submitContactController,
   subscribeNewsletterController,
+  unsubscribeNewsletterController,
   verifyCertificateController,
 } from "../controllers/public.controller.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
@@ -26,6 +27,7 @@ import {
   contactSubmitBodySchema,
   eventRsvpBodySchema,
   newsletterSubscribeBodySchema,
+  newsletterUnsubscribeBodySchema,
   notifyMeBodySchema,
   publicEventsQuerySchema,
   publicNewsQuerySchema,
@@ -97,6 +99,11 @@ publicRoutes.post(
   "/newsletter/subscribe",
   validateRequest({ body: newsletterSubscribeBodySchema }),
   subscribeNewsletterController
+);
+publicRoutes.post(
+  "/newsletter/unsubscribe",
+  validateRequest({ body: newsletterUnsubscribeBodySchema }),
+  unsubscribeNewsletterController
 );
 publicRoutes.post(
   "/contact",

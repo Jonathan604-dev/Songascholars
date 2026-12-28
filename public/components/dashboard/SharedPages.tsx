@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
+import { StudentAppSettings } from "@/features/student/StudentAppSettings";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
@@ -64,6 +65,8 @@ import {
   type ThemeMode,
 } from "@/lib/utils/theme";
 import type { RoleKey } from "@/types";
+import { runSoon } from "@/lib/utils/run-soon";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 function NotificationsSkeleton() {
   return (
@@ -95,6 +98,7 @@ function NotificationsSkeleton() {
 }
 
 export function SharedNotificationsPage({ role }: { role: RoleKey }) {
+  const { t } = useLanguage();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const {
@@ -126,7 +130,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Notifications">
+      <DashboardShell role={role} pageTitle={t("Notifications")}>
         {loading && totalCount === 0 ? (
           <NotificationsSkeleton />
         ) : (
@@ -146,7 +150,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                   }}
                 >
                   <CheckCheck className="h-4 w-4" />
-                  <span>Mark all read ({totalUnreadCount})</span>
+                  <span>{t("Mark all read (")}{totalUnreadCount})</span>
                 </PrimaryButton>
               </div>
             )}
@@ -157,13 +161,13 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      All
+                      {t("All")}
                     </p>
                     <p className="mt-1 font-serif text-3xl font-bold text-[#14265B]">
                       {totalCount}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      Notifications you received
+                      {t("Notifications you received")}
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
@@ -176,13 +180,13 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Unread
+                      {t("Unread")}
                     </p>
                     <p className="mt-1 font-serif text-3xl font-bold text-[#C26227]">
                       {totalUnreadCount}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      New for you
+                      {t("New for you")}
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
@@ -195,13 +199,13 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Read
+                      {t("Read")}
                     </p>
                     <p className="mt-1 font-serif text-3xl font-bold text-[#047857]">
                       {totalReadCount}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      Already opened
+                      {t("Already opened")}
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
@@ -226,7 +230,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                         : "border-[#E5E7EB] bg-white text-[#1E293B] hover:bg-[#E6EAF4]"
                     )}
                   >
-                    {cat}
+                    {t(cat)}
                   </button>
                 ))}
               </div>
@@ -240,17 +244,17 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                     : "border-[#E5E7EB] bg-white text-[#1E293B] hover:bg-[#FFF3EB]"
                 )}
               >
-                Unread only ({unreadCount})
+                {t("Unread only (")}{unreadCount})
               </button>
             </div>
 
             {items.length === 0 ? (
               <EmptyState
-                title={failed ? "Could not load your notifications" : "Nothing here yet"}
+                title={failed ? t("Could not load your notifications") : t("Nothing here yet")}
                 description={
                   failed
-                    ? "Check your internet connection. We will try again when it comes back."
-                    : "News about your applications, classes and messages will show here."
+                    ? t("Check your internet connection. We will try again when it comes back.")
+                    : t("News about your applications, classes and messages will show here.")
                 }
               />
             ) : (
@@ -266,8 +270,8 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                     <CardContent className="flex flex-col justify-between gap-3 pt-5 sm:flex-row sm:items-center">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="orange">{item.category}</Badge>
-                          {!item.read && <Badge variant="info">Unread</Badge>}
+                          <Badge variant="orange">{t(item.category)}</Badge>
+                          {!item.read && <Badge variant="info">{t("Unread")}</Badge>}
                           <span className="text-xs text-[#64748B]">
                             {formatDateTime(item.createdAt)}
                           </span>
@@ -281,7 +285,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                         {item.link && (
                           <SecondaryButton size="sm" asChild>
                             <Link href={item.link} onClick={() => void markRead(item.id)}>
-                              Open
+                              {t("Open")}
                             </Link>
                           </SecondaryButton>
                         )}
@@ -292,7 +296,7 @@ export function SharedNotificationsPage({ role }: { role: RoleKey }) {
                             size="sm"
                             onClick={() => void markRead(item.id)}
                           >
-                            Mark read
+                            {t("Mark read")}
                           </Button>
                         )}
                       </div>
@@ -336,6 +340,7 @@ async function toProfilePhoto(file: File): Promise<string> {
 }
 
 export function SharedProfilePage({ role }: { role: RoleKey }) {
+  const { t } = useLanguage();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
 
@@ -397,19 +402,19 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
         }));
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Could not load your profile."
+          err instanceof Error ? err.message : t("Could not load your profile.")
         );
       } finally {
         setLoadingProfile(false);
       }
     },
-    [user?.id]
+    [t, user?.id]
   );
 
   // Hydrate real profile directly from Neon PostgreSQL on mount
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncProfile();
-  }, [syncProfile]);
+  }), [syncProfile]);
 
   const savePhoto = async (photo: string) => {
     if (!user) return;
@@ -432,9 +437,9 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
     setSavingPhoto(true);
     try {
       await savePhoto(await toProfilePhoto(file));
-      toast.success("Photo saved.");
+      toast.success(t("Photo saved."));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save your photo.");
+      toast.error(err instanceof Error ? err.message : t("Could not save your photo."));
     } finally {
       setSavingPhoto(false);
     }
@@ -444,9 +449,9 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
     setSavingPhoto(true);
     try {
       await savePhoto("");
-      toast.success("Photo removed.");
+      toast.success(t("Photo removed."));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not remove your photo.");
+      toast.error(err instanceof Error ? err.message : t("Could not remove your photo."));
     } finally {
       setSavingPhoto(false);
     }
@@ -456,7 +461,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
     e.preventDefault();
     if (!user) return;
     if (!firstName.trim() || !lastName.trim()) {
-      toast.error("First name and last name are required.");
+      toast.error(t("First name and last name are required."));
       return;
     }
     setSaving(true);
@@ -488,7 +493,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
               : u
           ),
         }));
-        toast.success("Profile saved.");
+        toast.success(t("Profile saved."));
       } else {
         await usersService.updateProfile(user.id, {
           firstName: firstName.trim(),
@@ -499,11 +504,11 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           schoolOrInstitution: school.trim(),
           avatarUrl: avatarPreview || undefined,
         });
-        toast.success("Profile updated.");
+        toast.success(t("Profile updated."));
       }
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not save profile changes."
+        err instanceof Error ? err.message : t("Could not save profile changes.")
       );
     } finally {
       setSaving(false);
@@ -513,16 +518,16 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentPassword) {
-      toast.error("Please enter your current password.");
+      toast.error(t("Please enter your current password."));
       return;
     }
     const parsed = passwordSchema.safeParse(newPassword);
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Password is too weak.");
+      toast.error(parsed.error.issues[0]?.message ?? t("Password is too weak."));
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match.");
+      toast.error(t("Passwords do not match."));
       return;
     }
     setSavingPassword(true);
@@ -531,10 +536,10 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      toast.success("Password updated.");
+      toast.success(t("Password updated."));
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not update password."
+        err instanceof Error ? err.message : t("Could not update password.")
       );
     } finally {
       setSavingPassword(false);
@@ -543,7 +548,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="My Profile">
+      <DashboardShell role={role} pageTitle={t("My Profile")}>
         {loadingProfile && !firstName ? (
           <div className="mx-auto max-w-4xl space-y-6">
             <Card>
@@ -586,7 +591,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                   ref={fileInputRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
-                  aria-label="Choose a profile photo"
+                  aria-label={t("Choose a profile photo")}
                   onChange={(e) => void handleAvatarChange(e)}
                   className="sr-only"
                 />
@@ -597,7 +602,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload className="h-4 w-4" />
-                  <span>{avatarPreview ? "Change photo" : "Upload photo"}</span>
+                  <span>{avatarPreview ? t("Change photo") : t("Upload photo")}</span>
                 </SecondaryButton>
                 {avatarPreview && (
                   <Button
@@ -607,7 +612,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                     disabled={savingPhoto}
                     onClick={() => void handleRemovePhoto()}
                   >
-                    Remove
+                    {t("Remove")}
                   </Button>
                 )}
               </div>
@@ -616,14 +621,14 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
             <CardContent>
               <form onSubmit={handleSaveProfile} className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField id="prof-first" label="First name" required>
+                  <FormField id="prof-first" label={t("First name")} required>
                     <Input
                       id="prof-first"
                       value={firstName}
                       onChange={(e) => setFirstName(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="prof-last" label="Last name" required>
+                  <FormField id="prof-last" label={t("Last name")} required>
                     <Input
                       id="prof-last"
                       value={lastName}
@@ -633,14 +638,14 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField id="prof-phone" label="Phone">
+                  <FormField id="prof-phone" label={t("Phone")}>
                     <Input
                       id="prof-phone"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="prof-country" label="Country">
+                  <FormField id="prof-country" label={t("Country")}>
                     <Select value={country} onValueChange={setCountry}>
                       <SelectTrigger id="prof-country">
                         <SelectValue />
@@ -657,20 +662,20 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField id="prof-edu" label="Education level">
+                  <FormField id="prof-edu" label={t("Education level")}>
                     <Input
                       id="prof-edu"
                       value={educationLevel}
                       onChange={(e) => setEducationLevel(e.target.value)}
-                      placeholder="e.g. Secondary, TVET, University"
+                      placeholder={t("e.g. Secondary, TVET, University")}
                     />
                   </FormField>
-                  <FormField id="prof-school" label="School / Institution">
+                  <FormField id="prof-school" label={t("School / Institution")}>
                     <Input
                       id="prof-school"
                       value={school}
                       onChange={(e) => setSchool(e.target.value)}
-                      placeholder="Institution name"
+                      placeholder={t("Institution name")}
                     />
                   </FormField>
                 </div>
@@ -678,17 +683,17 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 {user?.guardian && (
                   <div className="rounded-[10px] border border-[#EF863E] bg-[#FDEEE3]/60 p-4 text-xs text-[#14265B]">
                     <p className="font-bold">
-                      Guardian Consent On File (Safeguarding)
+                      {t("Guardian Consent On File (Safeguarding)")}
                     </p>
                     <p className="mt-1">
-                      Guardian: {user.guardian.guardianName} (
+                      {t("Guardian:")}{" "}{user.guardian.guardianName} (
                       {user.guardian.relationship}) · {user.guardian.guardianPhone}
                     </p>
                   </div>
                 )}
 
                 <PrimaryButton type="submit" loading={saving}>
-                  Save Profile Changes
+                  {t("Save Profile Changes")}
                 </PrimaryButton>
               </form>
             </CardContent>
@@ -696,23 +701,23 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
 
           <Card>
             <CardHeader>
-              <CardTitle>Change Password</CardTitle>
+              <CardTitle>{t("Change Password")}</CardTitle>
               <CardDescription>
-                Update your account password.
+                {t("Update your account password.")}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handlePasswordChange} className="space-y-4">
-                <FormField id="prof-cp-cur" label="Current password" required>
+                <FormField id="prof-cp-cur" label={t("Current password")} required>
                   <PasswordInput
                     id="prof-cp-cur"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Enter current password"
+                    placeholder={t("Enter current password")}
                   />
                 </FormField>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField id="prof-np" label="New password" required>
+                  <FormField id="prof-np" label={t("New password")} required>
                     <PasswordInput
                       id="prof-np"
                       showStrengthMeter
@@ -720,7 +725,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                       onChange={(e) => setNewPassword(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="prof-cp" label="Confirm password" required>
+                  <FormField id="prof-cp" label={t("Confirm password")} required>
                     <PasswordInput
                       id="prof-cp"
                       value={confirmPassword}
@@ -729,7 +734,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                   </FormField>
                 </div>
                 <PrimaryButton type="submit" size="sm" loading={savingPassword}>
-                  Update Password
+                  {t("Update Password")}
                 </PrimaryButton>
               </form>
             </CardContent>
@@ -738,12 +743,12 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           <Card className="border-[#B91C1C]/30">
             <CardHeader>
               <CardTitle className="text-[#B91C1C]">
-                Delete My Account
+                {t("Delete My Account")}
               </CardTitle>
               <CardDescription>
                 {deletionRequestedAt
-                  ? `You asked for this on ${formatDateTime(deletionRequestedAt)}. An administrator will contact you by email.`
-                  : "Ask an administrator to delete your account. You can keep using it until they do."}
+                  ? t("You asked for this on {0}. An administrator will contact you by email.", formatDateTime(deletionRequestedAt))
+                  : t("Ask an administrator to delete your account. You can keep using it until they do.")}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -755,7 +760,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
                 onClick={() => setDeleteConfirmOpen(true)}
               >
                 <Trash2 className="h-4 w-4" />
-                <span>{deletionRequestedAt ? "Request sent" : "Ask to delete my account"}</span>
+                <span>{deletionRequestedAt ? t("Request sent") : t("Ask to delete my account")}</span>
               </Button>
             </CardContent>
           </Card>
@@ -766,18 +771,18 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
           open={deleteConfirmOpen}
           onOpenChange={setDeleteConfirmOpen}
           variant="destructive"
-          title="Ask to delete your account?"
-          description="An administrator will get your request. Your account, courses and certificates stay until they delete them."
-          confirmLabel="Send request"
+          title={t("Ask to delete your account?")}
+          description={t("An administrator will get your request. Your account, courses and certificates stay until they delete them.")}
+          confirmLabel={t("Send request")}
           onConfirm={async () => {
             try {
               const res = await liveProfileApi.requestDeletion();
               setDeletionRequestedAt(res.requestedAt);
               setDeleteConfirmOpen(false);
-              toast.success("Your request was sent to the administrators.");
+              toast.success(t("Your request was sent to the administrators."));
             } catch (err) {
               toast.error(
-                err instanceof Error ? err.message : "Could not send your request."
+                err instanceof Error ? err.message : t("Could not send your request.")
               );
             }
           }}
@@ -806,6 +811,7 @@ const CATEGORY_TEXT: Record<(typeof NOTIFICATION_CATEGORIES)[number], [string, s
 };
 
 export function SharedSettingsPage({ role }: { role: RoleKey }) {
+  const { t } = useLanguage();
   const router = useRouter();
   const state = useDemoStore();
   // Learners never get finance notifications.
@@ -815,6 +821,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
 
   const [loading, setLoading] = React.useState(!siteConfig.demoMode);
   const [savingKey, setSavingKey] = React.useState<string | null>(null);
+  const [emailsOn, setEmailsOn] = React.useState(true);
   const [themeMode, setThemeMode] = React.useState<ThemeMode>(() =>
     getStoredThemeMode()
   );
@@ -847,11 +854,12 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
       const nextTheme: ThemeMode = prefs.themeMode === "dark" ? "dark" : "light";
       setThemeMode(nextTheme);
       applyThemeMode(nextTheme);
+      setEmailsOn(prefs.emailDigestEnabled !== false);
       setUpdatedAt(prefs.updatedAt);
       setAccountInfo(res.account ?? null);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not load your settings."
+        err instanceof Error ? err.message : t("Could not load your settings.")
       );
     } finally {
       setLoading(false);
@@ -860,9 +868,9 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
   }, []);
 
   // Hydrate real settings and active sessions from Neon PostgreSQL
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncSettings();
-  }, [syncSettings]);
+  }), [syncSettings]);
 
   const persistSetting = async (
     key: string,
@@ -874,10 +882,10 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
     try {
       const saved = await liveProfileApi.updateSettings(patch);
       setUpdatedAt(saved.updatedAt);
-      toast.success(`${label} saved.`);
+      toast.success(t("{0} saved.", label));
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not save the setting."
+        err instanceof Error ? err.message : t("Could not save the setting.")
       );
     } finally {
       setSavingKey(null);
@@ -886,7 +894,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Settings">
+      <DashboardShell role={role} pageTitle={t("Settings")}>
         {loading ? (
           <div className="mx-auto max-w-3xl space-y-6" aria-busy="true">
             {Array.from({ length: 3 }).map((_, idx) => (
@@ -916,20 +924,37 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <CardTitle>Notifications</CardTitle>
+                    <CardTitle>{t("Notifications")}</CardTitle>
                     <CardDescription>
-                      Choose what you want to hear about. Changes save by themselves.
+                      {t("Choose what you want to hear about. Changes save by themselves.")}
                     </CardDescription>
                   </div>
                   {updatedAt && (
                     <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
                       <Clock className="h-3.5 w-3.5 text-[#EF863E]" />
-                      Saved {formatDateTime(updatedAt)}
+                      {t("Saved")}{" "}{formatDateTime(updatedAt)}
                     </span>
                   )}
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
+                <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] pb-3">
+                  <div>
+                    <p className="text-sm font-bold text-[#14265B]">{t("Emails")}</p>
+                    <p className="text-xs text-[#64748B]">
+                      {t("Also send important news to my email, such as results, marks and certificates")}
+                    </p>
+                  </div>
+                  <Switch
+                    disabled={savingKey === "emails"}
+                    checked={emailsOn}
+                    onCheckedChange={(v) => {
+                      setEmailsOn(v);
+                      void persistSetting("emails", { emailDigestEnabled: v }, "Emails");
+                    }}
+                    aria-label={t("Emails")}
+                  />
+                </div>
                 {categories.map((cat) => (
                   <div
                     key={cat}
@@ -937,10 +962,10 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                   >
                     <div>
                       <p className="text-sm font-bold text-[#14265B]">
-                        {CATEGORY_TEXT[cat][0]}
+                        {t(CATEGORY_TEXT[cat][0])}
                       </p>
                       <p className="text-xs text-[#64748B]">
-                        {CATEGORY_TEXT[cat][1]}
+                        {t(CATEGORY_TEXT[cat][1])}
                       </p>
                     </div>
                     <Switch
@@ -954,27 +979,29 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                           CATEGORY_TEXT[cat][0]
                         );
                       }}
-                      aria-label={CATEGORY_TEXT[cat][0]}
+                      aria-label={t(CATEGORY_TEXT[cat][0])}
                     />
                   </div>
                 ))}
               </CardContent>
             </Card>
 
+            {role === "applicant" && <StudentAppSettings />}
+
             {/* Display Preferences */}
             <Card>
               <CardHeader>
-                <CardTitle>Display</CardTitle>
-                <CardDescription>Choose how the website looks for you.</CardDescription>
+                <CardTitle>{t("Display")}</CardTitle>
+                <CardDescription>{t("Choose how the website looks for you.")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E7EB] pb-4">
                   <div>
                     <p className="text-sm font-bold text-[#14265B]">
-                      Light or dark
+                      {t("Light or dark")}
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Dark is easier on the eyes at night
+                      {t("Dark is easier on the eyes at night")}
                     </p>
                   </div>
                   <div className="inline-flex rounded-[8px] border border-[#E5E7EB] bg-[#F5F6FA] p-0.5">
@@ -995,7 +1022,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                       className="gap-1.5 text-xs"
                     >
                       <Sun className="h-3.5 w-3.5" />
-                      <span>Light</span>
+                      <span>{t("Light")}</span>
                     </Button>
                     <Button
                       type="button"
@@ -1014,7 +1041,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                       className="gap-1.5 text-xs"
                     >
                       <Moon className="h-3.5 w-3.5" />
-                      <span>Dark</span>
+                      <span>{t("Dark")}</span>
                     </Button>
                   </div>
                 </div>
@@ -1022,10 +1049,10 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                 <div className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] pb-3">
                   <div>
                     <p className="text-sm font-bold text-[#14265B]">
-                      Smaller tables
+                      {t("Smaller tables")}
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Show more rows on the screen
+                      {t("Show more rows on the screen")}
                     </p>
                   </div>
                   <Switch
@@ -1039,16 +1066,16 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                         "Smaller tables"
                       );
                     }}
-                    aria-label="Smaller tables"
+                    aria-label={t("Smaller tables")}
                   />
                 </div>
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <p className="text-sm font-bold text-[#14265B]">
-                      Less movement
+                      {t("Less movement")}
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Turn off most animations
+                      {t("Turn off most animations")}
                     </p>
                   </div>
                   <Switch
@@ -1062,7 +1089,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                         "Less movement"
                       );
                     }}
-                    aria-label="Less movement"
+                    aria-label={t("Less movement")}
                   />
                 </div>
               </CardContent>
@@ -1074,12 +1101,12 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-[#EF863E]" />
-                    <span>Account Security</span>
+                    <span>{t("Account Security")}</span>
                   </CardTitle>
                   <CardDescription>
-                    Signed in as{" "}
+                    {t("Signed in as")}{" "}
                     <strong className="text-[#14265B]">
-                      {accountInfo?.email || "your account"}
+                      {accountInfo?.email || t("your account")}
                     </strong>
                     .
                   </CardDescription>
@@ -1092,7 +1119,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                   className="gap-1.5"
                 >
                   <LogOut className="h-4 w-4" />
-                  <span>Sign Out All Devices</span>
+                  <span>{t("Sign Out All Devices")}</span>
                 </Button>
               </CardHeader>
               {accountInfo?.assignedPrograms &&
@@ -1100,7 +1127,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
                   <CardContent>
                     <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-xs">
                       <span className="font-bold text-[#14265B]">
-                        Assigned Program Scope:
+                        {t("Assigned Program Scope:")}
                       </span>
                       {accountInfo.assignedPrograms.map((p) => (
                         <Badge key={p.id} variant="orange">
@@ -1118,9 +1145,9 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
           open={logoutAllConfirmOpen}
           onOpenChange={setLogoutAllConfirmOpen}
           variant="destructive"
-          title="Sign out from all devices?"
-          description="This signs you out on every device and takes you back to the sign-in page."
-          confirmLabel="Sign out everywhere"
+          title={t("Sign out from all devices?")}
+          description={t("This signs you out on every device and takes you back to the sign-in page.")}
+          confirmLabel={t("Sign out everywhere")}
           onConfirm={async () => {
             try {
               await liveAuthApi.logoutAll();
@@ -1128,7 +1155,7 @@ export function SharedSettingsPage({ role }: { role: RoleKey }) {
               // Ensure local session clears even if token already expired
             }
             state.setSession(null);
-            toast.success("Signed out from all active devices.");
+            toast.success(t("Signed out from all active devices."));
             router.push("/login");
           }}
         />

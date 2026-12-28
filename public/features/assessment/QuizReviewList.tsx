@@ -1,3 +1,5 @@
+"use client";
+
 import { CheckCircle2, Clock, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -7,6 +9,7 @@ import {
   type MarkedQuestion,
 } from "@/features/assessment/marking";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export type QuestionResult = "right" | "wrong" | "waiting" | "checked";
 
@@ -66,11 +69,12 @@ export function QuizReviewList({
   entries: QuizReviewEntry[];
   showGuide: boolean;
 }) {
+  const { t } = useLanguage();
   if (entries.length === 0) return null;
   return (
     <section className="space-y-3">
       <h3 className="text-sm font-bold text-[#14265B] dark:text-slate-100">
-        {showGuide ? "Your marks and the marking guide" : "Your marks"}
+        {showGuide ? t("Your marks and the marking guide") : t("Your marks")}
       </h3>
       <ol className="space-y-3">
         {entries.map((entry, i) => {
@@ -88,14 +92,14 @@ export function QuizReviewList({
                 </p>
                 <Badge variant="outline" className={cn("shrink-0 gap-1", look.badge)}>
                   <Icon className="h-3 w-3" />
-                  {look.label}
+                  {t(look.label)}
                   {entry.marksAwarded !== null && ` (${entry.marksAwarded}/${entry.maxMarks})`}
                 </Badge>
               </div>
 
               <div className={cn("grid gap-2 pt-1", showGuide && right && "sm:grid-cols-2")}>
                 <div className="rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-950">
-                  <p className={cn(headClass, "text-slate-500 dark:text-slate-400")}>Your answer</p>
+                  <p className={cn(headClass, "text-slate-500 dark:text-slate-400")}>{t("Your answer")}</p>
                   <p className={cn("mt-0.5 whitespace-pre-line break-words font-medium", look.answer)}>
                     {formatAnswer(entry.type, entry.selectedAnswer, entry.options)}
                   </p>
@@ -103,7 +107,7 @@ export function QuizReviewList({
                 {showGuide && right && (
                   <div className="rounded-lg border border-emerald-200 bg-white p-2.5 dark:border-emerald-800 dark:bg-slate-950">
                     <p className={cn(headClass, "text-emerald-700 dark:text-emerald-400")}>
-                      Right answer
+                      {t("Right answer")}
                     </p>
                     <p className="mt-0.5 break-words font-semibold text-emerald-800 dark:text-emerald-300">
                       {right}
@@ -115,13 +119,13 @@ export function QuizReviewList({
               {showGuide && (
                 <div className="space-y-1 text-slate-600 dark:text-slate-300">
                   <p>
-                    <span className="font-semibold text-[#14265B] dark:text-slate-200">Marks: </span>
-                    {markingRule(entry, entry.maxMarks)}
+                    <span className="font-semibold text-[#14265B] dark:text-slate-200">{t("Marks:")}{" "}</span>
+                    {t(markingRule(entry, entry.maxMarks))}
                   </p>
                   {entry.explanation && (
                     <p className="whitespace-pre-line break-words">
                       <span className="font-semibold text-[#14265B] dark:text-slate-200">
-                        {right ? "Why: " : "What a good answer says: "}
+                        {right ? t("Why: ") : t("What a good answer says: ")}
                       </span>
                       {entry.explanation}
                     </p>

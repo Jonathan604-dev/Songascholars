@@ -1,5 +1,8 @@
+"use client";
+
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
@@ -76,6 +79,7 @@ export function StatusBadge({
   labelOverride,
   className,
 }: StatusBadgeProps) {
+  const { t, language } = useLanguage();
   const safeStatus = typeof status === "string" && status.trim() ? status : "active";
   const key = safeStatus.toLowerCase();
   const mapped = STATUS_STYLE_MAP[key] ?? {
@@ -88,7 +92,10 @@ export function StatusBadge({
       variant={mapped.variant}
       className={cn("capitalize whitespace-nowrap", className)}
     >
-      {labelOverride ?? mapped.label}
+      {/* In Kinyarwanda "Open" on a button and "open" as a state are different words */}
+      {language === "rw" && key === "open" && !labelOverride
+        ? "Rirafunguye"
+        : t(labelOverride ?? mapped.label)}
     </Badge>
   );
 }

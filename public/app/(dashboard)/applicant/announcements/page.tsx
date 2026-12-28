@@ -13,8 +13,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSeenUntil } from "@/features/student/useSeenUntil";
 import { useStudentWorkspace } from "@/features/student/useStudentWorkspace";
 import { formatDateTime, formatPersonName } from "@/lib/utils/formatters";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export default function ApplicantAnnouncementsPage() {
+  const { t } = useLanguage();
   const { user, data, loading, error, reload } = useStudentWorkspace();
   const [search, setSearch] = React.useState("");
   const [from, setFrom] = React.useState<string[]>([]);
@@ -44,7 +46,7 @@ export default function ApplicantAnnouncementsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Announcements">
+      <DashboardShell role="applicant" pageTitle={t("Announcements")}>
         {loading && !data ? (
           <div className="space-y-3" aria-busy="true">
             <Skeleton className="h-10 w-72 rounded-[8px]" />
@@ -53,15 +55,15 @@ export default function ApplicantAnnouncementsPage() {
           </div>
         ) : !data ? (
           <ErrorState
-            title="Could not load the announcements"
-            message={error ?? "Please try again."}
+            title={t("Could not load the announcements")}
+            message={t(error ?? "Please try again.")}
             onRetry={() => void reload(true)}
           />
         ) : all.length === 0 ? (
           <EmptyState
             icon={<Megaphone className="h-5 w-5" />}
-            title="No announcements yet"
-            description="News from the Songa team and about your courses will show here."
+            title={t("No announcements yet")}
+            description={t("News from the Songa team and about your courses will show here.")}
           />
         ) : (
           <div className="space-y-5">
@@ -69,26 +71,26 @@ export default function ApplicantAnnouncementsPage() {
               <SearchInput
                 value={search}
                 onChange={setSearch}
-                placeholder="Search announcements..."
+                placeholder={t("Search announcements...")}
               />
               {sources.length > 1 && (
                 <FilterDropdown
-                  label="From"
+                  label={t("From")}
                   options={sources.map((s) => ({ value: s, label: s }))}
                   selected={from}
                   onChange={setFrom}
                 />
               )}
               <p className="text-sm text-[#64748B]">
-                {all.length} {all.length === 1 ? "announcement" : "announcements"}
-                {newCount > 0 && `, ${newCount} new`}
+                {all.length} {all.length === 1 ? t("announcement") : t("announcements")}
+                {newCount > 0 && t(", {0} new", newCount)}
               </p>
             </div>
 
             {items.length === 0 ? (
               <EmptyState
-                title="Nothing matches your search"
-                description="Try another word or choose another sender."
+                title={t("Nothing matches your search")}
+                description={t("Try another word or choose another sender.")}
               />
             ) : (
               <ul className="space-y-3">
@@ -99,9 +101,9 @@ export default function ApplicantAnnouncementsPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge variant="neutral">{an.source}</Badge>
-                            {isNew(an.publishedAt) && <Badge variant="orange">New</Badge>}
+                            {isNew(an.publishedAt) && <Badge variant="orange">{t("New")}</Badge>}
                             <span className="text-xs text-[#64748B]">
-                              By {formatPersonName(an.authorName) || "Songa team"}
+                              {t("By")}{" "}{formatPersonName(an.authorName) || t("Songa team")}
                             </span>
                           </div>
                           <span className="inline-flex items-center gap-1 text-xs text-[#64748B]">

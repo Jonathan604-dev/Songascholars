@@ -11,6 +11,7 @@ import {
 } from "@/features/student/course-application";
 import type { StudentApplicationItem } from "@/features/student/useStudentWorkspace";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const STEPS = ["Choose a course", "Send your application", "Start learning"];
 
@@ -52,6 +53,7 @@ export function messageFor(
 
 /** Shown on the dashboard until the learner has a course. */
 export function GettingStarted({ applications }: { applications: StudentApplicationItem[] }) {
+  const { t } = useLanguage();
   const application = mainApplication(applications);
   const waiting =
     application && application.status !== "draft" && application.status !== "information_required";
@@ -60,7 +62,7 @@ export function GettingStarted({ applications }: { applications: StudentApplicat
   return (
     <Card>
       <CardContent className="space-y-5 p-5">
-        <h3 className="font-serif text-lg font-bold text-[#14265B]">How to start</h3>
+        <h3 className="font-serif text-lg font-bold text-[#14265B]">{t("How to start")}</h3>
         <ol className="grid gap-3 sm:grid-cols-3">
           {STEPS.map((step, index) => (
             <li
@@ -81,22 +83,22 @@ export function GettingStarted({ applications }: { applications: StudentApplicat
                       : "bg-[#64748B]"
                 )}
               >
-                {index < current ? <Check className="h-4 w-4" aria-label="Done" /> : index + 1}
+                {index < current ? <Check className="h-4 w-4" aria-label={t("Done")} /> : index + 1}
               </span>
-              {step}
+              {t(step)}
             </li>
           ))}
         </ol>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-[#475569]">
-            {messageFor(
+            {t(messageFor(
               application,
               applications.some((a) => a.status === "rejected")
-            )}
+            ))}
           </p>
           <PrimaryButton size="sm" asChild>
             <Link href={application ? applicationHref(application) : "/applicant/courses"}>
-              <span>{application ? applicationAction(application) : "Browse Courses"}</span>
+              <span>{application ? t(applicationAction(application)) : t("Browse Courses")}</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </PrimaryButton>

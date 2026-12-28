@@ -19,6 +19,9 @@ import {
 } from "../controllers/admin.controller.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { authorize } from "../middlewares/rbac.middleware.js";
+import { importStudents } from "../services/student-import.service.js";
+import { importStudentsBodySchema } from "../validators/study-tools.validator.js";
+import { handle } from "./handle.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import {
   auditLogsQuerySchema,
@@ -41,6 +44,12 @@ adminRoutes.post(
   authorize("users", "create"),
   validateRequest({ body: createUserBodySchema }),
   createUserController
+);
+adminRoutes.post(
+  "/students/import",
+  authorize("users", "create"),
+  validateRequest({ body: importStudentsBodySchema }),
+  handle((user, req) => importStudents(user, req.body))
 );
 adminRoutes.patch(
   "/users/:id",

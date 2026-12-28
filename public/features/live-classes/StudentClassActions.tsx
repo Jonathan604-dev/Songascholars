@@ -10,6 +10,7 @@ import { isClassNow, isUpcomingClass } from "@/features/student/learner-data";
 import type { StudentSessionItem } from "@/features/student/useStudentWorkspace";
 import { liveClassesApi } from "@/lib/api/live-classes-api";
 import { resolveMediaPlayer } from "@/lib/utils/media-player";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 /** Book, join and watch buttons for one live class. */
 export function StudentClassActions({
@@ -22,6 +23,7 @@ export function StudentClassActions({
   now?: Date;
   onChanged: () => Promise<unknown>;
 }) {
+  const { t } = useLanguage();
   const [busy, setBusy] = React.useState(false);
   const live = s.live ?? null;
   const [askCancel, setAskCancel] = React.useState(false);
@@ -34,9 +36,9 @@ export function StudentClassActions({
     setBusy(true);
     try {
       await (book ? liveClassesApi.book(s.id) : liveClassesApi.cancel(s.id));
-      toast.success(book ? "Your place is booked." : "Your place is cancelled.");
+      toast.success(book ? t("Your place is booked.") : t("Your place is cancelled."));
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : "Please try again.");
+      toast.error(err instanceof Error && err.message ? err.message : t("Please try again."));
     } finally {
       // Also after an error: the class may have filled up in the meantime.
       await onChanged();
@@ -51,7 +53,7 @@ export function StudentClassActions({
           <PrimaryButton size="sm" asChild>
             <a href={s.meetingLink} target="_blank" rel="noreferrer">
               <ExternalLink className="h-4 w-4" />
-              <span>Join class</span>
+              <span>{t("Join class")}</span>
             </a>
           </PrimaryButton>
         )}
@@ -63,7 +65,7 @@ export function StudentClassActions({
               loading={busy}
               onClick={() => setAskCancel(true)}
             >
-              Cancel my place
+              {t("Cancel my place")}
             </SecondaryButton>
           ) : (
             <PrimaryButton
@@ -73,7 +75,7 @@ export function StudentClassActions({
               disabled={busy || left === 0}
               onClick={() => void change(true)}
             >
-              {left === 0 ? "Class full" : "Book a place"}
+              {left === 0 ? t("Class full") : t("Book a place")}
             </PrimaryButton>
           ))}
         {live?.recordingUrl && <RecordingButton title={s.title} url={live.recordingUrl} />}
@@ -81,21 +83,21 @@ export function StudentClassActions({
       {upcoming && live?.bookingOpen && (
         <p className="text-xs text-[#64748B] dark:text-slate-400">
           {live.mine
-            ? "You have a place"
+            ? t("You have a place")
             : started
-              ? "Booking is closed"
+              ? t("Booking is closed")
               : left === null
-                ? "Book to get the meeting link"
-                : `${left} ${left === 1 ? "place" : "places"} left`}
+                ? t("Book to get the meeting link")
+                : t("{0} {1} left", left, left === 1 ? "place" : "places")}
         </p>
       )}
       <ConfirmationDialog
         open={askCancel}
         onOpenChange={setAskCancel}
-        title="Cancel your place?"
-        description={`Another student can take your place in "${s.title}".`}
-        confirmLabel="Yes, cancel it"
-        cancelLabel="Keep my place"
+        title={t("Cancel your place?")}
+        description={t("Another student can take your place in \"{0}\".", s.title)}
+        confirmLabel={t("Yes, cancel it")}
+        cancelLabel={t("Keep my place")}
         onConfirm={() => change(false)}
       />
     </div>
@@ -103,12 +105,13 @@ export function StudentClassActions({
 }
 
 function RecordingButton({ title, url }: { title: string; url: string }) {
+  const { t } = useLanguage();
   const [open, setOpen] = React.useState(false);
   const player = resolveMediaPlayer(url);
   const label = (
     <>
       <PlayCircle className="h-4 w-4" />
-      <span>Watch recording</span>
+      <span>{t("Watch recording")}</span>
     </>
   );
   if (player.kind !== "iframe" && player.kind !== "video") {
@@ -133,7 +136,7 @@ function RecordingButton({ title, url }: { title: string; url: string }) {
           {player.kind === "iframe" ? (
             <iframe
               src={player.src}
-              title={`Recording of ${title}`}
+              title={t("Recording of {0}", title)}
               allow="fullscreen; picture-in-picture"
               allowFullScreen
               className="aspect-video w-full rounded-lg"

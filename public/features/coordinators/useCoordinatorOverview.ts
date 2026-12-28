@@ -13,6 +13,7 @@ import {
   subscribeCacheInvalidation,
   subscribeLiveNotifications,
 } from "@/lib/realtime/socket-client";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export interface CoordinatorProgramSummary {
   id: string;
@@ -221,19 +222,19 @@ export function useCoordinatorOverview(userId: string | undefined) {
 
   // Initial SWR fetch (returns cached IndexedDB snapshot immediately if available,
   // then revalidates via ETag / 304)
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!userId) {
       setIsLoading(false);
       return;
     }
     void fetchOverview({ forceFresh: false, silent: true });
-  }, [userId, fetchOverview]);
+  }), [userId, fetchOverview]);
 
   // Real-time Socket.IO subscription + connection indicator
   React.useEffect(() => {
     if (!userId) return;
     const socket = connectRealtimeSocket();
-    setSocketConnected(socket.connected);
+    const cancelFirst = runSoon(() => setSocketConnected(socket.connected));
 
     const onConnect = () => {
       setSocketConnected(true);
@@ -254,6 +255,7 @@ export function useCoordinatorOverview(userId: string | undefined) {
     });
 
     return () => {
+      cancelFirst();
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       unsubInvalidate();

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export interface SearchInputProps {
   value: string;
@@ -22,6 +23,7 @@ export function SearchInput({
   className,
   ariaLabel = "Search",
 }: SearchInputProps) {
+  const { t } = useLanguage();
   const [localValue, setLocalValue] = React.useState(value);
   const [prevValue, setPrevValue] = React.useState(value);
 
@@ -49,8 +51,8 @@ export function SearchInput({
         type="search"
         value={localValue}
         onChange={(e) => setLocalValue(e.target.value)}
-        placeholder={placeholder}
-        aria-label={ariaLabel}
+        placeholder={t(placeholder)}
+        aria-label={t(ariaLabel)}
         className="pr-9 pl-9"
       />
       {localValue && (
@@ -60,7 +62,7 @@ export function SearchInput({
             setLocalValue("");
             onChange("");
           }}
-          aria-label="Clear search"
+          aria-label={t("Clear search")}
           className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-[6px] p-1 text-[#64748B] hover:bg-[#F5F6FA] hover:text-[#14265B] cursor-pointer"
         >
           <X className="h-3.5 w-3.5" />

@@ -32,6 +32,7 @@ import {
   type QuizQuestionDraft,
 } from "@/features/coordinators/quiz-questions";
 import { guidanceApi, type BankQuestion } from "@/lib/api/guidance-api";
+import { runSoon } from "@/lib/utils/run-soon";
 
 interface Editing {
   id: string | null;
@@ -57,9 +58,9 @@ export function QuestionBankView() {
       setListError(errorText(err, "Could not load the question bank."));
     }
   }, []);
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void load();
-  }, [load]);
+  }), [load]);
 
   const programId = chosenProgram || setup?.programs[0]?.id || "";
   const mine = (items ?? []).filter((i) => i.programId === programId);

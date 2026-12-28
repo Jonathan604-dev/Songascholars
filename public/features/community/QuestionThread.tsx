@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useDraft } from "@/features/student/useDraft";
 import { communityApi, type CommunityPost, type LessonQuestion } from "@/lib/api/community-api";
 import { formatDateTime } from "@/lib/utils/formatters";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 type Kind = "questions" | "answers";
 
@@ -22,19 +23,20 @@ function Post({
   canRemove: boolean;
   onRemove: () => void;
 }) {
+  const { t } = useLanguage();
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] dark:text-slate-400">
         <span className="font-semibold text-[#14265B] dark:text-slate-100">
-          {post.mine ? "You" : post.name}
+          {post.mine ? t("You") : post.name}
         </span>
-        {post.fromTeam && <Badge variant="orange">Songa team</Badge>}
+        {post.fromTeam && <Badge variant="orange">{t("Songa team")}</Badge>}
         <span>{formatDateTime(post.createdAt)}</span>
         {canRemove && (
           <button
             type="button"
             onClick={onRemove}
-            aria-label="Remove"
+            aria-label={t("Remove")}
             className="rounded p-1 text-[#64748B] hover:text-[#B91C1C]"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -60,6 +62,7 @@ export function PostForm({
   button: string;
   onSend: (text: string) => Promise<unknown>;
 }) {
+  const { t } = useLanguage();
   const draft = useDraft<string>(draftKey);
   const [text, setText] = React.useState(() => draft.read() ?? "");
   const [busy, setBusy] = React.useState(false);
@@ -72,9 +75,9 @@ export function PostForm({
       await onSend(text.trim());
       setText("");
       draft.write(null);
-      toast.success("Sent.");
+      toast.success(t("Sent."));
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : "Please try again.");
+      toast.error(err instanceof Error && err.message ? err.message : t("Please try again."));
     } finally {
       setBusy(false);
     }
@@ -83,8 +86,8 @@ export function PostForm({
   return (
     <form onSubmit={send} className="space-y-2">
       <Textarea
-        aria-label={label}
-        placeholder={label}
+        aria-label={t(label)}
+        placeholder={t(label)}
         rows={2}
         maxLength={2000}
         value={text}
@@ -95,7 +98,7 @@ export function PostForm({
       />
       <div className="flex justify-end">
         <PrimaryButton type="submit" size="sm" loading={busy} disabled={text.trim().length < 2}>
-          {button}
+          {t(button)}
         </PrimaryButton>
       </div>
     </form>
@@ -112,6 +115,7 @@ export function QuestionThread({
   staff?: boolean;
   onChanged: () => Promise<unknown>;
 }) {
+  const { t } = useLanguage();
   const [answering, setAnswering] = React.useState(false);
   const [removing, setRemoving] = React.useState<{ kind: Kind; id: string } | null>(null);
 
@@ -137,8 +141,8 @@ export function QuestionThread({
       {answering ? (
         <PostForm
           draftKey={`answer:${question.id}`}
-          label="Write your answer"
-          button="Send answer"
+          label={t("Write your answer")}
+          button={t("Send answer")}
           onSend={async (text) => {
             await communityApi.answer(question.id, text);
             await onChanged();
@@ -151,20 +155,20 @@ export function QuestionThread({
           onClick={() => setAnswering(true)}
           className="text-xs font-semibold text-[#C26227] hover:underline dark:text-[#EF863E]"
         >
-          Answer
+          {t("Answer")}
         </button>
       )}
       <ConfirmationDialog
         open={Boolean(removing)}
         onOpenChange={(open) => !open && setRemoving(null)}
-        title={removing?.kind === "questions" ? "Remove this question?" : "Remove this answer?"}
+        title={removing?.kind === "questions" ? t("Remove this question?") : t("Remove this answer?")}
         description={
           removing?.kind === "questions"
-            ? "Its answers are removed too. This cannot be undone."
-            : "This cannot be undone."
+            ? t("Its answers are removed too. This cannot be undone.")
+            : t("This cannot be undone.")
         }
-        confirmLabel="Yes, remove it"
-        cancelLabel="Keep it"
+        confirmLabel={t("Yes, remove it")}
+        cancelLabel={t("Keep it")}
         variant="destructive"
         onConfirm={async () => {
           if (!removing) return;

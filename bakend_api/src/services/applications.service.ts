@@ -22,7 +22,8 @@ import { hashPassword, verifyPassword } from "../utils/password.js";
 import { calculateAgeYears } from "../validators/auth.validator.js";
 import { createCourseCohort, findCourseCohort } from "./course-cohort.js";
 import { cacheService, invalidateUserSessionCache } from "./cache.service.js";
-import { notifyUsers } from "./notifications.service.js";
+import { emailUsers, notifyUsers } from "./notifications.service.js";
+import { assertRequiredCoursesDone } from "./required-courses.js";
 import { realtimeService } from "./realtime.service.js";
 
 export type ApplicationStatus =
@@ -154,8 +155,9 @@ export async function createApplicationDraft(
     deadline: string | Date | null;
     age_min: number;
     age_max: number;
+    course_meta_json: Record<string, unknown> | null;
   }>(
-    "SELECT id, program_id, status, opens_at, deadline, age_min, age_max FROM opportunities WHERE id = $1",
+    "SELECT id, program_id, status, opens_at, deadline, age_min, age_max, course_meta_json FROM opportunities WHERE id = $1",
     [opportunityId]
   );
   const opp = oppRes.rows[0];
@@ -191,6 +193,8 @@ export async function createApplicationDraft(
       );
     }
   }
+
+  await assertRequiredCoursesDone(query, user.id, opp.course_meta_json);
 
   // Block duplicate active application for same opportunity
   const dupRes = await query<{ id: string }>(
@@ -999,6 +1003,12 @@ export async function applyApplicationDecision(
     { category: "Application", applicationId: app.id, status: input.status }
   );
 
+  emailUsers(getDeps().query, [app.applicant_id], {
+    title: "News about your application",
+    body: `Your application is now: ${input.status.replace(/_/g, " ")}. Open it to read the details.`,
+    link: `/applicant/applications/${app.id}`,
+  });
+
   return { id: app.id, status: input.status };
 }
 
@@ -1135,6 +1145,11 @@ export async function enrollAcceptedApplicant(
   });
   // The applicant may have become a participant.
   invalidateUserSessionCache(result.applicantId);
+  emailUsers(getDeps().query, [result.applicantId], {
+    title: "You are in!",
+    body: "Your place is confirmed. Open My Courses to start learning.",
+    link: "/applicant/my-courses",
+  });
 
   realtimeService.joinCohortRoom(result.applicantId, result.cohortId);
   realtimeService.broadcastInvalidation({

@@ -56,6 +56,7 @@ import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 import type { TrainingSession } from "@/types";
+import { runSoon } from "@/lib/utils/run-soon";
 
 function SessionsSkeleton() {
   return (
@@ -139,9 +140,10 @@ export default function CoordinatorSessionsPage() {
     React.useState<TrainingSession | null>(null);
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
 
+  const userId = user?.id;
   const syncWorkspace = React.useCallback(
     async (skipCache = false) => {
-      if (!user?.id) {
+      if (!userId) {
         setLoading(false);
         return;
       }
@@ -150,7 +152,7 @@ export default function CoordinatorSessionsPage() {
       }
       try {
         const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-          user.id,
+          userId,
           skipCache
         );
         if (ws) {
@@ -182,12 +184,12 @@ export default function CoordinatorSessionsPage() {
         setRefreshing(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncWorkspace(true);
-  }, [syncWorkspace]);
+  }), [syncWorkspace]);
 
   React.useEffect(() => {
     const unsubscribe = subscribeCacheInvalidation((payload) => {
@@ -202,14 +204,14 @@ export default function CoordinatorSessionsPage() {
     return unsubscribe;
   }, [syncWorkspace]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!cohortId && scope.cohorts[0]?.id) {
       setCohortId(scope.cohorts[0].id);
     }
     if (!trainerId && (scope.mentors[0]?.id || user?.id)) {
       setTrainerId(scope.mentors[0]?.id ?? user?.id ?? "");
     }
-  }, [cohortId, trainerId, scope.cohorts, scope.mentors, user?.id]);
+  }), [cohortId, trainerId, scope.cohorts, scope.mentors, user?.id]);
 
   const userNameMap = React.useMemo(() => {
     const map = new Map<string, string>();

@@ -69,7 +69,7 @@ export function OpportunitiesOversightView({
   );
   const [category, setCategory] =
     React.useState<Opportunity["category"]>("Training");
-  const [status, setStatus] = React.useState<Opportunity["status"]>("open");
+  const [status, setStatus] = React.useState<Opportunity["status"]>("draft");
   const [mode, setMode] = React.useState<Opportunity["mode"]>("in_person");
   const [location, setLocation] = React.useState("Kigali, Rwanda");
   const [deadline, setDeadline] = React.useState(() =>
@@ -105,7 +105,7 @@ export function OpportunitiesOversightView({
     setProgramId(defaultProg);
     setActivityId(firstAct);
     setCategory("Training");
-    setStatus("open");
+    setStatus("draft");
     setMode("in_person");
     setLocation("Kigali, Rwanda");
     setDeadline(new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10));
@@ -197,8 +197,10 @@ export function OpportunitiesOversightView({
       );
       toast.success(
         editing
-          ? "Opportunity updated on public /opportunities page."
-          : "Opportunity posted to public /opportunities page."
+          ? "Opportunity saved."
+          : status === "coming_soon"
+            ? "Announced as coming soon. Add its class and lessons under Courses before you open it."
+            : "Saved as a draft. Add its class and lessons under Courses, then publish it."
       );
       setOpen(false);
     } catch (err) {
@@ -262,8 +264,9 @@ export function OpportunitiesOversightView({
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[#64748B]">
-              Opportunities published with a status other than Draft immediately
-              appear on the public /opportunities directory and detail pages.
+              A new course starts as a draft or as coming soon. It can open for
+              students once it has a class and at least one lesson, which you add
+              under Courses.
             </p>
             <PrimaryButton type="button" size="sm" onClick={openNew}>
               <Plus className="mr-1.5 h-4 w-4" />
@@ -380,15 +383,15 @@ export function OpportunitiesOversightView({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="open">Open (Public)</SelectItem>
-                        <SelectItem value="closing_soon">
-                          Closing Soon (Public)
-                        </SelectItem>
-                        <SelectItem value="coming_soon">
-                          Coming in 2027 (Public)
-                        </SelectItem>
-                        <SelectItem value="closed">Closed (Public)</SelectItem>
-                        <SelectItem value="draft">Draft (Hidden)</SelectItem>
+                        <SelectItem value="draft">Draft (hidden)</SelectItem>
+                        <SelectItem value="coming_soon">Coming soon (public)</SelectItem>
+                        {editing && (
+                          <>
+                            <SelectItem value="open">Open (public)</SelectItem>
+                            <SelectItem value="closing_soon">Closing soon (public)</SelectItem>
+                            <SelectItem value="closed">Closed (public)</SelectItem>
+                          </>
+                        )}
                       </SelectContent>
                     </Select>
                   </FormField>

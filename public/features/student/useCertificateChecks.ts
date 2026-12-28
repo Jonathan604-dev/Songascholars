@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { isCourseFinished } from "@/features/student/learner-data";
 import type { StudentWorkspaceData } from "@/features/student/useStudentWorkspace";
 import { liveLearningApi } from "@/lib/api/live-services";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export type CourseCheck = Awaited<ReturnType<typeof liveLearningApi.evaluateCourseCompletion>>;
 
@@ -39,14 +40,14 @@ export function useCertificateChecks(
     [reload]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!data) return;
     const ready = new Set(data.certificates.filter(isReady).map((c) => c.cohortId));
     for (const course of data.enrolledCourses) {
       if (course.certificateEnabled === false || ready.has(course.cohortId)) continue;
       if (isCourseFinished(course)) void ask(course.cohortId);
     }
-  }, [data, ask]);
+  }), [data, ask]);
 
   const check = async (cohortId: string) => {
     setCheckingId(cohortId);

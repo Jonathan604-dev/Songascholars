@@ -1,6 +1,7 @@
 // Phase 8: Authenticated Finance & Girls' Scrunchies sustainability routes.
 import { Router } from "express";
 import {
+  attachReceiptController,
   createProductController,
   createTransactionController,
   exportFinanceReportController,
@@ -19,6 +20,7 @@ import { authorize } from "../middlewares/rbac.middleware.js";
 import { validateRequest } from "../middlewares/validate.middleware.js";
 import { uuidParamSchema } from "../validators/common.validator.js";
 import {
+  attachReceiptBodySchema,
   createProductBodySchema,
   createSaleBodySchema,
   createTransactionBodySchema,
@@ -44,6 +46,13 @@ financeRoutes.patch(
   authorize("finance", "edit"),
   validateRequest({ params: uuidParamSchema, body: updateTransactionBodySchema }),
   updateTransactionController
+);
+
+financeRoutes.post(
+  "/transactions/:id/documents",
+  authorize("finance", "create"),
+  validateRequest({ params: uuidParamSchema, body: attachReceiptBodySchema }),
+  attachReceiptController
 );
 
 financeRoutes.get("/budgets", authorize("budgets", "view"), listBudgetsController);

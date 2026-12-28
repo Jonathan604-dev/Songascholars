@@ -74,7 +74,7 @@ import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
 import { useNotifications } from "@/features/notifications/useNotifications";
-import { useHasCourse } from "@/features/student/student-status";
+import { rememberHasCourse, useHasCourse } from "@/features/student/student-status";
 import { brandConfig } from "@/lib/config/brand.config";
 import { siteConfig } from "@/lib/config/site.config";
 import { Button } from "@/components/ui/button";
@@ -98,6 +98,8 @@ import {
   ROLES_CONFIG,
 } from "@/lib/config/roles.config";
 import { liveAuthApi, liveCoordinatorApi, liveLearningApi } from "@/lib/api/live-services";
+import { OfflineSupport } from "@/features/student/OfflineSupport";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 import { clearPrivateIndexedDbCache } from "@/lib/cache/idb-cache";
 import { createEmptyLiveDatabase } from "@/lib/types/live-database";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -181,6 +183,9 @@ export function DashboardSidebar({
   const state = useDemoStore();
   const activeUser = getActiveDemoUser(state);
   const roleDef = ROLES_CONFIG[role];
+  const { t: translated } = useLanguage();
+  // Only the student pages have a second language
+  const t = role === "applicant" ? translated : (text: string) => text;
 
   const portalProgram = React.useMemo(() => {
     if (role !== "coordinator") return null;
@@ -384,7 +389,7 @@ export function DashboardSidebar({
                       : "text-[10px] tracking-widest text-white/50 uppercase"
                   )}
                 >
-                  {group.section}
+                  {t(group.section)}
                 </p>
               ) : (
                 <div className="mx-2 my-1 h-px bg-white/10" aria-hidden="true" />
@@ -491,7 +496,7 @@ export function DashboardSidebar({
                       />
                     )}
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
+                    {!collapsed && <span className="truncate">{t(item.label)}</span>}
                   </Link>
                 );
 
@@ -499,7 +504,7 @@ export function DashboardSidebar({
                   return (
                     <Tooltip key={item.href}>
                       <TooltipTrigger asChild>{linkEl}</TooltipTrigger>
-                      <TooltipContent side="right">{item.label}</TooltipContent>
+                      <TooltipContent side="right">{t(item.label)}</TooltipContent>
                     </Tooltip>
                   );
                 }
@@ -520,7 +525,7 @@ export function DashboardSidebar({
             )}
           >
             <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {!collapsed && <span>Logout</span>}
+            {!collapsed && <span>{t("Logout")}</span>}
           </button>
         </div>
       </aside>
@@ -573,6 +578,7 @@ export function DashboardHeader({
   const router = useRouter();
   const [headerSearch, setHeaderSearch] = React.useState("");
   const isStudentPortal = role === "applicant";
+  const { t } = useLanguage();
   const hasCourse = useHasCourse(user?.id);
   const fullMenu = hasCourse || user?.role === "participant";
   const { items, loading: loadingItems, markRead, markAllRead } = useNotifications();
@@ -610,7 +616,7 @@ export function DashboardHeader({
                 type="search"
                 value={headerSearch}
                 onChange={(e) => setHeaderSearch(e.target.value)}
-                placeholder="Search"
+                placeholder={t("Search")}
                 aria-label="Search courses"
                 className="h-10 w-full rounded-full border border-[#E5E7EB] bg-[#F5F6FA] pl-10 pr-2 sm:pr-4 text-sm text-[#1E293B] placeholder:text-[#64748B] focus:border-[#EF863E] focus:bg-white focus:outline-none"
               />
@@ -659,17 +665,17 @@ export function DashboardHeader({
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link href="/applicant/profile">My Profile</Link>
+                  <Link href="/applicant/profile">{t("My Profile")}</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href="/applicant/settings">Settings</Link>
+                  <Link href="/applicant/settings">{t("Settings")}</Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onSelect={onLogout}
                   className="text-[#B91C1C]"
                 >
-                  Logout
+                  {t("Logout")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -770,6 +776,7 @@ export function DashboardShell({
 }) {
   const router = useRouter();
   const pathname = usePathname() || "/";
+  const { t } = useLanguage();
   // Staff see the title in the top bar. The student dashboard and classroom have their own heading.
   const showTitle =
     role === "applicant" &&
@@ -779,6 +786,16 @@ export function DashboardShell({
   const showBottomNav = role === "applicant" && !pathname.startsWith("/applicant/my-courses/");
   const user = getActiveDemoUser(useDemoStore());
   const hasCourse = useHasCourse(user?.id) || user?.role === "participant";
+  // On a new device this is not known yet, and the menu depends on it. The answer is kept,
+  // and the page below uses the same saved data.
+  const learnerId = role === "applicant" && !siteConfig.demoMode ? user?.id : undefined;
+  React.useEffect(() => {
+    if (!learnerId || hasCourse) return;
+    void liveLearningApi
+      .getStudentWorkspace<{ enrolledCourses: unknown[] }>(learnerId)
+      .then((data) => rememberHasCourse(learnerId, data.enrolledCourses.length > 0))
+      .catch(() => undefined);
+  }, [learnerId, hasCourse]);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const collapsed = useDemoStore((s) => s.sidebarCollapsed);
   const setCollapsed = useDemoStore((s) => s.setSidebarCollapsed);
@@ -845,9 +862,10 @@ export function DashboardShell({
             showBottomNav && "max-lg:pb-[calc(80px+env(safe-area-inset-bottom))]"
           )}
         >
+          {role === "applicant" && <OfflineSupport />}
           {showTitle && (
             <h1 className="mb-4 font-serif text-2xl font-bold text-[#14265B] dark:text-slate-100">
-              {pageTitle}
+              {t(pageTitle)}
             </h1>
           )}
           {children}

@@ -44,6 +44,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { cn } from "@/lib/utils/cn";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export type LessonTypeKey =
   | "video"
@@ -182,7 +183,7 @@ export function LessonEditorModal({
   const [contentMarkdown, setContentMarkdown] = React.useState("");
   const [practicalInstructions, setPracticalInstructions] = React.useState("");
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!open) return;
     setTab(editingLesson ? initialTab : "details");
     setUploadingVideo(false);
@@ -219,7 +220,7 @@ export function LessonEditorModal({
       setContentMarkdown("");
       setPracticalInstructions("");
     }
-  }, [open, editingLesson, initialTab]);
+  }), [open, editingLesson, initialTab]);
 
   const handleVideoFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

@@ -16,6 +16,8 @@ import {
   type PracticeFeedback,
 } from "@/lib/api/ai-practice-api";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
+import { runSoon } from "@/lib/utils/run-soon";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const RESULT = {
   met: { label: "Done well", variant: "success" },
@@ -57,6 +59,7 @@ export function PracticeRoom({
   onBack: () => void;
   onOpen: (id: string) => void;
 }) {
+  const { t } = useLanguage();
   const [conversation, setConversation] = React.useState<AiConversation | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [finishing, setFinishing] = React.useState(false);
@@ -74,16 +77,20 @@ export function PracticeRoom({
   }, [id]);
 
   React.useEffect(() => {
-    load().catch((err) => setError(errorText(err)));
-    return subscribeCacheInvalidation((event) => {
+    const cancelFirst = runSoon(() => void load().catch((err) => setError(errorText(err))));
+    const stop = subscribeCacheInvalidation((event) => {
       if (event.entity === "practice" && !busy.current) load().catch(() => undefined);
     });
+    return () => {
+      cancelFirst();
+      stop();
+    };
   }, [load]);
 
   const back = (
     <SecondaryButton type="button" size="sm" onClick={onBack}>
       <ArrowLeft className="h-4 w-4" />
-      <span>All practices</span>
+      <span>{t("All practices")}</span>
     </SecondaryButton>
   );
 
@@ -93,8 +100,8 @@ export function PracticeRoom({
         {back}
         {error ? (
           <ErrorState
-            title="Could not open this practice"
-            message={error}
+            title={t("Could not open this practice")}
+            message={t(error)}
             onRetry={() => {
               setError(null);
               load().catch((err) => setError(errorText(err)));
@@ -186,7 +193,7 @@ export function PracticeRoom({
         )}
         {!finished && practice && practice.criteria.length > 0 && (
           <div className="text-sm text-[#475569] dark:text-slate-300">
-            <p className="font-semibold text-[#14265B] dark:text-slate-100">Try to do this:</p>
+            <p className="font-semibold text-[#14265B] dark:text-slate-100">{t("Try to do this:")}</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5">
               {practice.criteria.map((c) => (
                 <li key={c}>{c}</li>
@@ -207,7 +214,7 @@ export function PracticeRoom({
                 onClick={() => void again(practice.scenarioId!)}
               >
                 <RotateCcw className="h-4 w-4" />
-                <span>Practise again</span>
+                <span>{t("Practise again")}</span>
               </PrimaryButton>
             )}
           </Feedback>
@@ -218,12 +225,12 @@ export function PracticeRoom({
           {finished || !canContinue ? (
             <>
               <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                Your conversation
+                {t("Your conversation")}
               </h3>
-              <AiMessages messages={conversation.messages} aiName="AI partner" />
+              <AiMessages messages={conversation.messages} aiName={t("AI partner")} />
               {!finished && (
                 <p className="border-t border-[#E5E7EB] pt-4 text-sm text-[#64748B] dark:border-slate-700 dark:text-slate-400">
-                  This practice is closed now, so you can read it but not continue it.
+                  {t("This practice is closed now, so you can read it but not continue it.")}
                 </p>
               )}
             </>
@@ -231,22 +238,22 @@ export function PracticeRoom({
             <>
               <AiChat
                 messages={conversation.messages}
-                aiName="AI partner"
-                placeholder="Write what you would say"
+                aiName={t("AI partner")}
+                placeholder={t("Write what you would say")}
                 onSend={send}
                 disabled={finishing || !canWrite}
                 draft={draft}
               />
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-4 dark:border-slate-700">
                 <div className="text-xs text-[#64748B] dark:text-slate-400" aria-live="polite">
-                  <p>{finishing ? "The AI is reading your conversation..." : nextStep(conversation)}</p>
+                  <p>{finishing ? t("The AI is reading your conversation...") : t(nextStep(conversation))}</p>
                   {canWrite && practice && (
                     <p>
-                      You can send {Math.min(practice.messagesLeft, practice.chatLeft)} more{" "}
+                      {t("You can send")}{" "}{Math.min(practice.messagesLeft, practice.chatLeft)}{" "}{t("more")}{" "}
                       {Math.min(practice.messagesLeft, practice.chatLeft) === 1
-                        ? "message"
-                        : "messages"}{" "}
-                      here today.
+                        ? t("message")
+                        : t("messages")}{" "}
+                      {t("here today.")}
                     </p>
                   )}
                 </div>
@@ -257,7 +264,7 @@ export function PracticeRoom({
                   disabled={sent < MIN_MESSAGES || finishing || practice?.limitReached === "month"}
                   onClick={() => void finish()}
                 >
-                  Finish and get feedback
+                  {t("Finish and get feedback")}
                 </SecondaryButton>
               </div>
             </>
@@ -276,11 +283,12 @@ function Feedback({
   feedback: PracticeFeedback;
   children: React.ReactNode;
 }) {
+  const { t } = useLanguage();
   return (
     <Card>
       <CardContent className="space-y-4 p-5">
         <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-          Your feedback
+          {t("Your feedback")}
         </h3>
         <p className="text-sm text-[#475569] dark:text-slate-300">{feedback.summary}</p>
         <ul className="space-y-3">
@@ -288,7 +296,7 @@ function Feedback({
             <li key={i} className="space-y-1 text-sm">
               <p className="flex flex-wrap items-center gap-2 font-semibold text-[#14265B] dark:text-slate-100">
                 {c.criterion}
-                <Badge variant={RESULT[c.result].variant}>{RESULT[c.result].label}</Badge>
+                <Badge variant={RESULT[c.result].variant}>{t(RESULT[c.result].label)}</Badge>
               </p>
               <p className="text-[#475569] dark:text-slate-300">{c.comment}</p>
             </li>
@@ -303,7 +311,7 @@ function Feedback({
             .map((list) => (
               <div key={list.title}>
                 <h4 className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
-                  {list.title}
+                  {t(list.title)}
                 </h4>
                 <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-[#475569] dark:text-slate-300">
                   {list.items.map((item, i) => (

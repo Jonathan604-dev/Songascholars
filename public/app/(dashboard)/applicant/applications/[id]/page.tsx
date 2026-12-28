@@ -28,6 +28,7 @@ import { useLive } from "@/lib/realtime/useLive";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatBytes, formatDate, formatDateTime } from "@/lib/utils/formatters";
 import type { Application } from "@/types";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 interface LiveDetail {
   application: Application | null;
@@ -36,6 +37,7 @@ interface LiveDetail {
 }
 
 export default function ApplicantApplicationDetailPage() {
+  const { t } = useLanguage();
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const state = useDemoStore();
@@ -77,7 +79,7 @@ export default function ApplicantApplicationDetailPage() {
   if (loading || !user) {
     return (
       <DashboardRouteGuard allowedRole="applicant">
-        <DashboardShell role="applicant" pageTitle="My Application">
+        <DashboardShell role="applicant" pageTitle={t("My Application")}>
           <div className="space-y-6" aria-busy="true">
             <Skeleton className="h-9 w-64" />
             <div className="grid gap-6 lg:grid-cols-3">
@@ -96,10 +98,10 @@ export default function ApplicantApplicationDetailPage() {
   if (!live) {
     return (
       <DashboardRouteGuard allowedRole="applicant">
-        <DashboardShell role="applicant" pageTitle="My Application">
+        <DashboardShell role="applicant" pageTitle={t("My Application")}>
           <ErrorState
-            title="Could not load your application"
-            message={error ?? "Please try again."}
+            title={t("Could not load your application")}
+            message={t(error ?? "Please try again.")}
             onRetry={() => void reload(true)}
           />
         </DashboardShell>
@@ -110,13 +112,13 @@ export default function ApplicantApplicationDetailPage() {
   if (!application) {
     return (
       <DashboardRouteGuard allowedRole="applicant">
-        <DashboardShell role="applicant" pageTitle="My Application">
+        <DashboardShell role="applicant" pageTitle={t("My Application")}>
           <EmptyState
-            title="Application not found"
-            description="This application is not in your account."
+            title={t("Application not found")}
+            description={t("This application is not in your account.")}
             action={
               <SecondaryButton asChild>
-                <Link href="/applicant/applications">Back to My Applications</Link>
+                <Link href="/applicant/applications">{t("Back to My Applications")}</Link>
               </SecondaryButton>
             }
           />
@@ -135,8 +137,8 @@ export default function ApplicantApplicationDetailPage() {
   const question = visibleNotes.some((n) => n.note === lastRequest) ? undefined : lastRequest;
   const notes = visibleNotes.map((n) => (
     <div key={n.id} className="rounded-[8px] border border-[#E5E7EB] bg-white p-3 text-sm">
-      <p className="text-xs font-bold text-[#14265B]">Songa team · {formatDate(n.createdAt)}</p>
-      <p className="mt-1 whitespace-pre-line text-[#1E293B]">{n.note}</p>
+      <p className="text-xs font-bold text-[#14265B]">{t("Songa team ·")}{" "}{formatDate(n.createdAt)}</p>
+      <p className="mt-1 whitespace-pre-line text-[#1E293B]">{t(n.note)}</p>
     </div>
   ));
 
@@ -144,7 +146,7 @@ export default function ApplicantApplicationDetailPage() {
     <DashboardRouteGuard allowedRole="applicant">
       <DashboardShell
         role="applicant"
-        pageTitle={`Application ${application.reference}`}
+        pageTitle={t("Application {0}", application.reference)}
       >
         <div className="space-y-6">
           <div className="no-print flex flex-wrap items-center justify-between gap-3">
@@ -152,16 +154,16 @@ export default function ApplicantApplicationDetailPage() {
               <Button type="button" variant="ghost" size="sm" asChild>
                 <Link href="/applicant/applications">
                   <ArrowLeft className="h-4 w-4" />
-                  <span>All applications</span>
+                  <span>{t("All applications")}</span>
                 </Link>
               </Button>
               <StatusBadge
                 status={application.status}
-                labelOverride={applicationLabel(application.status)}
+                labelOverride={t(applicationLabel(application.status))}
                 className="normal-case"
               />
               <span className="text-xs text-[#64748B]">
-                Updated {formatDateTime(application.updatedAt)}
+                {t("Updated")}{" "}{formatDateTime(application.updatedAt)}
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -172,14 +174,14 @@ export default function ApplicantApplicationDetailPage() {
                 onClick={() => window.print()}
               >
                 <Printer className="h-4 w-4" />
-                <span>Print</span>
+                <span>{t("Print")}</span>
               </Button>
               {application.status === "draft" && (
                 <PrimaryButton size="sm" asChild>
                   <Link
                     href={`/applicant/applications/new?draftId=${application.id}`}
                   >
-                    Finish it
+                    {t("Finish it")}
                   </Link>
                 </PrimaryButton>
               )}
@@ -190,21 +192,21 @@ export default function ApplicantApplicationDetailPage() {
                   size="sm"
                   onClick={() => setWithdrawOpen(true)}
                 >
-                  Withdraw
+                  {t("Withdraw")}
                 </Button>
               )}
             </div>
           </div>
 
           {!asked && (
-            <p className="text-sm text-[#1E293B]">{applicationNext(application.status)}</p>
+            <p className="text-sm text-[#1E293B]">{t(applicationNext(application.status))}</p>
           )}
 
           {asked && (
             <Card className="border-2 border-[#EF863E] bg-[#FDEEE3]/50">
               <CardHeader>
                 <CardTitle className="text-lg">
-                  We need something more from you
+                  {t("We need something more from you")}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -213,10 +215,10 @@ export default function ApplicantApplicationDetailPage() {
                   {question && (
                     <p className="whitespace-pre-line break-words font-bold">{question}</p>
                   )}
-                  <p>Change your answers or add the files we asked for, then send it again.</p>
+                  <p>{t("Change your answers or add the files we asked for, then send it again.")}</p>
                   <PrimaryButton size="sm" asChild>
                     <Link href={`/applicant/applications/new?draftId=${application.id}`}>
-                      Change and send again
+                      {t("Change and send again")}
                     </Link>
                   </PrimaryButton>
                 </div>
@@ -227,7 +229,7 @@ export default function ApplicantApplicationDetailPage() {
           {!asked && notes.length > 0 && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Messages from the Songa team</CardTitle>
+                <CardTitle className="text-lg">{t("Messages from the Songa team")}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">{notes}</CardContent>
             </Card>
@@ -237,14 +239,14 @@ export default function ApplicantApplicationDetailPage() {
             <div className="space-y-6 lg:col-span-2">
               <Card>
                 <CardHeader>
-                  <CardTitle>{opportunityTitle ?? "My application"}</CardTitle>
+                  <CardTitle>{opportunityTitle ?? t("My application")}</CardTitle>
                   <p className="text-xs font-bold text-[#D9702A]">
                     {programName}
                   </p>
                 </CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2 text-sm">
                   <div>
-                    <p className="text-xs font-bold text-[#64748B]">Applicant</p>
+                    <p className="text-xs font-bold text-[#64748B]">{t("Applicant")}</p>
                     <p className="font-bold text-[#14265B]">
                       {application.personal.firstName}{" "}
                       {application.personal.lastName}
@@ -256,7 +258,7 @@ export default function ApplicantApplicationDetailPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-[#64748B]">Education</p>
+                    <p className="text-xs font-bold text-[#64748B]">{t("Education")}</p>
                     <p className="font-bold text-[#14265B]">
                       {application.education.currentLevel || "—"}
                     </p>
@@ -271,12 +273,12 @@ export default function ApplicantApplicationDetailPage() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-lg">My Answers</CardTitle>
+                  <CardTitle className="text-lg">{t("My Answers")}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4 text-sm text-[#1E293B]">
                   <div>
                     <p className="text-xs font-bold text-[#14265B]">
-                      Why I want this course
+                      {t("Why I want this course")}
                     </p>
                     <p className="mt-1">
                       {application.motivation.whyOpportunity || "—"}
@@ -284,7 +286,7 @@ export default function ApplicantApplicationDetailPage() {
                   </div>
                   <div>
                     <p className="text-xs font-bold text-[#14265B]">
-                      What I want to learn
+                      {t("What I want to learn")}
                     </p>
                     <p className="mt-1">
                       {application.motivation.whatToGain || "—"}
@@ -292,7 +294,7 @@ export default function ApplicantApplicationDetailPage() {
                   </div>
                   <div>
                     <p className="text-xs font-bold text-[#14265B]">
-                      How I will help others
+                      {t("How I will help others")}
                     </p>
                     <p className="mt-1">
                       {application.motivation.howToServe || "—"}
@@ -304,13 +306,13 @@ export default function ApplicantApplicationDetailPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="text-lg">
-                    My Files
+                    {t("My Files")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   {application.documents.length === 0 ? (
                     <p className="text-sm text-[#64748B]">
-                      No files.
+                      {t("No files.")}
                     </p>
                   ) : (
                     <ul className="space-y-2 text-xs">
@@ -334,12 +336,12 @@ export default function ApplicantApplicationDetailPage() {
             {/* Status Timeline */}
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">What Happened</CardTitle>
+                <CardTitle className="text-lg">{t("What Happened")}</CardTitle>
               </CardHeader>
               <CardContent>
                 {application.history.length === 0 ? (
                   <p className="text-xs text-[#64748B]">
-                    You have not sent it yet.
+                    {t("You have not sent it yet.")}
                   </p>
                 ) : (
                   <ol className="space-y-4 border-l-2 border-[#EF863E] pl-4">
@@ -347,14 +349,14 @@ export default function ApplicantApplicationDetailPage() {
                       <li key={item.id} className="space-y-1 text-xs">
                         <StatusBadge
                           status={item.to}
-                          labelOverride={applicationLabel(item.to)}
+                          labelOverride={t(applicationLabel(item.to))}
                           className="normal-case"
                         />
                         <p className="text-[#64748B]">
                           {formatDateTime(item.changedAt)}
                         </p>
                         {item.note && (
-                          <p className="text-[#1E293B]">{item.note}</p>
+                          <p className="text-[#1E293B]">{t(item.note)}</p>
                         )}
                       </li>
                     ))}
@@ -369,9 +371,9 @@ export default function ApplicantApplicationDetailPage() {
           open={withdrawOpen}
           onOpenChange={setWithdrawOpen}
           variant="destructive"
-          title="Withdraw this application?"
-          description="We will stop looking at it."
-          confirmLabel="Withdraw"
+          title={t("Withdraw this application?")}
+          description={t("We will stop looking at it.")}
+          confirmLabel={t("Withdraw")}
           onConfirm={async () => {
             try {
               await liveApplicationsApi.withdraw(application.id);
@@ -379,13 +381,13 @@ export default function ApplicantApplicationDetailPage() {
                 invalidateEntityCache("applications"),
                 invalidateEntityCache("learning"),
               ]);
-              toast.success("Application withdrawn.");
+              toast.success(t("Application withdrawn."));
               router.push("/applicant/applications");
             } catch (err) {
               toast.error(
                 err instanceof Error && err.message
                   ? err.message
-                  : "Could not withdraw application."
+                  : t("Could not withdraw application.")
               );
             }
           }}

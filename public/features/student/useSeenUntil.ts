@@ -16,7 +16,9 @@ export function useSeenUntil(name: string | null, newest: string | null): string
     try {
       if (!started.current) {
         started.current = true;
-        setSeen(localStorage.getItem(key) ?? newest);
+        // Read now: the line below replaces what was stored.
+        const before = localStorage.getItem(key) ?? newest;
+        setTimeout(() => setSeen(before), 0);
       }
       localStorage.setItem(key, newest);
     } catch {

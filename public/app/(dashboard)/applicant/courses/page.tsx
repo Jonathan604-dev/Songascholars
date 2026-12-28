@@ -65,6 +65,8 @@ import {
 import { useCourseEnrollment } from "@/features/student/useCourseEnrollment";
 import { livePublicApi } from "@/lib/api/live-services";
 import { formatDate, formatPersonName, formatRwf } from "@/lib/utils/formatters";
+import { useChanged } from "@/lib/hooks/useChanged";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 function formatCourseMode(mode: string): string {
   const m = (mode || "").toLowerCase();
@@ -103,6 +105,7 @@ function seatsText(course: StudentCatalogCourse): string {
 }
 
 function CourseFacts({ course }: { course: StudentCatalogCourse }) {
+  const { t } = useLanguage();
   const facts: Array<{ label: string; value: string }> = [];
   if (course.startDate) facts.push({ label: "Starts", value: formatDate(course.startDate) });
   if (course.endDate) facts.push({ label: "Ends", value: formatDate(course.endDate) });
@@ -128,9 +131,9 @@ function CourseFacts({ course }: { course: StudentCatalogCourse }) {
       {facts.map((f) => (
         <div key={f.label}>
           <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-            {f.label}
+            {t(f.label)}
           </dt>
-          <dd className="text-sm font-medium text-[#14265B] dark:text-slate-100">{f.value}</dd>
+          <dd className="text-sm font-medium text-[#14265B] dark:text-slate-100">{t(f.value)}</dd>
         </div>
       ))}
     </dl>
@@ -182,12 +185,13 @@ export default function ApplicantCoursesPage() {
 }
 
 function CoursesPage() {
+  const { t } = useLanguage();
   const { user, data, loading, error, reload } = useStudentWorkspace();
 
   // The search box at the top of every page sends its words here.
   const askedFor = useSearchParams().get("q") ?? "";
   const [search, setSearch] = React.useState(askedFor);
-  React.useEffect(() => setSearch(askedFor), [askedFor]);
+  if (useChanged(askedFor)) setSearch(askedFor);
   const [programFilter, setProgramFilter] = React.useState("all");
   const [modeFilter, setModeFilter] = React.useState("all");
   const [showFilter, setShowFilter] = React.useState<"all" | "open" | "mine">("all");
@@ -242,10 +246,10 @@ function CoursesPage() {
     try {
       await livePublicApi.notifyMe(course.slug, user.email);
       setToldIds((ids) => [...ids, course.id]);
-      toast.success(`We will send you a notification here when "${course.title}" opens.`);
+      toast.success(t("We will send you a notification here when \"{0}\" opens.", course.title));
       void reload(true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save. Please try again.");
+      toast.error(err instanceof Error ? err.message : t("Could not save. Please try again."));
     }
   };
 
@@ -263,7 +267,7 @@ function CoursesPage() {
       return (
         <PrimaryButton size="sm" asChild>
           <Link href={courseHref(joined)}>
-            <span>{courseButtonLabel(joined)}</span>
+            <span>{t(courseButtonLabel(joined))}</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </PrimaryButton>
@@ -275,13 +279,13 @@ function CoursesPage() {
       return (
         <SecondaryButton type="button" size="sm" disabled={told} onClick={() => void tellMe(course)}>
           <Bell className="h-3.5 w-3.5" />
-          <span>{told ? "We will tell you" : "Tell me when it opens"}</span>
+          <span>{told ? t("We will tell you") : t("Tell me when it opens")}</span>
         </SecondaryButton>
       );
     }
     if (block) {
       return (
-        <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">{block.reason}</p>
+        <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">{t(block.reason)}</p>
       );
     }
     return (
@@ -292,20 +296,20 @@ function CoursesPage() {
         onClick={() => void handleStartStudying(course)}
       >
         <PlayCircle className="h-3.5 w-3.5" />
-        <span>{actionLabel(course)}</span>
+        <span>{t(actionLabel(course))}</span>
       </PrimaryButton>
     );
   };
 
   const statusBadge = (course: StudentCatalogCourse) => {
     if (joinedCourse(course)) {
-      return <Badge className="bg-emerald-700 text-white">Joined</Badge>;
+      return <Badge className="bg-emerald-700 text-white">{t("Joined")}</Badge>;
     }
     const application = currentApplication(applications, course.id);
     if (application) return <StatusBadge status={application.status} />;
     const block = joinBlock(course);
     return block ? (
-      <Badge variant="neutral">{block.label}</Badge>
+      <Badge variant="neutral">{t(block.label)}</Badge>
     ) : (
       <StatusBadge status={course.status} />
     );
@@ -313,13 +317,13 @@ function CoursesPage() {
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Browse Courses">
+      <DashboardShell role="applicant" pageTitle={t("Browse Courses")}>
         {loading && !data ? (
           <CatalogSkeleton />
         ) : !data ? (
           <ErrorState
-            title="Could not load the courses"
-            message={error ?? "Check your internet and try again."}
+            title={t("Could not load the courses")}
+            message={t(error ?? "Check your internet and try again.")}
             onRetry={() => void reload(true)}
           />
         ) : (
@@ -333,8 +337,8 @@ function CoursesPage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  aria-label="Search courses"
-                  placeholder="Search courses..."
+                  aria-label={t("Search courses")}
+                  placeholder={t("Search courses...")}
                   className="pl-9"
                 />
               </div>
@@ -343,22 +347,22 @@ function CoursesPage() {
                   value={showFilter}
                   onValueChange={(v) => setShowFilter(v as typeof showFilter)}
                 >
-                  <SelectTrigger className="w-full sm:w-[170px]" aria-label="Which courses">
+                  <SelectTrigger className="w-full sm:w-[170px]" aria-label={t("Which courses")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All courses</SelectItem>
-                    <SelectItem value="open">I can join now</SelectItem>
-                    <SelectItem value="mine">Joined or applied</SelectItem>
+                    <SelectItem value="all">{t("All courses")}</SelectItem>
+                    <SelectItem value="open">{t("I can join now")}</SelectItem>
+                    <SelectItem value="mine">{t("Joined or applied")}</SelectItem>
                   </SelectContent>
                 </Select>
 
                 <Select value={programFilter} onValueChange={setProgramFilter}>
-                  <SelectTrigger className="w-full sm:w-[210px]" aria-label="Program">
-                    <SelectValue placeholder="All programs" />
+                  <SelectTrigger className="w-full sm:w-[210px]" aria-label={t("Program")}>
+                    <SelectValue placeholder={t("All programs")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All programs</SelectItem>
+                    <SelectItem value="all">{t("All programs")}</SelectItem>
                     {programs.map(([slug, name]) => (
                       <SelectItem key={slug} value={slug}>
                         {name}
@@ -368,14 +372,14 @@ function CoursesPage() {
                 </Select>
 
                 <Select value={modeFilter} onValueChange={setModeFilter}>
-                  <SelectTrigger className="w-full sm:w-[200px]" aria-label="Online or in person">
-                    <SelectValue placeholder="Online or in person" />
+                  <SelectTrigger className="w-full sm:w-[200px]" aria-label={t("Online or in person")}>
+                    <SelectValue placeholder={t("Online or in person")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">Online or in person</SelectItem>
-                    <SelectItem value="in_person">In person</SelectItem>
-                    <SelectItem value="online">Online</SelectItem>
-                    <SelectItem value="hybrid">Both</SelectItem>
+                    <SelectItem value="all">{t("Online or in person")}</SelectItem>
+                    <SelectItem value="in_person">{t("In person")}</SelectItem>
+                    <SelectItem value="online">{t("Online")}</SelectItem>
+                    <SelectItem value="hybrid">{t("Both")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -388,17 +392,17 @@ function CoursesPage() {
                   <BookOpen className="mb-3 h-8 w-8 text-[#94A3B8]" />
                   <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
                     {(data?.catalogCourses ?? []).length === 0
-                      ? "No courses yet"
-                      : "No course matches"}
+                      ? t("No courses yet")
+                      : t("No course matches")}
                   </h3>
                   <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
                     {(data?.catalogCourses ?? []).length === 0
-                      ? "New courses will show here as soon as they open."
-                      : "Try other words, or show all courses."}
+                      ? t("New courses will show here as soon as they open.")
+                      : t("Try other words, or show all courses.")}
                   </p>
                   {filtersOn && (
                     <SecondaryButton type="button" size="sm" className="mt-4" onClick={clearFilters}>
-                      Show all courses
+                      {t("Show all courses")}
                     </SecondaryButton>
                   )}
                 </CardContent>
@@ -433,25 +437,25 @@ function CoursesPage() {
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           {formatLevel(course.level) && (
                             <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
-                              {formatLevel(course.level)}
+                              {t(formatLevel(course.level))}
                             </span>
                           )}
                           {(course.duration || course.learningHours) && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
                               <Clock className="h-3 w-3" />
-                              {course.duration || `${course.learningHours} hours`}
+                              {course.duration || t("{0} hours", course.learningHours)}
                             </span>
                           )}
                           <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                            {formatCourseMode(course.mode)}
+                            {t(formatCourseMode(course.mode))}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-[#64748B] dark:text-slate-400">
                           {typeof course.totalChapters === "number" && course.totalChapters > 0 && (
                             <span className="inline-flex items-center gap-1 font-medium text-[#14265B] dark:text-slate-200">
                               <Layers className="h-3.5 w-3.5 text-[#EF863E]" />
-                              {countLabel(course.totalChapters, "chapter")} ·{" "}
-                              {countLabel(course.totalLessons ?? 0, "lesson")}
+                              {t(countLabel(course.totalChapters, "chapter"))} ·{" "}
+                              {t(countLabel(course.totalLessons ?? 0, "lesson"))}
                             </span>
                           )}
                           <span className="inline-flex items-center gap-1">
@@ -464,18 +468,18 @@ function CoursesPage() {
                           </span>
                           <span className="inline-flex items-center gap-1 font-medium text-[#14265B] dark:text-slate-200">
                             <Wallet className="h-3.5 w-3.5 text-[#EF863E]" />
-                            {courseFee(course)}
+                            {t(courseFee(course))}
                           </span>
                           {seatsText(course) && (
                             <span className="inline-flex items-center gap-1">
                               <Users className="h-3.5 w-3.5" />
-                              {seatsText(course)}
+                              {t(seatsText(course))}
                             </span>
                           )}
                           {course.deadline && !joinBlock(course) && (
                             <span className="inline-flex items-center gap-1">
                               <Calendar className="h-3.5 w-3.5" />
-                              Join by {formatDate(course.deadline)}
+                              {t("Join by")}{" "}{formatDate(course.deadline)}
                             </span>
                           )}
                         </div>
@@ -487,7 +491,7 @@ function CoursesPage() {
                           onClick={() => setDetailsId(course.id)}
                         >
                           <Eye className="h-3.5 w-3.5" />
-                          <span>Details</span>
+                          <span>{t("Details")}</span>
                         </SecondaryButton>
 
                         {mainButton(course)}
@@ -528,17 +532,17 @@ function CoursesPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     {formatLevel(detailsCourse.level) && (
                       <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300">
-                        {formatLevel(detailsCourse.level)}
+                        {t(formatLevel(detailsCourse.level))}
                       </span>
                     )}
                     {(detailsCourse.duration || detailsCourse.learningHours) && (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F1F5F9] px-3 py-1 text-xs font-semibold text-[#334155] dark:bg-slate-800 dark:text-slate-200">
                         <Clock className="h-3.5 w-3.5" />
-                        {detailsCourse.duration || `${detailsCourse.learningHours} hours`}
+                        {detailsCourse.duration || t("{0} hours", detailsCourse.learningHours)}
                       </span>
                     )}
                     <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                      {formatCourseMode(detailsCourse.mode)}
+                      {t(formatCourseMode(detailsCourse.mode))}
                     </span>
                     {detailsCourse.instructor && (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] px-3 py-1 text-xs font-medium text-[#475569] dark:border-slate-700 dark:text-slate-300">
@@ -562,7 +566,7 @@ function CoursesPage() {
                   {detailsCourse.targetAudience && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                        Who this course is for
+                        {t("Who this course is for")}
                       </h4>
                       <p className="text-sm text-[#475569] dark:text-slate-300">
                         {detailsCourse.targetAudience}
@@ -570,13 +574,13 @@ function CoursesPage() {
                     </div>
                   )}
                   <DetailList
-                    title="What you will learn"
+                    title={t("What you will learn")}
                     items={detailsCourse.learningObjectives}
                   />
                   {detailsCourse.skills && detailsCourse.skills.length > 0 && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                        Skills you will gain
+                        {t("Skills you will gain")}
                       </h4>
                       <div className="flex flex-wrap gap-1.5">
                         {detailsCourse.skills.map((s) => (
@@ -590,7 +594,13 @@ function CoursesPage() {
                       </div>
                     </div>
                   )}
-                  <DetailList title="What you should know first" items={detailsCourse.prerequisites} />
+                  <DetailList title={t("What you should know first")} items={detailsCourse.prerequisites} />
+                  <DetailList
+                    title={t("Courses to finish first")}
+                    items={detailsCourse.requiredCourses?.map((c) =>
+                      c.done ? `${c.title} (finished)` : c.title
+                    )}
+                  />
 
                   <CourseReviewList key={detailsCourse.id} courseId={detailsCourse.id} />
 
@@ -598,7 +608,7 @@ function CoursesPage() {
                   <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 dark:border-slate-800 dark:bg-slate-900/70">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-base font-bold text-[#14265B] dark:text-slate-100">
-                        Lessons in this course
+                        {t("Lessons in this course")}
                       </h4>
                       <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
                         {[
@@ -646,12 +656,12 @@ function CoursesPage() {
                                       <span>
                                         {/^lesson\s+\d+/i.test(lesson.title)
                                           ? lesson.title
-                                          : `Lesson ${lIdx + 1}: ${lesson.title}`}
+                                          : t("Lesson {0}: {1}", lIdx + 1, lesson.title)}
                                       </span>
                                       <span className="text-xs text-[#64748B] dark:text-slate-400">
-                                        {lessonKind(lesson.type)}
+                                        {t(lessonKind(lesson.type))}
                                         {lesson.durationMinutes
-                                          ? ` · ${lesson.durationMinutes} min`
+                                          ? t(" · {0} min", lesson.durationMinutes)
                                           : ""}
                                       </span>
                                     </div>
@@ -665,7 +675,7 @@ function CoursesPage() {
                                         {quiz.title}
                                       </span>
                                       <span className="text-xs text-[#64748B] dark:text-slate-400">
-                                        Quiz · {quiz.questionCount}{" "}{quiz.questionCount === 1 ? "question" : "questions"}
+                                        {t("Quiz ·")}{" "}{quiz.questionCount}{" "}{quiz.questionCount === 1 ? t("question") : t("questions")}
                                       </span>
                                     </div>
                                   </li>
@@ -678,7 +688,7 @@ function CoursesPage() {
                                         {asg.title}
                                       </span>
                                       <span className="text-xs text-[#64748B] dark:text-slate-400">
-                                        Assignment · {asg.maxScore} marks
+                                        {t("Assignment ·")}{" "}{asg.maxScore}{" "}{t("marks")}
                                       </span>
                                     </div>
                                   </li>
@@ -687,7 +697,7 @@ function CoursesPage() {
                                   mod.quizzes.length === 0 &&
                                   mod.assignments.length === 0 && (
                                     <li className="text-xs italic text-[#64748B] dark:text-slate-400">
-                                      No lessons here yet.
+                                      {t("No lessons here yet.")}
                                     </li>
                                   )}
                               </ul>
@@ -697,14 +707,14 @@ function CoursesPage() {
                       </div>
                     ) : (
                       <p className="text-sm text-[#64748B] dark:text-slate-400">
-                        The lessons are not ready yet.
+                        {t("The lessons are not ready yet.")}
                       </p>
                     )}
                   </div>
                   {detailsCourse.benefits.length > 0 && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                        What you get
+                        {t("What you get")}
                       </h4>
                       <ul className="space-y-1 text-sm text-[#475569] dark:text-slate-300">
                         {detailsCourse.benefits.map((b, i) => (
@@ -719,7 +729,7 @@ function CoursesPage() {
                   {detailsCourse.eligibility.length > 0 && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                        Who can apply
+                        {t("Who can apply")}
                       </h4>
                       <ul className="list-disc pl-5 space-y-1 text-sm text-[#475569] dark:text-slate-300">
                         {detailsCourse.eligibility.map((item, i) => (
@@ -731,7 +741,7 @@ function CoursesPage() {
                   {detailsCourse.requirements.length > 0 && (
                     <div>
                       <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                        What you need
+                        {t("What you need")}
                       </h4>
                       <ul className="list-disc pl-5 space-y-1 text-sm text-[#475569] dark:text-slate-300">
                         {detailsCourse.requirements.map((item, i) => (
@@ -746,7 +756,7 @@ function CoursesPage() {
                       size="sm"
                       onClick={() => setDetailsId(null)}
                     >
-                      Close
+                      {t("Close")}
                     </SecondaryButton>
                     {mainButton(detailsCourse)}
                   </div>

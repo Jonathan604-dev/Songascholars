@@ -13,6 +13,7 @@ import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButton
 import { FileUpload } from "@/components/forms/FileUpload";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -27,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { getPrivateDocumentDownloadUrl } from "@/lib/api/media-upload";
 import { siteConfig } from "@/lib/config/site.config";
 import { financeService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -52,9 +54,9 @@ export default function FinanceDocumentsPage() {
   const [catFilter, setCatFilter] = React.useState<string[]>([]);
   const [uploadOpen, setUploadOpen] = React.useState(false);
 
-  const [targetTxnId, setTargetTxnId] = React.useState(
-    transactions[0]?.id ?? ""
-  );
+  const [pickedTxnId, setTargetTxnId] = React.useState("");
+  // Transactions can arrive after the page opens, so the first one is not kept in state.
+  const targetTxnId = pickedTxnId || (transactions[0]?.id ?? "");
   const [docCategory, setDocCategory] =
     React.useState<UploadedDocument["category"]>("Receipt");
   const [stagedDocs, setStagedDocs] = React.useState<UploadedDocument[]>([]);
@@ -121,6 +123,15 @@ export default function FinanceDocumentsPage() {
     }
   };
 
+  const handleOpen = async (id: string) => {
+    try {
+      const { downloadUrl } = await getPrivateDocumentDownloadUrl(id);
+      window.open(downloadUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not open the document.");
+    }
+  };
+
   const columns: ColumnDef<FinanceDocumentRow>[] = [
     {
       accessorKey: "name",
@@ -156,6 +167,25 @@ export default function FinanceDocumentsPage() {
       header: "Uploaded",
       cell: ({ row }) => formatDate(row.original.uploadedAt),
     },
+    ...(siteConfig.demoMode
+      ? []
+      : [
+          {
+            id: "open",
+            header: "Action",
+            cell: ({ row }) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`Open ${row.original.name}`}
+                onClick={() => void handleOpen(row.original.id)}
+              >
+                Open
+              </Button>
+            ),
+          } satisfies ColumnDef<FinanceDocumentRow>,
+        ]),
   ];
 
   return (
@@ -165,17 +195,17 @@ export default function FinanceDocumentsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="text-xs text-[#64748B]">
-                {siteConfig.demoMode
-                  ? "Receipts and reports"
-                  : "Adding receipts is not available yet. Please keep them in your own files for now."}
+                Receipts and reports
               </span>
             </div>
-            {siteConfig.demoMode && (
-              <PrimaryButton type="button" onClick={() => setUploadOpen(true)}>
-                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Add document
-              </PrimaryButton>
-            )}
+            <PrimaryButton
+              type="button"
+              disabled={transactions.length === 0}
+              onClick={() => setUploadOpen(true)}
+            >
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Add document
+            </PrimaryButton>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -241,7 +271,7 @@ export default function FinanceDocumentsPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {transactions.slice(0, 25).map((t) => (
+                        {transactions.map((t) => (
                           <SelectItem key={t.id} value={t.id}>
                             {t.reference ?? t.id} · {t.category}
                           </SelectItem>
@@ -269,7 +299,7 @@ export default function FinanceDocumentsPage() {
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Attaching..." : "Save Document Metadata"}
+                    {saving ? "Attaching..." : "Save document"}
                   </PrimaryButton>
                 </div>
               </form>

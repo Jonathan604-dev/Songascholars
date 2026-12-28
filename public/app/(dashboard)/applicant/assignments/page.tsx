@@ -46,6 +46,7 @@ import {
 } from "@/features/student/useStudentWorkspace";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/lib/utils/formatters";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const STAGES: Record<TaskStage, { label: string; badge: BadgeProps["variant"] }> = {
   todo: { label: "To do", badge: "orange" },
@@ -92,6 +93,7 @@ function TasksSkeleton() {
 }
 
 export default function ApplicantAssignmentsPage() {
+  const { t: tr } = useLanguage();
   const { data, loading, error, reload } = useStudentWorkspace();
   const [submitTarget, setSubmitTarget] = React.useState<StudentAssignmentItem | null>(null);
   const [activeQuiz, setActiveQuiz] = React.useState<StudentQuizItem | null>(null);
@@ -141,13 +143,13 @@ export default function ApplicantAssignmentsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Quizzes & Assignments">
+      <DashboardShell role="applicant" pageTitle={tr("Quizzes & Assignments")}>
         {loading && !data ? (
           <TasksSkeleton />
         ) : !data ? (
           <ErrorState
-            title="Could not load your quizzes and assignments"
-            message={error ?? "Check your internet and try again."}
+            title={tr("Could not load your quizzes and assignments")}
+            message={tr(error) ?? tr("Check your internet and try again.")}
             onRetry={() => void reload(true)}
           />
         ) : data.assignments.length + data.quizzes.length === 0 ? (
@@ -155,16 +157,16 @@ export default function ApplicantAssignmentsPage() {
             <CardContent className="flex flex-col items-center py-14 text-center">
               <GraduationCap className="mb-3 h-10 w-10 text-[#94A3B8]" />
               <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                No quizzes or assignments yet
+                {tr("No quizzes or assignments yet")}
               </h2>
               <p className="mb-4 mt-1 max-w-md text-sm text-[#64748B] dark:text-slate-400">
                 {courses.length > 0
-                  ? "When your teacher adds one, it will show here."
-                  : "Join a course first. Its quizzes and assignments will show here."}
+                  ? tr("When your teacher adds one, it will show here.")
+                  : tr("Join a course first. Its quizzes and assignments will show here.")}
               </p>
               <PrimaryButton size="sm" asChild>
                 <Link href={courses.length > 0 ? "/applicant/my-courses" : "/applicant/courses"}>
-                  {courses.length > 0 ? "Go to My Courses" : "Browse Courses"}
+                  {courses.length > 0 ? tr("Go to My Courses") : tr("Browse Courses")}
                 </Link>
               </PrimaryButton>
             </CardContent>
@@ -177,7 +179,7 @@ export default function ApplicantAssignmentsPage() {
                   <CardContent className="space-y-1.5 p-4">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
-                        {label}
+                        {tr(label)}
                       </span>
                       <Icon className="h-4 w-4 shrink-0 text-[#EF863E]" />
                     </div>
@@ -202,17 +204,17 @@ export default function ApplicantAssignmentsPage() {
                         : "border-[#E5E7EB] bg-white text-[#14265B] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                     )}
                   >
-                    {t.label} ({t.count})
+                    {tr(t.label)} ({t.count})
                   </button>
                 ))}
               </div>
               {courses.length > 1 && (
                 <Select value={courseFilter} onValueChange={setCourseFilter}>
-                  <SelectTrigger className="w-full sm:w-[230px]" aria-label="Course">
+                  <SelectTrigger className="w-full sm:w-[230px]" aria-label={tr("Course")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All my courses</SelectItem>
+                    <SelectItem value="all">{tr("All my courses")}</SelectItem>
                     {courses.map((c) => (
                       <SelectItem key={c.cohortId} value={c.cohortId}>
                         {c.cohortName}
@@ -226,7 +228,7 @@ export default function ApplicantAssignmentsPage() {
             {shownAssignments.length + shownQuizzes.length === 0 && (
               <Card>
                 <CardContent className="py-10 text-center text-sm text-[#64748B] dark:text-slate-400">
-                  Nothing here right now.
+                  {tr("Nothing here right now.")}
                 </CardContent>
               </Card>
             )}
@@ -236,7 +238,7 @@ export default function ApplicantAssignmentsPage() {
                 <CardContent className="space-y-3 p-5">
                   <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
                     <ClipboardList className="h-5 w-5 text-[#EF863E]" />
-                    Assignments ({shownAssignments.length})
+                    {tr("Assignments (")}{shownAssignments.length})
                   </h2>
                   {shownAssignments.map(({ item, stage }) => (
                     <AssignmentRow
@@ -255,7 +257,7 @@ export default function ApplicantAssignmentsPage() {
                 <CardContent className="space-y-3 p-5">
                   <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
                     <HelpCircle className="h-5 w-5 text-[#EF863E]" />
-                    Quizzes ({shownQuizzes.length})
+                    {tr("Quizzes (")}{shownQuizzes.length})
                   </h2>
                   {shownQuizzes.map(({ item, stage }) => (
                     <QuizRow key={item.id} quiz={item} stage={stage} onOpen={openQuiz} />
@@ -293,6 +295,7 @@ function AssignmentRow({
   stage: TaskStage;
   onSend: () => void;
 }) {
+  const { t } = useLanguage();
   const returned = a.submission?.status === "returned_for_revision";
   const label = submitLabel(a);
   return (
@@ -301,9 +304,9 @@ function AssignmentRow({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={STAGES[stage].badge}>
-              {returned && stage === "todo" ? "Change and send again" : STAGES[stage].label}
+              {returned && stage === "todo" ? t("Change and send again") : t(STAGES[stage].label)}
             </Badge>
-            {stage === "todo" && isOverdue(a) && <Badge variant="danger">Late</Badge>}
+            {stage === "todo" && isOverdue(a) && <Badge variant="danger">{t("Late")}</Badge>}
             <CourseLink cohortId={a.cohortId} name={a.cohortName} />
           </div>
           <h3 className={titleClass}>{a.title}</h3>
@@ -312,13 +315,13 @@ function AssignmentRow({
           </p>
           <p className={mutedClass}>
             {stage === "todo" && isOverdue(a)
-              ? `The last day was ${formatDateTime(a.dueDate)}. You can still send it.`
-              : `Send by ${formatDateTime(a.dueDate)}`}{" "}
-            · {marksLabel(a)}
+              ? t("The last day was {0}. You can still send it.", formatDateTime(a.dueDate))
+              : t("Send by {0}", formatDateTime(a.dueDate))}{" "}
+            · {t(marksLabel(a))}
           </p>
           {stage === "closed" && (
             <p className={mutedClass}>
-              {a.tooLate ? "The time to send it is over." : "Your time in this course is over."}
+              {a.tooLate ? t("The time to send it is over.") : t("Your time in this course is over.")}
             </p>
           )}
         </div>
@@ -326,11 +329,11 @@ function AssignmentRow({
           (stage === "todo" ? (
             <PrimaryButton size="sm" onClick={onSend}>
               <Send className="h-3.5 w-3.5" />
-              <span>{label}</span>
+              <span>{t(label)}</span>
             </PrimaryButton>
           ) : (
             <SecondaryButton size="sm" onClick={onSend}>
-              {label}
+              {t(label)}
             </SecondaryButton>
           ))}
       </div>
@@ -349,6 +352,7 @@ function QuizRow({
   stage: TaskStage;
   onOpen: (quiz: StudentQuizItem, mode: "take" | "review") => void;
 }) {
+  const { t } = useLanguage();
   const last = q.latestAttempt;
   const label = quizActionLabel(q);
   const triesLeft = (q.maxAttempts ?? 0) - q.attemptsCount;
@@ -364,30 +368,30 @@ function QuizRow({
     <article className={cn(rowClass, "sm:flex sm:items-center sm:justify-between sm:gap-4 sm:space-y-0")}>
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={STAGES[stage].badge}>{STAGES[stage].label}</Badge>
+          <Badge variant={STAGES[stage].badge}>{t(STAGES[stage].label)}</Badge>
           <CourseLink cohortId={q.cohortId} name={q.cohortName} />
         </div>
         <h3 className={titleClass}>{q.title}</h3>
         {q.description && (
           <p className="text-sm text-[#475569] dark:text-slate-300">{q.description}</p>
         )}
-        <p className={mutedClass}>{facts.join(" · ")}</p>
+        <p className={mutedClass}>{t(facts.join(" · "))}</p>
         {last && last.resultsReleased !== false && last.gradingStatus !== "pending_manual" && (
           <p className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-            Last score: {last.score}/{last.maxScore} ({last.passed ? "passed" : "not passed"})
+            {t("Last score:")}{" "}{last.score}/{last.maxScore} ({last.passed ? t("passed") : t("not passed")})
           </p>
         )}
-        {!label && !q.passed && <p className={mutedClass}>{quizUnavailableLabel(q)}</p>}
+        {!label && !q.passed && <p className={mutedClass}>{t(quizUnavailableLabel(q))}</p>}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2 max-sm:*:flex-1">
         {last && (
           <SecondaryButton size="sm" onClick={() => onOpen(q, "review")}>
-            See result
+            {t("See result")}
           </SecondaryButton>
         )}
         {label && (
           <Action size="sm" onClick={() => onOpen(q, "take")}>
-            {label}
+            {t(label)}
           </Action>
         )}
       </div>

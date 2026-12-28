@@ -55,6 +55,7 @@ import { auditService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { calculateAge } from "@/lib/utils/formatters";
 import type { Enrollment, User } from "@/types";
+import { runSoon } from "@/lib/utils/run-soon";
 
 interface CoordParticipantRow {
   id: string;
@@ -127,9 +128,10 @@ export default function CoordinatorParticipantsPage() {
   );
   const [confirmEnrollOpen, setConfirmEnrollOpen] = React.useState(false);
 
+  const actorId = actor?.id;
   const syncParticipants = React.useCallback(
     async (opts?: { forceFresh?: boolean; silent?: boolean }) => {
-      if (!actor?.id) {
+      if (!actorId) {
         setIsLoading(false);
         return;
       }
@@ -137,7 +139,7 @@ export default function CoordinatorParticipantsPage() {
       setError(null);
       try {
         const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-          actor.id,
+          actorId,
           Boolean(opts?.forceFresh)
         );
         if (ws) {
@@ -184,17 +186,17 @@ export default function CoordinatorParticipantsPage() {
         setIsRefreshing(false);
       }
     },
-    [actor?.id]
+    [actorId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncParticipants({ forceFresh: false, silent: true });
-  }, [syncParticipants]);
+  }), [syncParticipants]);
 
   React.useEffect(() => {
     if (!actor?.id) return;
     const socket = connectRealtimeSocket();
-    setSocketConnected(socket.connected);
+    const cancelFirst = runSoon(() => setSocketConnected(socket.connected));
 
     const onConnect = () => {
       setSocketConnected(true);
@@ -216,6 +218,7 @@ export default function CoordinatorParticipantsPage() {
     });
 
     return () => {
+      cancelFirst();
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       unsub();
@@ -227,14 +230,14 @@ export default function CoordinatorParticipantsPage() {
     (a) => a.status === "accepted"
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!acceptedAppId && acceptedApps[0]?.id) {
       setAcceptedAppId(acceptedApps[0].id);
     }
     if (!targetCohortId && scope.cohorts[0]?.id) {
       setTargetCohortId(scope.cohorts[0].id);
     }
-  }, [acceptedAppId, acceptedApps, targetCohortId, scope.cohorts]);
+  }), [acceptedAppId, acceptedApps, targetCohortId, scope.cohorts]);
 
   const rows: CoordParticipantRow[] = React.useMemo(() => {
     const sessionCohortIds = new Map(

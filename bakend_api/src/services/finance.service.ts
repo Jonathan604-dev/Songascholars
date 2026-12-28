@@ -126,7 +126,22 @@ export async function getFinanceOverview() {
 export async function listTransactions() {
   const { query } = getDeps();
   const res = await query(
-    "SELECT * FROM transactions ORDER BY date DESC, created_at DESC LIMIT 300"
+    `
+      SELECT t.*,
+             COALESCE(
+               (SELECT json_agg(json_build_object(
+                         'id', d.id, 'ownerId', d.owner_id, 'name', d.file_name,
+                         'sizeBytes', d.size_bytes, 'mimeType', d.mime_type,
+                         'category', d.category, 'uploadStatus', d.upload_status,
+                         'uploadedAt', d.created_at) ORDER BY d.created_at)
+                FROM uploaded_documents d
+                WHERE d.transaction_id = t.id AND d.upload_status = 'uploaded'),
+               '[]'::json
+             ) AS attachments
+      FROM transactions t
+      ORDER BY t.date DESC, t.created_at DESC
+      LIMIT 300
+    `
   );
   return res.rows;
 }
@@ -272,6 +287,50 @@ export async function updateTransaction(
   });
 
   return result;
+}
+
+/** Links a file the user has just uploaded to a transaction. */
+export async function attachReceipt(
+  user: AuthenticatedRequestUser,
+  transactionId: string,
+  input: { documentId: string; category?: "Receipt" | "Report" | "Other" }
+) {
+  const { transaction } = getDeps();
+  await transaction(async (tx) => {
+    const found = await tx.query("SELECT id FROM transactions WHERE id = $1", [transactionId]);
+    if (!found.rows[0]) throw new NotFoundError("Transaction not found");
+    // Only the user's own finished upload, and never a file already used somewhere else.
+    const linked = await tx.query(
+      `
+        UPDATE uploaded_documents
+        SET transaction_id = $1, category = COALESCE($2, category)
+        WHERE id = $3 AND owner_id = $4 AND upload_status = 'uploaded'
+          AND application_id IS NULL AND submission_id IS NULL
+          AND (transaction_id IS NULL OR transaction_id = $1)
+        RETURNING id
+      `,
+      [transactionId, input.category ?? null, input.documentId, user.id]
+    );
+    if (!linked.rows[0]) {
+      throw new ConflictError("This file cannot be added. Please upload it again.");
+    }
+    await tx.query(
+      `
+        INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
+        VALUES ($1, 'receipt_attached', 'finance', $2, 'Attached a file to a transaction', 'success')
+      `,
+      [user.id, transactionId]
+    );
+  });
+
+  realtimeService.broadcastInvalidation({
+    rooms: ["role:finance", "role:manager", "role:admin"],
+    entity: "finance",
+    scope: "role",
+    ids: [transactionId],
+    domainEvent: SOCKET_EVENTS.FINANCE_UPDATED,
+  });
+  return { attached: true };
 }
 
 export async function listBudgets() {

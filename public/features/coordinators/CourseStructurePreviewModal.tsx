@@ -49,6 +49,7 @@ import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
 
 type CourseStatus = "draft" | "under_review" | "published" | "unpublished" | "archived";
 
@@ -149,14 +150,14 @@ export function CourseStructurePreviewModal({
     }
   }, [courseId]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (open && courseId) {
       setData(null);
       setNote("");
       setView("overview");
       void loadStructure();
     }
-  }, [open, courseId, loadStructure]);
+  }), [open, courseId, loadStructure]);
 
   const handleTransition = async (nextStatus: CourseStatus) => {
     if (!courseId) return;

@@ -15,6 +15,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { StarPicker } from "@/features/community/Stars";
 import { communityApi, type MyClassFeedback } from "@/lib/api/community-api";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 /** Learner: say how a finished class was. The answer can be changed later. */
 export function ClassFeedback({
@@ -26,17 +27,18 @@ export function ClassFeedback({
   given?: MyClassFeedback;
   onSaved: () => Promise<unknown>;
 }) {
+  const { t } = useLanguage();
   const [open, setOpen] = React.useState(false);
   return (
     <>
       <SecondaryButton type="button" size="sm" onClick={() => setOpen(true)}>
         <Star className="h-4 w-4 text-[#EF863E]" />
-        <span>{given ? "Change my answer" : "How was this class?"}</span>
+        <span>{given ? t("Change my answer") : t("How was this class?")}</span>
       </SecondaryButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>How was this class?</DialogTitle>
+            <DialogTitle>{t("How was this class?")}</DialogTitle>
             <DialogDescription>{session.title}</DialogDescription>
           </DialogHeader>
           <FeedbackForm
@@ -62,6 +64,7 @@ function FeedbackForm({
   given?: MyClassFeedback;
   onDone: () => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const [rating, setRating] = React.useState(given?.rating ?? 0);
   const [wentWell, setWentWell] = React.useState(given?.wentWell ?? "");
   const [couldImprove, setCouldImprove] = React.useState(given?.couldImprove ?? "");
@@ -70,7 +73,7 @@ function FeedbackForm({
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rating) return void toast.error("Choose the stars first.");
+    if (!rating) return void toast.error(t("Choose the stars first."));
     setSaving(true);
     try {
       await communityApi.saveClassFeedback(sessionId, {
@@ -79,10 +82,10 @@ function FeedbackForm({
         couldImprove: couldImprove.trim(),
         anonymous,
       });
-      toast.success("Thank you. Your teacher can read it now.");
+      toast.success(t("Thank you. Your teacher can read it now."));
       await onDone();
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : "Please try again.");
+      toast.error(err instanceof Error && err.message ? err.message : t("Please try again."));
     } finally {
       setSaving(false);
     }
@@ -90,8 +93,8 @@ function FeedbackForm({
 
   return (
     <form onSubmit={save} className="space-y-4">
-      <StarPicker label="Your stars" value={rating} onChange={setRating} />
-      <FormField id="cf-good" label="What was good? (optional)">
+      <StarPicker label={t("Your stars")} value={rating} onChange={setRating} />
+      <FormField id="cf-good" label={t("What was good? (optional)")}>
         <Textarea
           id="cf-good"
           rows={3}
@@ -100,7 +103,7 @@ function FeedbackForm({
           onChange={(e) => setWentWell(e.target.value)}
         />
       </FormField>
-      <FormField id="cf-better" label="What can be better? (optional)">
+      <FormField id="cf-better" label={t("What can be better? (optional)")}>
         <Textarea
           id="cf-better"
           rows={3}
@@ -116,11 +119,11 @@ function FeedbackForm({
           onChange={(e) => setAnonymous(e.target.checked)}
           className="h-4 w-4 accent-[#14265B]"
         />
-        Do not show my name to the teacher
+        {t("Do not show my name to the teacher")}
       </label>
       <div className="flex justify-end">
         <PrimaryButton type="submit" size="sm" loading={saving}>
-          Send
+          {t("Send")}
         </PrimaryButton>
       </div>
     </form>

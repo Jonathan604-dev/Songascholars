@@ -1,3 +1,4 @@
+import { certificateCheckUrl, qrSquares } from "@/lib/utils/qr";
 // Zero-dependency standards-compliant PDF 1.4 generator for Songa Attendance Reports.
 
 export interface AttendancePdfRow {
@@ -402,7 +403,22 @@ export function buildCertificatePdfBytes(options: CertificatePdfOptions): Uint8A
     GREY,
     { cx: w - 250, max: 216 }
   );
-  centred(`Certificate code: ${options.verificationCode}`, 70, 10, GREY);
+  centred(`Certificate code: ${options.verificationCode}`, 62, 10, GREY);
+
+  // QR code in the middle, between the date and the signature
+  const squares = qrSquares(certificateCheckUrl(options.verificationCode));
+  const side = 76;
+  const unit = side / squares.length;
+  const left = w / 2 - side / 2;
+  cmds.push(`${NAVY} rg`);
+  squares.forEach((row, y) =>
+    row.forEach((dark, x) => {
+      if (!dark) return;
+      const px = (left + x * unit).toFixed(2);
+      const py = (78 + side - (y + 1) * unit).toFixed(2);
+      cmds.push(`${px} ${py} ${unit.toFixed(2)} ${unit.toFixed(2)} re f`);
+    })
+  );
 
   const stream = cmds.join("\n");
   const objects = [

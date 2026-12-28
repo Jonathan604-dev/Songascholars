@@ -29,6 +29,7 @@ import type {
 } from "@/features/student/useStudentWorkspace";
 import { liveLearningApi } from "@/lib/api/live-services";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export interface QuizGradeResult {
   attemptId: string | null;
@@ -93,16 +94,28 @@ function formatClock(totalSeconds: number): string {
   return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
-export function StudentQuizDialog({
+/** Each quiz gets its own window state, so nothing from the quiz before is shown. */
+export function StudentQuizDialog(props: StudentQuizDialogProps) {
+  return <QuizDialog key={`${props.quiz?.id ?? ""}:${props.initialMode ?? "take"}`} {...props} />;
+}
+
+function QuizDialog({
   quiz,
   initialMode = "take",
   onClose,
   onSubmitted,
 }: StudentQuizDialogProps) {
-  const [mode, setMode] = React.useState<"take" | "review">(initialMode);
-  const [answers, setAnswers] = React.useState<Record<string, unknown>>({});
+  const { t } = useLanguage();
+  const draft = useDraft<Record<string, unknown>>(`quiz:${quiz?.id ?? ""}`);
+  const opensReview = initialMode === "review" && Boolean(quiz?.latestAttempt);
+  const [mode, setMode] = React.useState<"take" | "review">(opensReview ? "review" : "take");
+  const [answers, setAnswers] = React.useState<Record<string, unknown>>(
+    () => (quiz && draft.read()) || {}
+  );
   const [submitting, setSubmitting] = React.useState(false);
-  const [gradeResult, setGradeResult] = React.useState<QuizGradeResult | null>(null);
+  const [gradeResult, setGradeResult] = React.useState<QuizGradeResult | null>(() =>
+    quiz && opensReview ? buildReviewFromLatestAttempt(quiz) : null
+  );
 
   // Questions of timed quizzes arrive only once the learner starts the clock.
   const [started, setStarted] = React.useState<{
@@ -111,31 +124,13 @@ export function StudentQuizDialog({
   } | null>(null);
   const [starting, setStarting] = React.useState(false);
   const [secondsLeft, setSecondsLeft] = React.useState<number | null>(null);
-  const [attemptsAtOpen, setAttemptsAtOpen] = React.useState(0);
+  const [attemptsAtOpen] = React.useState(quiz?.attemptsCount ?? 0);
   const [submittedHere, setSubmittedHere] = React.useState(0);
   // Set when the learner sends with empty answers, to ask once if they are sure.
   const [askAboutEmpty, setAskAboutEmpty] = React.useState(false);
-  const draft = useDraft<Record<string, unknown>>(`quiz:${quiz?.id ?? ""}`);
 
   const needsStart = Boolean(quiz?.timeLimitMinutes) && !started;
   const questions = started?.questions ?? quiz?.questions ?? [];
-
-  React.useEffect(() => {
-    setStarted(null);
-    setSecondsLeft(null);
-    setSubmittedHere(0);
-    if (!quiz) return;
-    setAttemptsAtOpen(quiz.attemptsCount);
-    setAskAboutEmpty(false);
-    setAnswers(draft.read() ?? {});
-    if (initialMode === "review" && quiz.latestAttempt) {
-      setMode("review");
-      setGradeResult(buildReviewFromLatestAttempt(quiz));
-    } else {
-      setMode("take");
-      setGradeResult(null);
-    }
-  }, [quiz?.id, initialMode]);
 
   const handleStart = async () => {
     if (!quiz) return;
@@ -155,7 +150,7 @@ export function StudentQuizDialog({
             : Date.now() + res.secondsRemaining * 1000,
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not start the quiz.");
+      toast.error(err instanceof Error ? err.message : t("Could not start the quiz."));
       await onSubmitted();
     } finally {
       setStarting(false);
@@ -188,17 +183,17 @@ export function StudentQuizDialog({
 
       toast.success(
         !resultsReleased
-          ? "Your answers were sent. You will see your result later."
+          ? t("Your answers were sent. You will see your result later.")
           : res.gradingStatus === "pending_manual"
-          ? "Your answers were sent. Your teacher will check the written answers."
+          ? t("Your answers were sent. Your teacher will check the written answers.")
           : res.passed
-          ? `You passed. Score: ${res.score}/${res.maxScore}.`
-          : `Your score is ${res.score}/${res.maxScore}.`
+          ? t("You passed. Score: {0}/{1}.", res.score, res.maxScore)
+          : t("Your score is {0}/{1}.", res.score, res.maxScore)
       );
       await onSubmitted();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not send your answers."
+        err instanceof Error ? err.message : t("Could not send your answers.")
       );
     } finally {
       setSubmitting(false);
@@ -259,8 +254,8 @@ export function StudentQuizDialog({
           </DialogTitle>
           <DialogDescription>
             {mode === "take"
-              ? `You need ${quiz?.passingScore ?? 70}% to pass`
-              : `Your result · You need ${quiz?.passingScore ?? 70}% to pass`}
+              ? t("You need {0}% to pass", quiz?.passingScore ?? 70)
+              : t("Your result · You need {0}% to pass", quiz?.passingScore ?? 70)}
           </DialogDescription>
         </DialogHeader>
 
@@ -270,20 +265,20 @@ export function StudentQuizDialog({
               <Clock className="h-5 w-5 shrink-0 text-amber-600" />
               <p>
                 {quiz.inProgress
-                  ? "You already started this quiz and the clock is still running."
-                  : `You have ${countLabel(quiz.timeLimitMinutes ?? 0, "minute")} for ${countLabel(quiz.questionCount, "question")}. The clock keeps running if you close this window. Starting uses one try.`}
+                  ? t("You already started this quiz and the clock is still running.")
+                  : t("You have {0} for {1}. The clock keeps running if you close this window. Starting uses one try.", countLabel(quiz.timeLimitMinutes ?? 0, "minute"), countLabel(quiz.questionCount, "question"))}
               </p>
             </div>
             <DialogFooter>
               <SecondaryButton type="button" onClick={onClose}>
-                Cancel
+                {t("Cancel")}
               </SecondaryButton>
               <PrimaryButton
                 type="button"
                 disabled={starting}
                 onClick={() => void handleStart()}
               >
-                {starting ? "Starting..." : quiz.inProgress ? "Go on" : "Start now"}
+                {starting ? t("Starting...") : quiz.inProgress ? t("Go on") : t("Start now")}
               </PrimaryButton>
             </DialogFooter>
           </div>
@@ -302,7 +297,7 @@ export function StudentQuizDialog({
                 )}
               >
                 <Clock className="h-4 w-4" />
-                <span>Time left: {formatClock(secondsLeft)}</span>
+                <span>{t("Time left:")}{" "}{formatClock(secondsLeft)}</span>
               </div>
             )}
             {questions.map((q, idx) => (
@@ -325,16 +320,15 @@ export function StudentQuizDialog({
                 role="alert"
                 className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-[#14265B] dark:border-amber-800 dark:bg-amber-950/30 dark:text-slate-100"
               >
-                You did not answer {countLabel(unanswered, "question")}. You can go back and answer,
-                or send it like this.
+                {t("You did not answer")}{" "}{t(countLabel(unanswered, "question"))}{t(". You can go back and answer, or send it like this.")}
               </p>
             )}
             <DialogFooter>
               <SecondaryButton type="button" onClick={onClose}>
-                Finish later
+                {t("Finish later")}
               </SecondaryButton>
               <PrimaryButton type="submit" loading={submitting}>
-                {askAboutEmpty ? "Send anyway" : "Send my answers"}
+                {askAboutEmpty ? t("Send anyway") : t("Send my answers")}
               </PrimaryButton>
             </DialogFooter>
           </form>
@@ -346,8 +340,7 @@ export function StudentQuizDialog({
               <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-[#14265B] dark:border-amber-800 dark:bg-amber-950/30 dark:text-slate-100">
                 <Clock className="h-5 w-5 shrink-0 text-amber-600" />
                 <p>
-                  Your answers were sent. You will see your result when the quiz closes or when you
-                  have no tries left.
+                  {t("Your answers were sent. You will see your result when the quiz closes or when you have no tries left.")}
                 </p>
               </div>
             )}
@@ -374,13 +367,13 @@ export function StudentQuizDialog({
                 <div>
                   <p className="text-base font-bold text-[#14265B] dark:text-slate-100">
                     {shown.gradingStatus === "pending_manual"
-                      ? "Sent. Your teacher will check the written answers"
+                      ? t("Sent. Your teacher will check the written answers")
                       : shown.passed
-                      ? "Well done! You passed"
-                      : "Not passed yet. Look at your answers"}
+                      ? t("Well done! You passed")
+                      : t("Not passed yet. Look at your answers")}
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    {shown.gradingStatus === "pending_manual" ? "Score so far" : "Score"}: <strong>{shown.score} / {shown.maxScore}</strong> ({shown.percent}%) · You need {quiz.passingScore}%
+                    {shown.gradingStatus === "pending_manual" ? t("Score so far") : t("Score")}: <strong>{shown.score} / {shown.maxScore}</strong> ({shown.percent}{t("%) · You need")}{" "}{quiz.passingScore}%
                   </p>
                 </div>
               </div>
@@ -403,7 +396,7 @@ export function StudentQuizDialog({
 
             {shown.feedback && (
               <div className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30 p-3 text-xs text-blue-900 dark:text-blue-200">
-                <span className="font-semibold">Teacher: </span>
+                <span className="font-semibold">{t("Teacher:")}{" "}</span>
                 {shown.feedback}
               </div>
             )}
@@ -422,11 +415,11 @@ export function StudentQuizDialog({
                   className="gap-1.5"
                 >
                   <RotateCcw className="h-4 w-4" />
-                  Try again
+                  {t("Try again")}
                 </SecondaryButton>
               )}
               <PrimaryButton type="button" onClick={onClose}>
-                Done
+                {t("Done")}
               </PrimaryButton>
             </DialogFooter>
           </div>

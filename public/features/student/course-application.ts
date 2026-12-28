@@ -42,8 +42,14 @@ export function joinBlock(
         label: `Ages ${course.ageMin}–${course.ageMax}`,
         reason: `This course is for people aged ${course.ageMin} to ${course.ageMax}.`,
       };
-    default:
-      return null;
+    default: {
+      const first = (course.requiredCourses ?? []).filter((c) => !c.done);
+      if (first.length === 0) return null;
+      return {
+        label: "Another course first",
+        reason: `Finish ${first.map((c) => `"${c.title}"`).join(" and ")} first.`,
+      };
+    }
   }
 }
 

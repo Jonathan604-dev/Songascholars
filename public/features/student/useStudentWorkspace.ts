@@ -11,6 +11,8 @@ import {
 } from "@/lib/cache/idb-cache";
 import { subscribeCacheInvalidation, subscribeConnected } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { withOfflineCopy } from "@/lib/offline/offline-copy";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export interface StudentWorkspaceStats {
   enrolledCoursesCount: number;
@@ -102,6 +104,8 @@ export interface StudentCatalogCourse {
   learningObjectives?: string[];
   skills?: string[];
   prerequisites?: string[];
+  /** Courses to finish before joining this one. */
+  requiredCourses?: { id: string; title: string; done: boolean }[];
   tags?: string[];
   isFree?: boolean;
   /** "instant" lets learners start at once; anything else means they apply first. */
@@ -433,9 +437,10 @@ export function useStudentWorkspace() {
   const [loading, setLoading] = React.useState(!initialCached);
   const [error, setError] = React.useState<string | null>(null);
 
+  const userId = user?.id;
   const reload = React.useCallback(
     async (forceFresh = false) => {
-      if (!user?.id) {
+      if (!userId) {
         setLoading(false);
         return;
       }
@@ -445,12 +450,11 @@ export function useStudentWorkspace() {
           await invalidateEntityCache("learning");
         }
         const res =
-          await liveLearningApi.getStudentWorkspace<StudentWorkspaceData>(
-            user.id,
-            forceFresh
+          await withOfflineCopy(userId, "workspace", () =>
+            liveLearningApi.getStudentWorkspace<StudentWorkspaceData>(userId, forceFresh)
           );
         setData(res);
-        rememberHasCourse(user.id, res.enrolledCourses.length > 0);
+        rememberHasCourse(userId, res.enrolledCourses.length > 0);
       } catch (err) {
         setError(
           err instanceof Error
@@ -461,12 +465,12 @@ export function useStudentWorkspace() {
         setLoading(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void reload(false);
-  }, [reload]);
+  }), [reload]);
 
   React.useEffect(() => {
     const unsub = subscribeCacheInvalidation((payload) => {

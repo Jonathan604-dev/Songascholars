@@ -55,6 +55,7 @@ import { QuizBuilderModal } from "@/features/coordinators/QuizBuilderModal";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { cn } from "@/lib/utils/cn";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export interface CourseChapterRecord {
   id: string;
@@ -172,21 +173,22 @@ export function ChapterBuilderModal({
     setAssignmentModalOpen(true);
   };
 
+  const cohortId = cohort?.id;
   const loadCurriculum = React.useCallback(async () => {
-    if (!cohort?.id) return;
+    if (!cohortId) return;
     setLoading(true);
     try {
       const [chapRes, matRes] = await Promise.all([
-        liveCoordinatorApi.listChapters<{ items: CourseChapterRecord[] }>(cohort.id),
+        liveCoordinatorApi.listChapters<{ items: CourseChapterRecord[] }>(cohortId),
         liveCoordinatorApi.listMaterials<{ items: Array<Record<string, unknown>> }>(
-          cohort.id
+          cohortId
         ),
       ]);
       const loadedChapters = chapRes?.items ?? [];
       setChapters(loadedChapters);
       const loadedLessons: ManagedLessonRecord[] = (matRes?.items ?? []).map((m) => ({
         id: String(m.id),
-        cohortId: String(m.cohort_id ?? cohort.id),
+        cohortId: String(m.cohort_id ?? cohortId),
         chapterId: m.chapter_id ? String(m.chapter_id) : null,
         title: String(m.title),
         type: String(m.type ?? "document") as LessonTypeKey,
@@ -227,15 +229,15 @@ export function ChapterBuilderModal({
     } finally {
       setLoading(false);
     }
-  }, [cohort?.id]);
+  }, [cohortId]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (open && cohort?.id) {
       setShowChapterForm(false);
       setEditingChapterId(null);
       void loadCurriculum();
     }
-  }, [open, cohort?.id, loadCurriculum]);
+  }), [open, cohort?.id, loadCurriculum]);
 
   const openNewChapterForm = () => {
     setEditingChapterId(null);

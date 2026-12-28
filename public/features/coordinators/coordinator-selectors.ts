@@ -1,8 +1,10 @@
 import type { DemoDatabase } from "@/lib/types/live-database";
 
-export function getCoordinatorScope(db: DemoDatabase, userId?: string) {
+export function getCoordinatorScope(db: DemoDatabase, userId?: string, allPrograms = false) {
   const user = db.users.find((u) => u.id === userId);
-  const assignedProgramIds = new Set(user?.assignedProgramIds ?? []);
+  const assignedProgramIds = new Set(
+    allPrograms ? db.programs.map((p) => p.id) : user?.assignedProgramIds ?? []
+  );
 
   const programs = db.programs.filter((p) => assignedProgramIds.has(p.id));
   const activities = db.activities.filter((a) =>

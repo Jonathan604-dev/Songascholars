@@ -2,6 +2,7 @@
 import type { QueryExecutor } from "../config/database.js";
 import { SOCKET_EVENTS } from "../sockets/events.js";
 import { logger } from "../utils/logger.js";
+import { isMailConfigured, sendAlertEmail } from "./mail.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface NotificationInput {
@@ -9,6 +10,41 @@ export interface NotificationInput {
   body: string;
   category: string;
   link?: string;
+  /** Also sends an email, unless the person turned emails off. */
+  email?: boolean;
+}
+
+const EMAILS_AT_ONCE = 5;
+
+/** Sends in the background. Does nothing while no mail server is set up. */
+export function emailUsers(
+  query: QueryExecutor["query"],
+  userIds: string[],
+  input: { title: string; body: string; link?: string }
+): void {
+  if (userIds.length === 0 || !isMailConfigured()) return;
+  void (async () => {
+    const res = await query<{ email: string; first_name: string }>(
+      `SELECT u.email, u.first_name FROM users u
+       LEFT JOIN user_preferences p ON p.user_id = u.id
+       WHERE u.id = ANY($1::uuid[]) AND u.status = 'active'
+         AND COALESCE(p.email_digest_enabled, TRUE)`,
+      [Array.from(new Set(userIds))]
+    );
+    for (let i = 0; i < res.rows.length; i += EMAILS_AT_ONCE) {
+      await Promise.all(
+        res.rows.slice(i, i + EMAILS_AT_ONCE).map((person) =>
+          sendAlertEmail({
+            to: person.email,
+            firstName: person.first_name,
+            title: input.title,
+            body: input.body,
+            link: input.link ?? "/",
+          })
+        )
+      );
+    }
+  })().catch((err) => logger.error({ err }, "Failed to send alert emails"));
 }
 
 /** A failed notification is logged and never undoes the action that triggered it. */
@@ -38,6 +74,7 @@ export async function notifyUsers(
     logger.error({ err, category: input.category }, "Failed to save notifications");
     return;
   }
+  if (input.email) emailUsers(query, recipients, input);
   const rooms = recipients.map((id) => `user:${id}`);
   realtimeService.emitToRooms(rooms, SOCKET_EVENTS.NOTIFICATION_NEW, {
     category: input.category,

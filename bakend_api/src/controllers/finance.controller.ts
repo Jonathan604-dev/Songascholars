@@ -2,6 +2,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.js";
 import {
+  attachReceipt,
   createProduct,
   createTransaction,
   exportFinanceCsv,
@@ -50,6 +51,14 @@ export async function createTransactionController(req: Request, res: Response, n
 export async function updateTransactionController(req: Request, res: Response, next: NextFunction) {
   try {
     res.json(await updateTransaction(requireUser(req), String(req.params.id), req.body));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function attachReceiptController(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.status(201).json(await attachReceipt(requireUser(req), String(req.params.id), req.body));
   } catch (err) {
     next(err);
   }

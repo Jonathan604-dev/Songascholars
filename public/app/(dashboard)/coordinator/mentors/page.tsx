@@ -53,6 +53,7 @@ import {
 } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { ALL_COUNTRIES } from "@/lib/utils/countries";
+import { runSoon } from "@/lib/utils/run-soon";
 
 interface LiveMentorCohort {
   id: string;
@@ -164,9 +165,10 @@ export default function CoordinatorMentorsPage() {
   const [password, setPassword] = React.useState("");
   const [initialCohortId, setInitialCohortId] = React.useState("none");
 
+  const actorId = actor?.id;
   const fetchMentors = React.useCallback(
     async (opts?: { forceFresh?: boolean; silent?: boolean }) => {
-      if (!actor?.id) {
+      if (!actorId) {
         setIsLoading(false);
         return;
       }
@@ -174,7 +176,7 @@ export default function CoordinatorMentorsPage() {
       setError(null);
       try {
         const res = await liveCoordinatorApi.getMentors<LiveMentorsResponse>(
-          actor.id,
+          actorId,
           Boolean(opts?.forceFresh)
         );
         setData(res);
@@ -189,18 +191,18 @@ export default function CoordinatorMentorsPage() {
         setIsRefreshing(false);
       }
     },
-    [actor?.id]
+    [actorId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void fetchMentors({ forceFresh: false, silent: true });
-  }, [fetchMentors]);
+  }), [fetchMentors]);
 
   // Real-time Socket.IO sync
   React.useEffect(() => {
     if (!actor?.id) return;
     const socket = connectRealtimeSocket();
-    setSocketConnected(socket.connected);
+    const cancelFirst = runSoon(() => setSocketConnected(socket.connected));
 
     const onConnect = () => {
       setSocketConnected(true);
@@ -218,6 +220,7 @@ export default function CoordinatorMentorsPage() {
     });
 
     return () => {
+      cancelFirst();
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       unsub();

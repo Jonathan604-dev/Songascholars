@@ -21,25 +21,27 @@ import {
   type BookingValue,
 } from "@/features/live-classes/BookingFields";
 import { liveClassesApi, type LiveClassDetails } from "@/lib/api/live-classes-api";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const message = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;
 
 /** Staff: booking settings, who booked, and the recording of one session. */
 export function LiveClassButton({ session }: { session: { id: string; title: string } }) {
+  const { t } = useLanguage();
   const [open, setOpen] = React.useState(false);
   return (
     <>
       <SecondaryButton type="button" size="sm" onClick={() => setOpen(true)}>
         <Video className="h-4 w-4" />
-        <span>Booking and recording</span>
+        <span>{t("Booking and recording")}</span>
       </SecondaryButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[88dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{session.title}</DialogTitle>
             <DialogDescription>
-              Set the places for this class, and add the recording after it ends.
+              {t("Set the places for this class, and add the recording after it ends.")}
             </DialogDescription>
           </DialogHeader>
           {open && <LiveClassForm sessionId={session.id} onClose={() => setOpen(false)} />}
@@ -50,6 +52,7 @@ export function LiveClassButton({ session }: { session: { id: string; title: str
 }
 
 function LiveClassForm({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+  const { t } = useLanguage();
   const [details, setDetails] = React.useState<LiveClassDetails | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [booking, setBooking] = React.useState<BookingValue>({ bookingOpen: false, seats: "" });
@@ -77,7 +80,7 @@ function LiveClassForm({ sessionId, onClose }: { sessionId: string; onClose: () 
   if (error) {
     return (
       <p role="alert" className="py-6 text-center text-sm text-[#B91C1C]">
-        {error}
+        {t(error)}
       </p>
     );
   }
@@ -92,7 +95,7 @@ function LiveClassForm({ sessionId, onClose }: { sessionId: string; onClose: () 
   if (!details.available) {
     return (
       <p className="py-6 text-center text-sm text-[#64748B]">
-        Booking and recordings are not switched on yet. Please ask your technical person to finish the setup.
+        {t("Booking and recordings are not switched on yet. Please ask your technical person to finish the setup.")}
       </p>
     );
   }
@@ -101,9 +104,9 @@ function LiveClassForm({ sessionId, onClose }: { sessionId: string; onClose: () 
     e.preventDefault();
     const seats = parseSeats(booking.seats);
     const url = recordingUrl.trim();
-    if (seats === undefined) return void toast.error("Places must be a whole number from 1.");
+    if (seats === undefined) return void toast.error(t("Places must be a whole number from 1."));
     if (url && !/^https?:\/\/\S+$/i.test(url)) {
-      return void toast.error("The recording link must start with https://");
+      return void toast.error(t("The recording link must start with https://"));
     }
     setSaving(true);
     try {
@@ -112,7 +115,7 @@ function LiveClassForm({ sessionId, onClose }: { sessionId: string; onClose: () 
         seats,
         recordingUrl: url || null,
       });
-      toast.success("Class saved.");
+      toast.success(t("Class saved."));
       onClose();
     } catch (err) {
       toast.error(message(err, "Could not save this class."));
@@ -127,8 +130,8 @@ function LiveClassForm({ sessionId, onClose }: { sessionId: string; onClose: () 
       {(booking.bookingOpen || details.students.length > 0) && (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
-            Booked students: {details.students.length}
-            {details.seats ? ` of ${details.seats}` : ""}
+            {t("Booked students:")}{" "}{details.students.length}
+            {details.seats ? t(" of {0}", details.seats) : ""}
           </h3>
           {details.students.length > 0 && (
             <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-sm text-[#475569] dark:text-slate-300">
@@ -139,26 +142,25 @@ function LiveClassForm({ sessionId, onClose }: { sessionId: string; onClose: () 
           )}
         </div>
       )}
-      <FormField id="lc-recording" label="Recording link (optional)">
+      <FormField id="lc-recording" label={t("Recording link (optional)")}>
         <Input
           id="lc-recording"
           type="url"
           maxLength={500}
-          placeholder="https://youtu.be/..."
+          placeholder={t("https://youtu.be/...")}
           value={recordingUrl}
           onChange={(e) => setRecordingUrl(e.target.value)}
         />
       </FormField>
       <p className="text-xs text-[#64748B]">
-        All students in this course get a notification when you add a recording. Make sure the video
-        can be opened by anyone with the link.
+        {t("All students in this course get a notification when you add a recording. Make sure the video can be opened by anyone with the link.")}
       </p>
       <DialogFooter>
         <SecondaryButton type="button" size="sm" onClick={onClose}>
-          Close
+          {t("Close")}
         </SecondaryButton>
         <PrimaryButton type="submit" size="sm" loading={saving}>
-          Save
+          {t("Save")}
         </PrimaryButton>
       </DialogFooter>
     </form>

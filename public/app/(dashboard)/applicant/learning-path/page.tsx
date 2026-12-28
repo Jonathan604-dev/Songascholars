@@ -22,6 +22,7 @@ import {
   useStudentWorkspace,
   type StudentWorkspaceData,
 } from "@/features/student/useStudentWorkspace";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 function LearningPathSkeleton() {
   return (
@@ -44,6 +45,7 @@ function LearningPathContent({
   data: StudentWorkspaceData;
   reload: (force?: boolean) => Promise<unknown>;
 }) {
+  const { t } = useLanguage();
   const courses = sortCourses(data.enrolledCourses);
   const waiting = waitingApplications(data);
   const tasksLeft = courses
@@ -74,12 +76,12 @@ function LearningPathContent({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[#64748B] dark:text-slate-400">
-          See what you have done and what to do next, step by step.
+          {t("See what you have done and what to do next, step by step.")}
         </p>
         <SecondaryButton size="sm" asChild>
           <Link href="/applicant/courses">
             <Compass className="h-4 w-4 text-[#EF863E]" />
-            <span>Browse Courses</span>
+            <span>{t("Browse Courses")}</span>
           </Link>
         </SecondaryButton>
       </div>
@@ -92,7 +94,7 @@ function LearningPathContent({
                 <CardContent className="space-y-1.5 p-4">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
-                      {label}
+                      {t(label)}
                     </span>
                     <Icon className="h-4 w-4 text-[#EF863E]" />
                   </div>
@@ -104,10 +106,10 @@ function LearningPathContent({
           <Card>
             <CardContent className="space-y-2 p-4">
               <div className="flex justify-between text-sm font-bold text-[#14265B] dark:text-slate-100">
-                <span>All my lessons</span>
+                <span>{t("All my lessons")}</span>
                 <span>{lessonsPercent}%</span>
               </div>
-              <Progress value={lessonsPercent} aria-label="All my lessons" />
+              <Progress value={lessonsPercent} aria-label={t("All my lessons")} />
             </CardContent>
           </Card>
         </>
@@ -120,7 +122,7 @@ function LearningPathContent({
       {courses.length > 0 ? (
         <section className="space-y-4">
           <h2 className="font-serif text-xl font-bold text-[#14265B] dark:text-slate-100">
-            My courses, step by step
+            {t("My courses, step by step")}
           </h2>
           {courses.map((course, i) => (
             <CourseStepsCard
@@ -136,16 +138,16 @@ function LearningPathContent({
           <CardContent className="flex flex-col items-center py-14 text-center">
             <GraduationCap className="mb-3 h-10 w-10 text-[#94A3B8]" />
             <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-              {waiting.length > 0 ? "You have applied for a course" : "Start with your first course"}
+              {waiting.length > 0 ? t("You have applied for a course") : t("Start with your first course")}
             </h2>
             <p className="mb-4 mt-1 max-w-md text-sm text-[#64748B] dark:text-slate-400">
               {waiting.length > 0
-                ? "When you get a place, all the lessons will show here step by step."
-                : "When you join a course, all its lessons show here step by step."}
+                ? t("When you get a place, all the lessons will show here step by step.")
+                : t("When you join a course, all its lessons show here step by step.")}
             </p>
             <PrimaryButton size="sm" asChild>
               <Link href={waiting.length > 0 ? "/applicant/applications" : "/applicant/courses"}>
-                {waiting.length > 0 ? "See my applications" : "Browse Courses"}
+                {waiting.length > 0 ? t("See my applications") : t("Browse Courses")}
               </Link>
             </PrimaryButton>
           </CardContent>
@@ -156,17 +158,18 @@ function LearningPathContent({
 }
 
 export default function ApplicantLearningPathPage() {
+  const { t } = useLanguage();
   const { data, loading, error, reload } = useStudentWorkspace();
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Learning Path">
+      <DashboardShell role="applicant" pageTitle={t("Learning Path")}>
         {loading && !data ? (
           <LearningPathSkeleton />
         ) : !data ? (
           <ErrorState
-            title="Could not load your learning path"
-            message={error ?? "Check your internet and try again."}
+            title={t("Could not load your learning path")}
+            message={t(error ?? "Check your internet and try again.")}
             onRetry={() => void reload(true)}
           />
         ) : (

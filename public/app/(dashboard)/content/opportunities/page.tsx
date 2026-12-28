@@ -44,7 +44,7 @@ export default function ContentOpportunitiesPage() {
   const [programId, setProgramId] = React.useState(programs[0]?.id ?? "");
   const [category, setCategory] =
     React.useState<Opportunity["category"]>("Training");
-  const [status, setStatus] = React.useState<Opportunity["status"]>("open");
+  const [status, setStatus] = React.useState<Opportunity["status"]>("draft");
   const [mode, setMode] = React.useState<Opportunity["mode"]>("in_person");
   const [location, setLocation] = React.useState("Kigali, Rwanda");
   const [deadline, setDeadline] = React.useState(() =>
@@ -59,7 +59,7 @@ export default function ContentOpportunitiesPage() {
     setTitle("");
     setProgramId(programs[0]?.id ?? "");
     setCategory("Training");
-    setStatus("open");
+    setStatus("draft");
     setMode("in_person");
     setLocation("Kigali, Rwanda");
     setSummary("");
@@ -118,8 +118,10 @@ export default function ContentOpportunitiesPage() {
       );
       toast.success(
         saved.status === "draft" && status !== "draft"
-          ? "Saved and sent for review. It appears on the website once a manager or administrator approves it."
-          : "Opportunity updated in public catalog."
+          ? editing
+            ? "Saved and sent for review. It appears on the website once a manager or administrator approves it."
+            : "Saved as a draft. A coordinator adds its class and lessons before it can open."
+          : "Opportunity saved."
       );
       setOpen(false);
     } catch (err) {
@@ -251,10 +253,14 @@ export default function ContentOpportunitiesPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="draft">Draft</SelectItem>
-                      <SelectItem value="open">Open</SelectItem>
-                      <SelectItem value="closing_soon">Closing Soon</SelectItem>
-                      <SelectItem value="coming_soon">Coming in 2027</SelectItem>
-                      <SelectItem value="closed">Closed</SelectItem>
+                      {editing && (
+                        <>
+                          <SelectItem value="open">Open</SelectItem>
+                          <SelectItem value="closing_soon">Closing soon</SelectItem>
+                          <SelectItem value="coming_soon">Coming soon</SelectItem>
+                          <SelectItem value="closed">Closed</SelectItem>
+                        </>
+                      )}
                     </SelectContent>
                   </Select>
                 </FormField>

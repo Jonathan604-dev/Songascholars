@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { CertificateQr } from "@/components/shared/CertificateQr";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { CountCard } from "@/components/shared/CountCard";
 import { EmptyState, ErrorState } from "@/components/shared/States";
@@ -48,6 +49,7 @@ import { liveLearningApi } from "@/lib/api/live-services";
 import { brandConfig } from "@/lib/config/brand.config";
 import { formatDate, formatPersonName } from "@/lib/utils/formatters";
 import { downloadCertificatePdf } from "@/lib/utils/pdf-export";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 /** The server's checks in the words of the learner. */
 const CHECK_WORDS: Record<string, (r: CourseCheck) => string> = {
@@ -58,6 +60,7 @@ const CHECK_WORDS: Record<string, (r: CourseCheck) => string> = {
 };
 
 export default function ApplicantCertificatesPage() {
+  const { t } = useLanguage();
   const { user, data, loading, error, reload } = useStudentWorkspace();
   const certificates = data?.certificates ?? [];
   const enrolledCourses = data?.enrolledCourses ?? [];
@@ -91,7 +94,7 @@ export default function ApplicantCertificatesPage() {
 
   const showWhatIsLeft = async (cohortId: string) => {
     if (await check(cohortId)) setShownId(cohortId);
-    else toast.error("Could not check your course. Please try again.");
+    else toast.error(t("Could not check your course. Please try again."));
   };
 
   const handleVerifyCode = async (e: React.FormEvent) => {
@@ -104,7 +107,7 @@ export default function ApplicantCertificatesPage() {
       setVerifyResult(res);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not check this code. Please try again."
+        err instanceof Error ? err.message : t("Could not check this code. Please try again.")
       );
     } finally {
       setVerifying(false);
@@ -121,21 +124,21 @@ export default function ApplicantCertificatesPage() {
       signatoryName: cert.signatoryName,
       signatoryTitle: cert.signatoryTitle,
     });
-    toast.success("Certificate downloaded.");
+    toast.success(t("Certificate downloaded."));
   };
 
   const handleCopyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      toast.success("Code copied.");
+      toast.success(t("Code copied."));
     } catch {
-      toast.info(`Code: ${code}`);
+      toast.info(t("Code: {0}", code));
     }
   };
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Certificates">
+      <DashboardShell role="applicant" pageTitle={t("Certificates")}>
         {loading && !data ? (
           <div className="space-y-6">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
@@ -150,22 +153,22 @@ export default function ApplicantCertificatesPage() {
           </div>
         ) : !data ? (
           <ErrorState
-            title="Could not load your certificates"
-            message={error ?? "Please try again."}
+            title={t("Could not load your certificates")}
+            message={t(error ?? "Please try again.")}
             onRetry={() => void reload(true)}
           />
         ) : (
           <div className="space-y-6">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-              <CountCard label="My certificates" value={ready.length} icon={Award} />
+              <CountCard label={t("My certificates")} value={ready.length} icon={Award} />
               <CountCard
-                label="Courses finished"
+                label={t("Courses finished")}
                 value={enrolledCourses.filter(isCourseFinished).length}
                 tone="green"
                 icon={CheckCircle2}
               />
               <CountCard
-                label="My courses"
+                label={t("My courses")}
                 value={enrolledCourses.length}
                 tone="orange"
                 icon={GraduationCap}
@@ -175,12 +178,12 @@ export default function ApplicantCertificatesPage() {
             {ready.length === 0 ? (
               <EmptyState
                 icon={<Award className="h-5 w-5" />}
-                title="No certificates yet"
-                description="Finish all the lessons, quizzes and assignments of a course. Your certificate then comes here by itself."
+                title={t("No certificates yet")}
+                description={t("Finish all the lessons, quizzes and assignments of a course. Your certificate then comes here by itself.")}
                 action={
                   <PrimaryButton size="sm" asChild>
                     <Link href={enrolledCourses.length ? "/applicant/my-courses" : "/applicant/courses"}>
-                      {enrolledCourses.length ? "Go to my courses" : "Browse Courses"}
+                      {enrolledCourses.length ? t("Go to my courses") : t("Browse Courses")}
                     </Link>
                   </PrimaryButton>
                 }
@@ -212,19 +215,19 @@ export default function ApplicantCertificatesPage() {
                             className="h-7 gap-1 px-2 text-[11px]"
                           >
                             <Copy className="h-3 w-3" />
-                            Copy
+                            {t("Copy")}
                           </Button>
                         </div>
-                        <p>Given on {formatDate(cert.issuedAt || cert.createdAt)}</p>
+                        <p>{t("Given on")}{" "}{formatDate(cert.issuedAt || cert.createdAt)}</p>
                       </CardContent>
                       <CardFooter className="flex flex-wrap justify-end gap-2 border-t border-[#E5E7EB] pt-3">
                         <SecondaryButton type="button" size="sm" onClick={() => setPreviewCert(cert)}>
                           <Eye className="h-4 w-4" />
-                          <span>See and print</span>
+                          <span>{t("See and print")}</span>
                         </SecondaryButton>
                         <PrimaryButton type="button" size="sm" onClick={() => handleDownloadPdf(cert)}>
                           <FileDown className="h-4 w-4" />
-                          <span>Download PDF</span>
+                          <span>{t("Download PDF")}</span>
                         </PrimaryButton>
                       </CardFooter>
                     </Card>
@@ -236,7 +239,7 @@ export default function ApplicantCertificatesPage() {
             {coursesLeft.length > 0 && (
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-lg text-[#14265B]">Next certificates</CardTitle>
+                  <CardTitle className="text-lg text-[#14265B]">{t("Next certificates")}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -250,10 +253,10 @@ export default function ApplicantCertificatesPage() {
                               <p className="text-sm font-semibold text-[#14265B]">{course.cohortName}</p>
                               <p className="text-xs text-[#64748B]">
                                 {result?.waitingForTeacher
-                                  ? "You did everything. Your teacher is checking your work. Your certificate comes here after that."
+                                  ? t("You did everything. Your teacher is checking your work. Your certificate comes here after that.")
                                   : course.totalLessons === 0
-                                    ? "The lessons are not here yet"
-                                    : `${course.completedLessons} of ${course.totalLessons} lessons finished`}
+                                    ? t("The lessons are not here yet")
+                                    : t("{0} of {1} lessons finished", course.completedLessons, course.totalLessons)}
                               </p>
                             </div>
                             <div className="flex flex-wrap gap-2">
@@ -267,11 +270,11 @@ export default function ApplicantCertificatesPage() {
                                     open ? setShownId(null) : void showWhatIsLeft(course.cohortId)
                                   }
                                 >
-                                  {open ? "Close" : "What is left?"}
+                                  {open ? t("Close") : t("What is left?")}
                                 </SecondaryButton>
                               )}
                               <PrimaryButton size="sm" asChild>
-                                <Link href={classroomHref(course)}>Go to course</Link>
+                                <Link href={classroomHref(course)}>{t("Go to course")}</Link>
                               </PrimaryButton>
                             </div>
                           </div>
@@ -285,7 +288,7 @@ export default function ApplicantCertificatesPage() {
                                     ) : (
                                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#C26227]" />
                                     )}
-                                    {CHECK_WORDS[c.key]?.(result) ?? c.label}
+                                    {t(CHECK_WORDS[c.key]?.(result) ?? c.label)}
                                   </span>
                                   <span className="shrink-0 text-xs text-[#64748B]">{c.detail}</span>
                                 </li>
@@ -305,7 +308,7 @@ export default function ApplicantCertificatesPage() {
               <CardHeader>
                 <CardTitle className="text-base text-[#14265B] dark:text-slate-100 flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-[#047857]" />
-                  Check a Certificate Code
+                  {t("Check a Certificate Code")}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -318,13 +321,13 @@ export default function ApplicantCertificatesPage() {
                     <Input
                       value={verifyCodeInput}
                       onChange={(e) => setVerifyCodeInput(e.target.value)}
-                      aria-label="Certificate code"
-                      placeholder="Write the code of the certificate"
+                      aria-label={t("Certificate code")}
+                      placeholder={t("Write the code of the certificate")}
                       className="pl-9 text-xs"
                     />
                   </div>
                   <PrimaryButton type="submit" size="sm" disabled={verifying}>
-                    {verifying ? "Checking..." : "Check"}
+                    {verifying ? t("Checking...") : t("Check")}
                   </PrimaryButton>
                 </form>
 
@@ -340,21 +343,21 @@ export default function ApplicantCertificatesPage() {
                       <>
                         <p className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                           <CheckCircle2 className="h-4 w-4" />
-                          This certificate is real: {verifyResult.verificationCode}
+                          {t("This certificate is real:")}{" "}{verifyResult.verificationCode}
                         </p>
                         <p className="text-slate-700 dark:text-slate-200">
-                          Name: <strong>{verifyResult.learnerName}</strong> · Course:{" "}
+                          {t("Name:")}{" "}<strong>{verifyResult.learnerName}</strong>{" "}{t("· Course:")}{" "}
                           <strong>{verifyResult.courseTitle}</strong> ({verifyResult.programName})
                         </p>
                         {verifyResult.issuedAt && (
                           <p className="text-[11px] text-slate-500">
-                            Issued on {formatDate(verifyResult.issuedAt)} by Songa Scholars Foundation
+                            {t("Issued on")}{" "}{formatDate(verifyResult.issuedAt)}{" "}{t("by Songa Scholars Foundation")}
                           </p>
                         )}
                       </>
                     ) : (
                       <p className="font-semibold text-red-700 dark:text-red-400">
-                        {verifyResult.message || "We did not find this code."}
+                        {t(verifyResult.message) || t("We did not find this code.")}
                       </p>
                     )}
                   </div>
@@ -372,10 +375,10 @@ export default function ApplicantCertificatesPage() {
           <DialogContent className="max-w-3xl">
             <DialogHeader>
               <DialogTitle className="text-[#14265B] dark:text-slate-100">
-                Your Certificate
+                {t("Your Certificate")}
               </DialogTitle>
               <DialogDescription>
-                Download it as a PDF or print it.
+                {t("Download it as a PDF or print it.")}
               </DialogDescription>
             </DialogHeader>
 
@@ -393,15 +396,15 @@ export default function ApplicantCertificatesPage() {
                   </div>
                   <div className="space-y-1">
                     <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#EF863E]">
-                      Songa Scholars Foundation · Kigali, Rwanda
+                      {t("Songa Scholars Foundation · Kigali, Rwanda")}
                     </p>
                     <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#14265B]">
-                      Certificate of Completion
+                      {t("Certificate of Completion")}
                     </h2>
                   </div>
 
                   <p className="text-xs uppercase tracking-widest text-slate-500">
-                    This certificate is given to
+                    {t("This certificate is given to")}
                   </p>
 
                   <p className="font-serif text-2xl sm:text-3xl font-bold text-[#14265B] border-b-2 border-[#EF863E] inline-block pb-1 px-6">
@@ -409,11 +412,11 @@ export default function ApplicantCertificatesPage() {
                   </p>
 
                   <p className="text-sm text-slate-700 max-w-xl mx-auto">
-                    for finishing every part of the course{" "}
+                    {t("for finishing every part of the course")}{" "}
                     <strong className="text-[#14265B]">
                       {previewCert.cohortName}
                     </strong>{" "}
-                    in <strong>{previewCert.programName}</strong>.
+                    {t("in")}{" "}<strong>{previewCert.programName}</strong>.
                   </p>
 
                   <div className="pt-6 grid grid-cols-2 gap-6 max-w-lg mx-auto text-xs text-slate-600">
@@ -421,20 +424,21 @@ export default function ApplicantCertificatesPage() {
                       <p className="font-bold text-[#14265B]">
                         {formatDate(previewCert.issuedAt || previewCert.createdAt)}
                       </p>
-                      <p className="text-[11px] text-slate-500">Date</p>
+                      <p className="text-[11px] text-slate-500">{t("Date")}</p>
                     </div>
                     <div className="border-t border-slate-300 pt-2">
                       <p className="font-bold text-[#14265B]">
-                        {previewCert.signatoryName || "Songa Scholars Foundation"}
+                        {previewCert.signatoryName || t("Songa Scholars Foundation")}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        {(previewCert.signatoryName && previewCert.signatoryTitle) || "Signature"}
+                        {(previewCert.signatoryName && previewCert.signatoryTitle) || t("Signature")}
                       </p>
                     </div>
                   </div>
 
+                  <CertificateQr code={previewCert.verificationCode} className="mx-auto h-28 w-28" />
                   <p className="pt-2 text-[11px] font-mono text-slate-500">
-                    Certificate code: {previewCert.verificationCode}
+                    {t("Certificate code:")}{" "}{previewCert.verificationCode}
                   </p>
                 </div>
               </div>
@@ -448,7 +452,7 @@ export default function ApplicantCertificatesPage() {
                 className="gap-1.5"
               >
                 <Printer className="h-4 w-4" />
-                Print
+                {t("Print")}
               </SecondaryButton>
               {previewCert && (
                 <PrimaryButton
@@ -458,7 +462,7 @@ export default function ApplicantCertificatesPage() {
                   className="gap-1.5"
                 >
                   <FileDown className="h-4 w-4" />
-                  Download PDF
+                  {t("Download PDF")}
                 </PrimaryButton>
               )}
             </DialogFooter>

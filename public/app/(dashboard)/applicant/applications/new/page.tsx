@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ApplicationWizard } from "@/features/applications/ApplicationWizard";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 function NewApplicationContent() {
   const searchParams = useSearchParams();
@@ -18,13 +19,14 @@ function NewApplicationContent() {
 }
 
 export default function NewApplicationPage() {
+  const { t } = useLanguage();
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Application Wizard">
+      <DashboardShell role="applicant" pageTitle={t("Application Wizard")}>
         <React.Suspense
           fallback={
             <div className="text-sm text-[#64748B]">
-              Loading application wizard...
+              {t("Loading application wizard...")}
             </div>
           }
         >

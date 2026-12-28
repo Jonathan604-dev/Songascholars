@@ -141,7 +141,8 @@ export function attachSocketServer(
           [row.user_id]
         ),
         query<{ cohort_id: string }>(
-          "SELECT cohort_id FROM enrollments WHERE participant_id = $1 AND status = 'active'",
+          // Learners who finished a course can still open it, so they follow it too
+          "SELECT cohort_id FROM enrollments WHERE participant_id = $1 AND status <> 'withdrawn'",
           [row.user_id]
         ),
         query<{ cohort_id: string }>(

@@ -62,8 +62,9 @@ import {
 import { guidanceApi } from "@/lib/api/guidance-api";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
-import { formatDateTime } from "@/lib/utils/formatters";
+import { formatDateTime, kigaliEndOfDayIso, toKigaliDateInput } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export interface ManagedQuizRecord {
   id: string;
@@ -74,6 +75,7 @@ export interface ManagedQuizRecord {
   description: string;
   instructions: string;
   timeLimitMinutes?: number | null;
+  availableUntil?: string | null;
   totalMarks: number;
   passingScore: number;
   maxAttempts: number;
@@ -142,6 +144,7 @@ export function QuizBuilderModal({
   const [chapterId, setChapterId] = React.useState<string>("none");
   const [lessonId, setLessonId] = React.useState<string>("none");
   const [timeLimitMinutes, setTimeLimitMinutes] = React.useState("");
+  const [lastDay, setLastDay] = React.useState("");
   const [passingScore, setPassingScore] = React.useState("70");
   const [maxAttempts, setMaxAttempts] = React.useState("3");
   const [randomizeQuestions, setRandomizeQuestions] = React.useState(false);
@@ -162,12 +165,13 @@ export function QuizBuilderModal({
   const [gradeFeedback, setGradeFeedback] = React.useState("");
   const [savingGrade, setSavingGrade] = React.useState(false);
 
+  const cohortId = cohort?.id;
   const loadQuizzes = React.useCallback(async () => {
-    if (!cohort?.id) return;
+    if (!cohortId) return;
     setLoading(true);
     try {
       const res = await liveCoordinatorApi.listQuizzes<{ items: ManagedQuizRecord[] }>(
-        cohort.id
+        cohortId
       );
       setQuizzes(res?.items ?? []);
     } catch (err) {
@@ -175,7 +179,7 @@ export function QuizBuilderModal({
     } finally {
       setLoading(false);
     }
-  }, [cohort?.id]);
+  }, [cohortId]);
 
   const openCreateQuiz = React.useCallback(
     (prefillChapter?: string | null, prefillLesson?: string | null) => {
@@ -187,6 +191,7 @@ export function QuizBuilderModal({
       setChapterId(prefillChapter || "none");
       setLessonId(prefillLesson || "none");
       setTimeLimitMinutes("20");
+      setLastDay("");
       setPassingScore("70");
       setMaxAttempts("3");
       setRandomizeQuestions(false);
@@ -198,7 +203,7 @@ export function QuizBuilderModal({
     []
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (open && cohort?.id) {
       setEditingQuizId(null);
       setResultsQuiz(null);
@@ -209,7 +214,7 @@ export function QuizBuilderModal({
         setView("list");
       }
     }
-  }, [
+  }), [
     open,
     cohort?.id,
     loadQuizzes,
@@ -228,6 +233,7 @@ export function QuizBuilderModal({
     setChapterId(quiz.chapterId ?? "none");
     setLessonId(quiz.lessonId ?? "none");
     setTimeLimitMinutes(quiz.timeLimitMinutes ? String(quiz.timeLimitMinutes) : "");
+    setLastDay(quiz.availableUntil ? toKigaliDateInput(quiz.availableUntil) : "");
     setPassingScore(String(quiz.passingScore ?? 70));
     setMaxAttempts(String(quiz.maxAttempts ?? 3));
     setRandomizeQuestions(Boolean(quiz.randomizeQuestions));
@@ -354,6 +360,7 @@ export function QuizBuilderModal({
           : editingQuizId
           ? null
           : undefined,
+      availableUntil: lastDay ? kigaliEndOfDayIso(lastDay) : editingQuizId ? null : undefined,
       passingScore: Math.min(100, Math.max(1, Number(passingScore) || 70)),
       maxAttempts: Math.min(50, Math.max(1, Number(maxAttempts) || 3)),
       randomizeQuestions,
@@ -698,6 +705,18 @@ export function QuizBuilderModal({
                       value={timeLimitMinutes}
                       onChange={(e) => setTimeLimitMinutes(e.target.value)}
                       placeholder="20"
+                    />
+                  </FormField>
+                  <FormField
+                    id="quiz-last-day"
+                    label="Last day to take the quiz (optional)"
+                    hint="The quiz closes at the end of this day. Students get a reminder the day before."
+                  >
+                    <Input
+                      id="quiz-last-day"
+                      type="date"
+                      value={lastDay}
+                      onChange={(e) => setLastDay(e.target.value)}
                     />
                   </FormField>
                 </div>

@@ -28,6 +28,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { cn } from "@/lib/utils/cn";
+import { runSoon } from "@/lib/utils/run-soon";
 
 interface CourseAnalyticsResponse {
   kpis: {
@@ -86,9 +87,9 @@ export function CourseAnalyticsPanel() {
     }
   }, [cohortFilter, fromDate, toDate]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void loadAnalytics();
-  }, [loadAnalytics]);
+  }), [loadAnalytics]);
 
   const handleExportCsv = () => {
     if (!data || data.cohorts.length === 0) {
@@ -187,7 +188,7 @@ export function CourseAnalyticsPanel() {
             Course Analytics &amp; Learner Engagement
           </CardTitle>
           <p className="text-xs text-[#64748B] dark:text-slate-400">
-            Real-time enrollment, completion, quiz performance, and assignment submission metrics scoped to your program.
+            Students, completion, quiz results and assignments for each course.
           </p>
         </div>
 

@@ -40,8 +40,10 @@ import { liveApplicationsApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export default function ApplicantApplicationsPage() {
+  const { t } = useLanguage();
   const compactTables = useDemoStore((s) => s.compactTables);
   const { data, loading, error, reload } = useStudentWorkspace();
   const [withdrawTarget, setWithdrawTarget] =
@@ -91,7 +93,7 @@ export default function ApplicantApplicationsPage() {
       accessorKey: "submittedAt",
       header: "Sent",
       cell: ({ row }) =>
-        row.original.submittedAt ? formatDate(row.original.submittedAt) : "Not sent yet",
+        row.original.submittedAt ? formatDate(row.original.submittedAt) : t("Not sent yet"),
     },
     {
       id: "status",
@@ -102,10 +104,10 @@ export default function ApplicantApplicationsPage() {
         <div className="max-w-[240px] space-y-1">
           <StatusBadge
             status={row.original.status}
-            labelOverride={applicationLabel(row.original.status)}
+            labelOverride={t(applicationLabel(row.original.status))}
             className="normal-case"
           />
-          <p className="text-xs text-[#64748B]">{applicationNext(row.original.status)}</p>
+          <p className="text-xs text-[#64748B]">{t(applicationNext(row.original.status))}</p>
         </div>
       ),
     },
@@ -118,7 +120,7 @@ export default function ApplicantApplicationsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="My Applications">
+      <DashboardShell role="applicant" pageTitle={t("My Applications")}>
         {loading && !data ? (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -135,29 +137,29 @@ export default function ApplicantApplicationsPage() {
           </div>
         ) : !data ? (
           <ErrorState
-            title="Could not load your applications"
-            message={error ?? "Please try again."}
+            title={t("Could not load your applications")}
+            message={t(error ?? "Please try again.")}
             onRetry={() => void reload(true)}
           />
         ) : (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-[#64748B]">
-                See the answer to every course you applied for.
+                {t("See the answer to every course you applied for.")}
               </p>
               <PrimaryButton size="sm" asChild>
                 <Link href="/applicant/courses">
                   <Compass className="h-4 w-4" />
-                  <span>Browse Courses</span>
+                  <span>{t("Browse Courses")}</span>
                 </Link>
               </PrimaryButton>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <CountCard label="All applications" value={counts.total} icon={FileText} />
-              <CountCard label="Waiting for us" value={counts.pending} tone="blue" icon={Clock} />
-              <CountCard label="Waiting for you" value={counts.needsMe} tone="orange" icon={PenLine} />
-              <CountCard label="Joined" value={counts.enrolled} tone="green" icon={GraduationCap} />
+              <CountCard label={t("All applications")} value={counts.total} icon={FileText} />
+              <CountCard label={t("Waiting for us")} value={counts.pending} tone="blue" icon={Clock} />
+              <CountCard label={t("Waiting for you")} value={counts.needsMe} tone="orange" icon={PenLine} />
+              <CountCard label={t("Joined")} value={counts.enrolled} tone="green" icon={GraduationCap} />
             </div>
 
             {asked.map((app) => (
@@ -167,11 +169,10 @@ export default function ApplicantApplicationsPage() {
                 className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border-2 border-[#EF863E] p-4"
               >
                 <p className="text-sm text-[#1E293B]">
-                  <span className="font-bold text-[#14265B]">{app.opportunityTitle}:</span> we need
-                  something more from you.
+                  <span className="font-bold text-[#14265B]">{app.opportunityTitle}:</span>{" "}{t("we need something more from you.")}
                 </p>
                 <PrimaryButton size="sm" asChild>
-                  <Link href={applicationHref(app)}>See what we need</Link>
+                  <Link href={applicationHref(app)}>{t("See what we need")}</Link>
                 </PrimaryButton>
               </div>
             ))}
@@ -180,9 +181,9 @@ export default function ApplicantApplicationsPage() {
               data={applications}
               columns={columns}
               compact={compactTables}
-              searchPlaceholder="Search by reference or course..."
-              emptyTitle="No applications yet"
-              emptyDescription="Open Browse Courses and press Apply on the course you want."
+              searchPlaceholder={t("Search by reference or course...")}
+              emptyTitle={t("No applications yet")}
+              emptyDescription={t("Open Browse Courses and press Apply on the course you want.")}
               rowActions={(app) => {
                 const joined = joinedByCourse.get(app.opportunityId);
                 return (
@@ -190,7 +191,7 @@ export default function ApplicantApplicationsPage() {
                     {app.status === "enrolled" && joined && (
                       <PrimaryButton size="sm" asChild>
                         <Link href={classroomHref(joined)}>
-                          <span>Go to course</span>
+                          <span>{t("Go to course")}</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </PrimaryButton>
@@ -198,10 +199,10 @@ export default function ApplicantApplicationsPage() {
                     <SecondaryButton size="sm" asChild>
                       <Link href={applicationHref(app)}>
                         {app.status === "draft"
-                          ? "Finish it"
+                          ? t("Finish it")
                           : app.status === "information_required"
-                            ? "Answer"
-                            : "Open"}
+                            ? t("Answer")
+                            : t("Open")}
                       </Link>
                     </SecondaryButton>
                     {canWithdraw(app.status) && (
@@ -211,7 +212,7 @@ export default function ApplicantApplicationsPage() {
                         size="sm"
                         onClick={() => setWithdrawTarget(app)}
                       >
-                        Withdraw
+                        {t("Withdraw")}
                       </Button>
                     )}
                   </div>
@@ -225,9 +226,9 @@ export default function ApplicantApplicationsPage() {
           open={Boolean(withdrawTarget)}
           onOpenChange={(open) => !open && setWithdrawTarget(null)}
           variant="destructive"
-          title="Withdraw this application?"
-          description={`We will stop looking at your application for "${withdrawTarget?.opportunityTitle ?? "this course"}".`}
-          confirmLabel="Withdraw"
+          title={t("Withdraw this application?")}
+          description={t("We will stop looking at your application for \"{0}\".", withdrawTarget?.opportunityTitle ?? "this course")}
+          confirmLabel={t("Withdraw")}
           onConfirm={async () => {
             if (!withdrawTarget) return;
             try {
@@ -237,13 +238,13 @@ export default function ApplicantApplicationsPage() {
                 invalidateEntityCache("learning"),
               ]);
               await reload(true);
-              toast.success("Application withdrawn.");
+              toast.success(t("Application withdrawn."));
               setWithdrawTarget(null);
             } catch (err) {
               toast.error(
                 err instanceof Error
                   ? err.message
-                  : "Could not withdraw application."
+                  : t("Could not withdraw application.")
               );
             }
           }}

@@ -34,8 +34,10 @@ import {
 import { useDemoStore } from "@/lib/store/demo-store";
 import { formatDate, formatPersonName } from "@/lib/utils/formatters";
 import { downloadAttendancePdf } from "@/lib/utils/pdf-export";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export default function ApplicantAttendancePage() {
+  const { t } = useLanguage();
   const compactTables = useDemoStore((s) => s.compactTables);
   const { user, data, loading, error, reload } = useStudentWorkspace();
   const [cohortFilter, setCohortFilter] = React.useState("all");
@@ -100,12 +102,12 @@ export default function ApplicantAttendancePage() {
         status: r.status,
       })),
     });
-    toast.success("Attendance downloaded.");
+    toast.success(t("Attendance downloaded."));
   };
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="My Attendance">
+      <DashboardShell role="applicant" pageTitle={t("My Attendance")}>
         {loading && !data ? (
           <div className="space-y-6">
             <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -122,40 +124,40 @@ export default function ApplicantAttendancePage() {
           </div>
         ) : !data ? (
           <ErrorState
-            title="Could not load your attendance"
-            message={error ?? "Please try again."}
+            title={t("Could not load your attendance")}
+            message={t(error ?? "Please try again.")}
             onRetry={() => void reload(true)}
           />
         ) : (
           <div className="space-y-6">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
               <CountCard
-                label="Classes"
+                label={t("Classes")}
                 value={counts.total}
                 note={counts.total > 0 ? `You came to ${counts.rate}%` : undefined}
                 icon={ClipboardCheck}
               />
-              <CountCard label="Present" value={counts.present} tone="green" icon={CheckCircle2} />
-              <CountCard label="Late" value={counts.late} tone="orange" icon={Clock} />
-              <CountCard label="Excused" value={counts.excused} tone="blue" icon={ShieldCheck} />
-              <CountCard label="Absent" value={counts.absent} tone="red" icon={XCircle} />
+              <CountCard label={t("Present")} value={counts.present} tone="green" icon={CheckCircle2} />
+              <CountCard label={t("Late")} value={counts.late} tone="orange" icon={Clock} />
+              <CountCard label={t("Excused")} value={counts.excused} tone="blue" icon={ShieldCheck} />
+              <CountCard label={t("Absent")} value={counts.absent} tone="red" icon={XCircle} />
             </div>
 
             <DataTable
               data={rows}
               columns={columns}
               compact={compactTables}
-              searchPlaceholder="Search class or course..."
-              emptyTitle="Nothing here yet"
-              emptyDescription="After each live class, your teacher marks who came. You will see it here."
+              searchPlaceholder={t("Search class or course...")}
+              emptyTitle={t("Nothing here yet")}
+              emptyDescription={t("After each live class, your teacher marks who came. You will see it here.")}
               toolbarExtra={
                 <div className="flex flex-wrap items-center gap-2">
                   <Select value={cohortFilter} onValueChange={setCohortFilter}>
-                    <SelectTrigger className="w-[200px] bg-white" aria-label="Which course">
-                      <SelectValue placeholder="All courses" />
+                    <SelectTrigger className="w-[200px] bg-white" aria-label={t("Which course")}>
+                      <SelectValue placeholder={t("All courses")} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">All courses</SelectItem>
+                      <SelectItem value="all">{t("All courses")}</SelectItem>
                       {courses.map(([id, name]) => (
                         <SelectItem key={id} value={id}>
                           {name}
@@ -170,7 +172,7 @@ export default function ApplicantAttendancePage() {
                     onClick={handleDownloadPdf}
                   >
                     <FileDown className="h-4 w-4" />
-                    <span>Download PDF</span>
+                    <span>{t("Download PDF")}</span>
                   </PrimaryButton>
                 </div>
               }

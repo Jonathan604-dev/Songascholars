@@ -1,13 +1,10 @@
-import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
-import { DashboardShell } from "@/components/layout/DashboardShell";
 import { QuestionBankView } from "@/features/coordinators/QuestionBankView";
+import { StaffPage } from "@/features/coordinators/staff-portal";
 
 export default function QuestionBankPage() {
   return (
-    <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Question Bank">
+    <StaffPage title="Question Bank">
         <QuestionBankView />
-      </DashboardShell>
-    </DashboardRouteGuard>
+      </StaffPage>
   );
 }

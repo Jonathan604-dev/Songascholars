@@ -16,8 +16,6 @@ import {
 } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { toast } from "sonner";
-import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
-import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
   PrimaryButton,
   SecondaryButton,
@@ -26,11 +24,12 @@ import { DataTable } from "@/components/shared/DataTable";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
 import { CourseAnalyticsPanel } from "@/features/coordinators/CourseAnalyticsPanel";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { runSoon } from "@/lib/utils/run-soon";
+import { StaffPage, useStaffScope } from "@/features/coordinators/staff-portal";
 
 interface CohortSummaryRow {
   id: string;
@@ -72,25 +71,23 @@ function ReportsSkeleton() {
 export default function CoordinatorReportsPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const scope = React.useMemo(
-    () => getCoordinatorScope(state.db, user?.id),
-    [state.db, user?.id]
-  );
+  const scope = useStaffScope();
 
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [lastSyncedAt, setLastSyncedAt] = React.useState<Date | null>(null);
 
+  const userId = user?.id;
   const syncWorkspace = React.useCallback(
     async (skipCache = false) => {
-      if (!user?.id) {
+      if (!userId) {
         setLoading(false);
         return;
       }
       if (skipCache) setRefreshing(true);
       try {
         const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-          user.id,
+          userId,
           skipCache
         );
         if (ws) {
@@ -140,12 +137,12 @@ export default function CoordinatorReportsPage() {
         setRefreshing(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncWorkspace(true);
-  }, [syncWorkspace]);
+  }), [syncWorkspace]);
 
   React.useEffect(() => {
     const unsubscribe = subscribeCacheInvalidation(() => {
@@ -330,8 +327,7 @@ export default function CoordinatorReportsPage() {
     scope.programs.map((p) => p.name).join(", ") || "Assigned Program";
 
   return (
-    <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Program Reports">
+    <StaffPage title="Program Reports">
         {loading && scope.programs.length === 0 ? (
           <ReportsSkeleton />
         ) : (
@@ -608,7 +604,6 @@ export default function CoordinatorReportsPage() {
             <CourseAnalyticsPanel />
           </div>
         )}
-      </DashboardShell>
-    </DashboardRouteGuard>
+      </StaffPage>
   );
 }

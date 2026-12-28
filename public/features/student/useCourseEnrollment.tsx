@@ -17,6 +17,7 @@ import type {
 } from "@/features/student/useStudentWorkspace";
 import { liveLearningApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 /**
  * Opens a course: continues it when enrolled, goes to the application when the course
@@ -26,6 +27,7 @@ export function useCourseEnrollment(
   data: StudentWorkspaceData | null,
   reload: (force?: boolean) => Promise<unknown>
 ) {
+  const { t } = useLanguage();
   const router = useRouter();
   const applications = data?.applications ?? [];
   const guardianConsentMissing = data?.guardianConsentMissing === true;
@@ -38,10 +40,10 @@ export function useCourseEnrollment(
       const res = await liveLearningApi.enrollInCourse(course.id, confirmEligibility);
       await invalidateEntityCache("learning");
       await reload(true);
-      toast.success(`You joined "${course.title}".`);
+      toast.success(t("You joined \"{0}\".", course.title));
       router.push(`/applicant/my-courses/${res.cohortId}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not start this course.");
+      toast.error(err instanceof Error ? err.message : t("Could not start this course."));
     } finally {
       setEnrollingId(null);
     }
@@ -69,9 +71,9 @@ export function useCourseEnrollment(
     <ConfirmationDialog
       open={Boolean(toConfirm)}
       onOpenChange={(open) => !open && setToConfirm(null)}
-      title="Is this course for you?"
-      description={`"${toConfirm?.title ?? "This course"}" is for girls and young women. Continue only if this applies to you.`}
-      confirmLabel="Yes, start"
+      title={t("Is this course for you?")}
+      description={t("\"{0}\" is for girls and young women. Continue only if this applies to you.", toConfirm?.title ?? "This course")}
+      confirmLabel={t("Yes, start")}
       onConfirm={async () => {
         if (toConfirm) await enroll(toConfirm, true);
       }}

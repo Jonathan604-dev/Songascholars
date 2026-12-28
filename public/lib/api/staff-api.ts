@@ -27,7 +27,7 @@ export const liveStaffApi = {
   listSubscribers: (userId: string) => get("/cms/newsletter/subscribers", "cms", userId),
   unsubscribe: (id: string) =>
     send(`/cms/newsletter/subscribers/${id}/unsubscribe`, "PATCH", "cms"),
-  sendCampaign: (body: { subject: string; body: string }) =>
+  sendCampaign: (body: Body) =>
     send<{ recipientCount: number }>("/cms/newsletter/campaigns/send", "POST", "cms", body),
   listMessages: (userId: string) => get("/cms/messages", "cms", userId),
   updateMessage: (id: string, body: Body) => send(`/cms/messages/${id}`, "PATCH", "cms", body),
@@ -44,6 +44,8 @@ export const liveStaffApi = {
   createTransaction: (body: Body) => send("/finance/transactions", "POST", "finance", body),
   updateTransaction: (id: string, body: Body) =>
     send(`/finance/transactions/${id}`, "PATCH", "finance", body),
+  attachReceipt: (id: string, body: Body) =>
+    send(`/finance/transactions/${id}/documents`, "POST", "finance", body),
   listBudgets: (userId: string) => get("/finance/budgets", "finance", userId),
   upsertBudget: (body: Body) => send("/finance/budgets", "POST", "finance", body),
   listProducts: (userId: string) => get("/finance/products", "finance", userId),

@@ -38,6 +38,7 @@ import { PagePagination } from "@/components/shared/PagePagination";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/States";
 import { exportToCsv, type CsvColumn } from "@/lib/utils/csv";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 import { cn } from "@/lib/utils/cn";
 
 export interface DataTableProps<TData> {
@@ -82,6 +83,7 @@ export function DataTable<TData>({
   compact = false,
   onSelectionChange,
 }: DataTableProps<TData>) {
+  const { t } = useLanguage();
   const configuredPageSize = useDemoStore(
     (s) => s.db.platformSettings.defaultPageSize
   );
@@ -276,7 +278,7 @@ export function DataTable<TData>({
                         className="flex items-start justify-between gap-2 text-sm"
                       >
                         <span className="font-bold text-[#64748B]">
-                          {headerText}
+                          {t(headerText)}
                         </span>
                         <span className="text-right text-[#1E293B]">
                           {flexRender(
@@ -300,6 +302,9 @@ export function DataTable<TData>({
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map((header) => {
                       const canSort = header.column.getCanSort();
+                      const name = header.column.columnDef.header;
+                      const headerContent =
+                        typeof name === "string" ? t(name) : flexRender(name, header.getContext());
                       return (
                         <TableHead key={header.id}>
                           {header.isPlaceholder ? null : canSort ? (
@@ -308,17 +313,11 @@ export function DataTable<TData>({
                               onClick={header.column.getToggleSortingHandler()}
                               className="inline-flex items-center gap-1 font-bold text-[#14265B] hover:text-[#1F3A7A] cursor-pointer"
                             >
-                              {flexRender(
-                                header.column.columnDef.header,
-                                header.getContext()
-                              )}
+                              {headerContent}
                               <ArrowUpDown className="h-3.5 w-3.5 text-[#64748B]" />
                             </button>
                           ) : (
-                            flexRender(
-                              header.column.columnDef.header,
-                              header.getContext()
-                            )
+                            headerContent
                           )}
                         </TableHead>
                       );

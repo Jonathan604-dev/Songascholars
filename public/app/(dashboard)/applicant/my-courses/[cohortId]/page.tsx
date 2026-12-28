@@ -60,7 +60,10 @@ import {
   SubmitAssignmentDialog,
 } from "@/features/student/AssignmentParts";
 import { isUpcomingClass } from "@/features/student/learner-data";
+import { LessonVideo } from "@/features/student/LessonVideo";
 import { LessonText } from "@/features/student/LessonText";
+import { useLanguage } from "@/lib/i18n/useLanguage";
+import { useStudyTools } from "@/features/student/useStudyTools";
 import { useLessonNote } from "@/features/student/useLessonNote";
 import { liveLearningApi } from "@/lib/api/live-services";
 import { formatDate } from "@/lib/utils/formatters";
@@ -68,6 +71,8 @@ import { cn } from "@/lib/utils/cn";
 import { LessonQuestions } from "@/features/community/LessonQuestions";
 import { LessonHelper } from "@/features/ai-practice/LessonHelper";
 import { resolveMediaPlayer } from "@/lib/utils/media-player";
+import { runSoon } from "@/lib/utils/run-soon";
+import { useChanged } from "@/lib/hooks/useChanged";
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "External";
@@ -77,12 +82,15 @@ function formatBytes(bytes: number): string {
 }
 
 export default function CourseClassroomPage() {
+  const { t: tr } = useLanguage();
   const params = useParams();
   const searchParams = useSearchParams();
   const cohortId = String(params?.cohortId ?? "");
   const requestedLessonId = searchParams?.get("lesson") ?? null;
 
   const { data, loading, reload } = useStudentWorkspace();
+  const studyTools = useStudyTools();
+  const { t } = useLanguage();
 
   const [selectedLessonId, setSelectedLessonId] = React.useState<string | null>(null);
   const [expandedChapters, setExpandedChapters] = React.useState<Record<string, boolean>>({});
@@ -95,22 +103,30 @@ export default function CourseClassroomPage() {
   const [listOpen, setListOpen] = React.useState(false);
   const lessonRef = React.useRef<HTMLDivElement>(null);
   const tasksRef = React.useRef<HTMLDivElement>(null);
-  const showPart = (part: React.RefObject<HTMLDivElement | null>) => {
+  // A new object for each request, so asking for the same part twice scrolls twice.
+  const [partToShow, setPartToShow] = React.useState<{ name: "lesson" | "tasks" } | null>(null);
+  const showPart = (name: "lesson" | "tasks") => {
     setListOpen(false);
+    setPartToShow({ name });
+  };
+  React.useEffect(() => {
+    if (!partToShow) return;
     // The panel holds the page still until it has closed.
-    window.setTimeout(() => {
-      if (part.current && window.matchMedia("(max-width: 1023px)").matches) {
-        part.current.scrollIntoView({ block: "start" });
+    const timer = window.setTimeout(() => {
+      const part = (partToShow.name === "lesson" ? lessonRef : tasksRef).current;
+      if (part && window.matchMedia("(max-width: 1023px)").matches) {
+        part.scrollIntoView({ block: "start" });
       }
     }, 60);
-  };
+    return () => window.clearTimeout(timer);
+  }, [partToShow]);
   const openLesson = (id: string) => {
     setSelectedLessonId(id);
-    showPart(lessonRef);
+    showPart("lesson");
   };
   const openTasks = () => {
     setRightTab("tasks");
-    showPart(tasksRef);
+    showPart("tasks");
   };
 
   // Completion & Bookmark states
@@ -210,7 +226,7 @@ export default function CourseClassroomPage() {
   );
 
   // Initialize selected lesson (respecting ?lesson= only if unlocked, else first incomplete session)
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (orderedFlatLessons.length === 0) return;
     if (selectedLessonId) {
       const selIdx = orderedFlatLessons.findIndex((l) => l.id === selectedLessonId);
@@ -229,10 +245,10 @@ export default function CourseClassroomPage() {
     }
     const firstIncomplete = orderedFlatLessons.find((l) => !l.completed);
     setSelectedLessonId((firstIncomplete ?? orderedFlatLessons[0]).id);
-  }, [orderedFlatLessons, requestedLessonId, selectedLessonId, isLessonLockedForLearner]);
+  }), [orderedFlatLessons, requestedLessonId, selectedLessonId, isLessonLockedForLearner]);
 
   // Expand all chapters by default
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (chapterGroups.length === 0) return;
     setExpandedChapters((prev) => {
       const next = { ...prev };
@@ -241,7 +257,7 @@ export default function CourseClassroomPage() {
       }
       return next;
     });
-  }, [chapterGroups]);
+  }), [chapterGroups]);
 
   const activeLessonIndex = orderedFlatLessons.findIndex(
     (l) => l.id === selectedLessonId
@@ -255,7 +271,7 @@ export default function CourseClassroomPage() {
       ? orderedFlatLessons[activeLessonIndex + 1]
       : null;
 
-  React.useEffect(() => setShowTranscript(false), [activeLesson?.id]);
+  if (useChanged(activeLesson?.id)) setShowTranscript(false);
 
   // A link to the tasks opens the page at the tasks.
   const tasksRequested = searchParams?.get("tab") === "tasks";
@@ -289,8 +305,8 @@ export default function CourseClassroomPage() {
   } = useLessonNote(activeLesson?.id ?? null, activeLesson?.personalNote ?? "");
 
   const handleSaveNoteNow = async () => {
-    if (await saveNoteNow()) toast.success("Note saved.");
-    else toast.error("Could not save your note. Please try again.");
+    if (await saveNoteNow()) toast.success(tr("Note saved."));
+    else toast.error(tr("Could not save your note. Please try again."));
   };
 
   const handleMarkComplete = async (lesson: StudentMaterialItem) => {
@@ -305,16 +321,16 @@ export default function CourseClassroomPage() {
           : null;
       if (upcoming) {
         toast.success(
-          `Lesson finished. Next: "${upcoming.title}".`
+          tr("Lesson finished. Next: \"{0}\".", upcoming.title)
         );
       } else {
         toast.success(
-          `Lesson finished. You are at ${res.progressPercent}%.`
+          tr("Lesson finished. You are at {0}%.", res.progressPercent)
         );
       }
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not save. Please try again."
+        err instanceof Error ? err.message : tr("Could not save. Please try again.")
       );
     } finally {
       setCompletingId(null);
@@ -346,11 +362,11 @@ export default function CourseClassroomPage() {
       const res = await liveLearningApi.toggleLessonBookmark(lesson.id);
       await reload(true);
       toast.success(
-        res.bookmarked ? "Lesson bookmarked." : "Bookmark removed."
+        res.bookmarked ? tr("Lesson bookmarked.") : tr("Bookmark removed.")
       );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not update bookmark."
+        err instanceof Error ? err.message : tr("Could not update bookmark.")
       );
     } finally {
       setBookmarkingId(null);
@@ -368,7 +384,7 @@ export default function CourseClassroomPage() {
         window.open(dl.downloadUrl, "_blank", "noopener,noreferrer");
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Could not download file."
+          err instanceof Error ? err.message : tr("Could not download file.")
         );
       }
     }
@@ -385,7 +401,7 @@ export default function CourseClassroomPage() {
     <>
       {chapterGroups.length === 0 ? (
         <p className="p-4 text-center text-xs text-slate-500">
-          Your teacher has not added lessons yet.
+          {tr("Your teacher has not added lessons yet.")}
         </p>
       ) : (
         chapterGroups.map((group) => {
@@ -406,7 +422,7 @@ export default function CourseClassroomPage() {
                 }
                 className="w-full flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-left text-xs font-bold text-[#14265B] dark:text-slate-100"
               >
-                <span className="truncate">{group.title}</span>
+                <span className="truncate">{tr(group.title)}</span>
                 <span className="flex items-center gap-1 shrink-0 text-[10px] font-semibold text-slate-500">
                   {doneCount}/{group.lessons.length}
                   {open ? (
@@ -439,8 +455,8 @@ export default function CourseClassroomPage() {
                               );
                               toast.info(
                                 blocking
-                                  ? `Finish "${blocking.title}" first.`
-                                  : "Finish the lesson before this one first."
+                                  ? tr("Finish \"{0}\" first.", blocking.title)
+                                  : tr("Finish the lesson before this one first.")
                               );
                               return;
                             }
@@ -474,7 +490,7 @@ export default function CourseClassroomPage() {
                           <div className="min-w-0 flex-1">
                             <p className="line-clamp-2 leading-snug">
                               <span className="font-semibold">
-                                Lesson {flatIdx + 1}:
+                                {tr("Lesson")}{" "}{flatIdx + 1}:
                               </span>{" "}
                               {lesson.title}
                             </p>
@@ -487,9 +503,9 @@ export default function CourseClassroomPage() {
                               )}
                             >
                               {lesson.durationMinutes && (
-                                <span>{lesson.durationMinutes} min</span>
+                                <span>{lesson.durationMinutes}{" "}{tr("min")}</span>
                               )}
-                              {locked && <span>Locked</span>}
+                              {locked && <span>{tr("Locked")}</span>}
                             </div>
                           </div>
                         </button>
@@ -514,7 +530,7 @@ export default function CourseClassroomPage() {
             >
               <span className="flex items-center gap-1.5">
                 <ClipboardCheck className="h-3.5 w-3.5 text-[#EF863E]" />
-                Course Quizzes
+                {tr("Course Quizzes")}
               </span>
               <Badge variant="outline" className="text-[10px]">
                 {cohortQuizzes.length}
@@ -529,7 +545,7 @@ export default function CourseClassroomPage() {
             >
               <span className="flex items-center gap-1.5">
                 <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
-                Assignments
+                {tr("Assignments")}
               </span>
               <Badge variant="outline" className="text-[10px]">
                 {cohortAssignments.length}
@@ -545,7 +561,7 @@ export default function CourseClassroomPage() {
     <DashboardRouteGuard allowedRole="applicant">
       <DashboardShell
         role="applicant"
-        pageTitle={course?.cohortName ?? "My Course"}
+        pageTitle={course?.cohortName ?? tr("My Course")}
       >
         {loading && !data ? (
           <div className="space-y-4">
@@ -561,13 +577,13 @@ export default function CourseClassroomPage() {
             <CardContent className="py-14 text-center space-y-3">
               <BookOpen className="mx-auto h-10 w-10 text-slate-400" />
               <p className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                Course not found
+                {tr("Course not found")}
               </p>
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                You need a place in this course to open it.
+                {tr("You need a place in this course to open it.")}
               </p>
               <PrimaryButton size="sm" asChild>
-                <Link href="/applicant/my-courses">Back to My Courses</Link>
+                <Link href="/applicant/my-courses">{tr("Back to My Courses")}</Link>
               </PrimaryButton>
             </CardContent>
           </Card>
@@ -576,18 +592,17 @@ export default function CourseClassroomPage() {
             <CardContent className="py-14 text-center space-y-3">
               <Clock className="mx-auto h-10 w-10 text-slate-400" />
               <p className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                Your access to this course has ended
+                {tr("Your access to this course has ended")}
               </p>
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Access ended on {formatDate(course.accessEndsAt ?? "")}.
-                Write to the Songa team if you need more time.
+                {tr("Access ended on")}{" "}{formatDate(course.accessEndsAt ?? "")}{tr(". Write to the Songa team if you need more time.")}
               </p>
               <div className="flex flex-wrap justify-center gap-2">
                 <SecondaryButton size="sm" asChild>
-                  <Link href="/applicant/my-courses">Back to My Courses</Link>
+                  <Link href="/applicant/my-courses">{tr("Back to My Courses")}</Link>
                 </SecondaryButton>
                 <PrimaryButton size="sm" asChild>
-                  <Link href="/applicant/messages">Ask for more time</Link>
+                  <Link href="/applicant/messages">{tr("Ask for more time")}</Link>
                 </PrimaryButton>
               </div>
             </CardContent>
@@ -605,7 +620,7 @@ export default function CourseClassroomPage() {
                         className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold text-white hover:bg-white/25 max-lg:min-h-10"
                       >
                         <ArrowLeft className="h-3.5 w-3.5" />
-                        <span>Back</span>
+                        <span>{t("Back")}</span>
                       </Link>
                       <span className="text-xs font-medium text-slate-200">
                         {course.programName}
@@ -618,14 +633,14 @@ export default function CourseClassroomPage() {
 
                   <div className="text-right shrink-0">
                     <p className="text-xs text-slate-200">
-                      {course.completedLessons} of {course.totalLessons} lessons finished
+                      {course.completedLessons}{" "}{tr("of")}{" "}{course.totalLessons}{" "}{tr("lessons finished")}
                     </p>
                   </div>
                 </div>
 
                 <div className="space-y-1.5 lg:space-y-2">
                   <div className="flex items-center justify-between text-xs font-medium">
-                    <span className="text-slate-200">Course progress</span>
+                    <span className="text-slate-200">{t("Course progress")}</span>
                     <span className="font-bold text-[#EF863E]">
                       {course.progressPercent}%
                     </span>
@@ -648,7 +663,7 @@ export default function CourseClassroomPage() {
                         (x) => x.id === nextIncompleteLesson.id
                       );
                       if (isLessonLockedForLearner(nextIncompleteLesson, flatIdx)) {
-                        toast.info("Finish the lesson before this one first.");
+                        toast.info(tr("Finish the lesson before this one first."));
                         return;
                       }
                       openLesson(nextIncompleteLesson.id);
@@ -658,8 +673,8 @@ export default function CourseClassroomPage() {
                     <PlayCircle className="h-4 w-4 text-[#EF863E]" />
                     <span>
                       {course.progressPercent >= 100
-                        ? "Review my lessons"
-                        : "Continue Learning"}
+                        ? tr("Review my lessons")
+                        : tr("Continue Learning")}
                     </span>
                   </button>
                 )}
@@ -668,7 +683,7 @@ export default function CourseClassroomPage() {
               {chapterGroups.length > 0 && (
                 <div className="hidden p-4 border-t border-[#E5E7EB] dark:border-slate-800 space-y-2.5 lg:block">
                   <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-200">
-                    Course contents
+                    {tr("Course contents")}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     {chapterGroups.map((group, idx) => {
@@ -684,7 +699,7 @@ export default function CourseClassroomPage() {
                           onClick={() => {
                             if (modStatus === "Locked") {
                               toast.info(
-                                "Finish the lessons before this part first."
+                                tr("Finish the lessons before this part first.")
                               );
                               return;
                             }
@@ -711,7 +726,7 @@ export default function CourseClassroomPage() {
                               : "border-[#E5E7EB] bg-white hover:bg-slate-50 text-[#14265B] dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-100"
                           )}
                         >
-                          <span className="truncate font-semibold">{label}</span>
+                          <span className="truncate font-semibold">{tr(label)}</span>
                           <span
                             className={cn(
                               "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold",
@@ -722,7 +737,7 @@ export default function CourseClassroomPage() {
                                 : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
                             )}
                           >
-                            {modStatus}
+                            {tr(modStatus)}
                           </span>
                         </button>
                       );
@@ -738,7 +753,7 @@ export default function CourseClassroomPage() {
               <Card className="hidden lg:block lg:col-span-4 xl:col-span-3 border border-[#E5E7EB] dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
                 <CardHeader className="border-b border-[#E5E7EB] dark:border-slate-800 py-3 px-4">
                   <CardTitle className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                    Lessons
+                    {t("Lessons")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="p-2 max-h-[680px] overflow-y-auto space-y-2">
@@ -754,8 +769,8 @@ export default function CourseClassroomPage() {
                     <BookOpen className="mx-auto h-10 w-10 text-slate-400" />
                     <p className="font-semibold text-sm text-[#14265B] dark:text-slate-100">
                       {orderedFlatLessons.length === 0
-                        ? "Your teacher has not added lessons yet"
-                        : "Choose a lesson to start"}
+                        ? tr("Your teacher has not added lessons yet")
+                        : tr("Choose a lesson to start")}
                     </p>
                   </CardContent>
                 ) : (
@@ -773,14 +788,14 @@ export default function CourseClassroomPage() {
                           {activeLesson.durationMinutes && (
                             <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                               <Clock className="h-3.5 w-3.5" />
-                              {activeLesson.durationMinutes} min
+                              {activeLesson.durationMinutes}{" "}{tr("min")}
                             </span>
                           )}
                         </div>
                         {activeLesson.completed && (
                           <Badge className="bg-emerald-700 text-white gap-1 text-[11px]">
                             <CheckCircle2 className="h-3 w-3" />
-                            Completed
+                            {tr("Completed")}
                           </Badge>
                         )}
                       </div>
@@ -795,39 +810,23 @@ export default function CourseClassroomPage() {
                     </div>
 
                     {/* Video / Media Stage */}
-                    {player.kind === "iframe" && (
-                      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black aspect-video">
-                        <iframe
-                          src={player.src}
+                    {(player.kind === "iframe" || player.kind === "video") &&
+                      (studyTools.data || studyTools.error ? (
+                        <LessonVideo
+                          key={activeLesson.id}
+                          lessonId={activeLesson.id}
                           title={activeLesson.title}
-                          className="h-full w-full"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                        />
-                      </div>
-                    )}
-
-                    {player.kind === "video" && (
-                      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black aspect-video">
-                        <video
-                          playsInline
-                          key={player.src}
+                          kind={player.kind}
                           src={player.src}
-                          poster={activeLesson.videoThumbnailUrl ?? undefined}
-                          controls
-                          className="h-full w-full"
-                        >
-                          {activeLesson.videoCaptionsUrl && (
-                            <track
-                              kind="captions"
-                              src={activeLesson.videoCaptionsUrl}
-                              srcLang="en"
-                              label="English"
-                            />
+                          poster={activeLesson.videoThumbnailUrl}
+                          captionsUrl={activeLesson.videoCaptionsUrl}
+                          saved={studyTools.data?.videoPositions.find(
+                            (v) => v.lessonId === activeLesson.id
                           )}
-                        </video>
-                      </div>
-                    )}
+                        />
+                      ) : (
+                        <Skeleton className="aspect-video w-full rounded-xl" />
+                      ))}
 
                     {player.kind === "link" && (
                       <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -835,7 +834,7 @@ export default function CourseClassroomPage() {
                           <FileText className="h-5 w-5 text-[#EF863E]" />
                           <div>
                             <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-                              Lesson link
+                              {tr("Lesson link")}
                             </p>
                             <p className="text-[11px] text-slate-500 break-all line-clamp-2">
                               {player.src}
@@ -850,7 +849,7 @@ export default function CourseClassroomPage() {
                             className="gap-1.5"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
-                            <span>Open</span>
+                            <span>{tr("Open")}</span>
                           </a>
                         </PrimaryButton>
                       </div>
@@ -872,7 +871,7 @@ export default function CourseClassroomPage() {
                       activeLesson.learningObjectives.length > 0 && (
                         <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2">
                           <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                            What you will learn
+                            {tr("What you will learn")}
                           </p>
                           <ul className="space-y-1.5">
                             {activeLesson.learningObjectives.map((obj, idx) => (
@@ -893,7 +892,7 @@ export default function CourseClassroomPage() {
                       <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100 flex items-center gap-1.5">
                           <BookOpen className="h-4 w-4 text-[#EF863E]" />
-                          Read
+                          {tr("Read")}
                         </p>
                         <div className="text-base leading-relaxed text-slate-700 dark:text-slate-200 lg:text-sm">
                           <LessonText text={activeLesson.contentMarkdown} />
@@ -906,7 +905,7 @@ export default function CourseClassroomPage() {
                       <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                           <Code2 className="h-4 w-4" />
-                          Practice
+                          {tr("Practice")}
                         </p>
                         <div className="text-base leading-relaxed text-slate-700 dark:text-slate-200 lg:text-sm">
                           <LessonText text={activeLesson.practicalInstructions} />
@@ -924,7 +923,7 @@ export default function CourseClassroomPage() {
                         >
                           <span className="flex items-center gap-1.5">
                             <Video className="h-3.5 w-3.5 text-[#EF863E]" />
-                            Video Transcript
+                            {tr("Video Transcript")}
                           </span>
                           {showTranscript ? (
                             <ChevronDown className="h-4 w-4" />
@@ -954,7 +953,7 @@ export default function CourseClassroomPage() {
                         <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                           <CheckCircle2 className="h-4 w-4 shrink-0" />
                           <span>
-                            Lesson finished. Next:{" "}
+                            {tr("Lesson finished. Next:")}{" "}
                             <strong className="underline">{nextLesson.title}</strong>.
                           </span>
                         </div>
@@ -964,7 +963,7 @@ export default function CourseClassroomPage() {
                           onClick={() => openLesson(nextLesson.id)}
                           className="gap-1.5 shrink-0 max-lg:hidden"
                         >
-                          <span>Continue</span>
+                          <span>{t("Continue")}</span>
                           <ArrowRight className="h-4 w-4" />
                         </PrimaryButton>
                       </div>
@@ -981,7 +980,7 @@ export default function CourseClassroomPage() {
                         className="gap-1"
                       >
                         <ChevronLeft className="h-4 w-4" />
-                        Previous
+                        {t("Previous")}
                       </SecondaryButton>
 
                       <div className="flex flex-wrap items-center gap-2 max-lg:w-full max-lg:*:flex-1">
@@ -998,7 +997,7 @@ export default function CourseClassroomPage() {
                           ) : (
                             <Bookmark className="h-4 w-4" />
                           )}
-                          {activeLesson.bookmarked ? "Saved" : "Save Lesson"}
+                          {activeLesson.bookmarked ? tr("Saved") : tr("Save Lesson")}
                         </Button>
 
                         {!activeLesson.completed && (
@@ -1011,8 +1010,8 @@ export default function CourseClassroomPage() {
                           >
                             <CheckCircle2 className="h-4 w-4" />
                             {completingId === activeLesson.id
-                              ? "Saving..."
-                              : "I finished this lesson"}
+                              ? tr("Saving...")
+                              : tr("I finished this lesson")}
                           </PrimaryButton>
                         )}
                       </div>
@@ -1024,7 +1023,7 @@ export default function CourseClassroomPage() {
                           onClick={() => openLesson(nextLesson.id)}
                           className="gap-1.5"
                         >
-                          <span>Continue</span>
+                          <span>{t("Continue")}</span>
                           <ArrowRight className="h-4 w-4" />
                         </PrimaryButton>
                       ) : (
@@ -1034,14 +1033,14 @@ export default function CourseClassroomPage() {
                           disabled={!nextLesson || !activeLesson.completed}
                           title={
                             nextLesson && !activeLesson.completed
-                              ? "Finish this lesson first to unlock the next lesson"
+                              ? tr("Finish this lesson first to unlock the next lesson")
                               : undefined
                           }
                           onClick={() => {
                             if (!nextLesson) return;
                             if (!activeLesson.completed) {
                               toast.info(
-                                "Finish this lesson first."
+                                tr("Finish this lesson first.")
                               );
                               return;
                             }
@@ -1052,7 +1051,7 @@ export default function CourseClassroomPage() {
                           {nextLesson && !activeLesson.completed ? (
                             <Lock className="h-3.5 w-3.5" />
                           ) : null}
-                          {nextLesson && !activeLesson.completed ? "Locked" : "Continue"}
+                          {nextLesson && !activeLesson.completed ? tr("Locked") : tr("Continue")}
                           <ChevronRight className="h-4 w-4" />
                         </SecondaryButton>
                       )}
@@ -1090,7 +1089,7 @@ export default function CourseClassroomPage() {
                         )}
                       >
                         <Icon className="h-3.5 w-3.5" />
-                        <span>{t.label}</span>
+                        <span>{tr(t.label)}</span>
                       </button>
                     );
                   })}
@@ -1102,25 +1101,25 @@ export default function CourseClassroomPage() {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                          My notes for this lesson
+                          {tr("My notes for this lesson")}
                         </p>
                         <span className="text-[11px] text-slate-500">
                           {noteStatus === "saving"
-                            ? "Saving..."
+                            ? tr("Saving...")
                             : noteStatus === "saved"
-                            ? "Saved"
+                            ? tr("Saved")
                             : noteStatus === "failed"
-                            ? "Not saved"
-                            : "Saves by itself"}
+                            ? tr("Not saved")
+                            : tr("Saves by itself")}
                         </span>
                       </div>
                       <Textarea
                         rows={10}
                         disabled={!activeLesson}
-                        aria-label="My notes for this lesson"
+                        aria-label={tr("My notes for this lesson")}
                         value={note}
                         onChange={(e) => changeNote(e.target.value)}
-                        placeholder="Write what you learned or what you want to ask..."
+                        placeholder={tr("Write what you learned or what you want to ask...")}
                         className="text-xs"
                       />
                       <PrimaryButton
@@ -1131,7 +1130,7 @@ export default function CourseClassroomPage() {
                         className="w-full gap-1.5"
                       >
                         <Save className="h-3.5 w-3.5" />
-                        Save Note
+                        {tr("Save Note")}
                       </PrimaryButton>
                     </div>
                   )}
@@ -1141,12 +1140,12 @@ export default function CourseClassroomPage() {
                     <div className="space-y-4">
                       <div className="space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
-                          Lesson files ({activeLesson?.resources?.length ?? 0})
+                          {tr("Lesson files (")}{activeLesson?.resources?.length ?? 0})
                         </p>
                         {!activeLesson?.resources ||
                         activeLesson.resources.length === 0 ? (
                           <p className="text-xs text-slate-500">
-                            This lesson has no files.
+                            {tr("This lesson has no files.")}
                           </p>
                         ) : (
                           <div className="space-y-2">
@@ -1170,11 +1169,11 @@ export default function CourseClassroomPage() {
                                     className="h-7 w-full text-xs gap-1"
                                   >
                                     <Download className="h-3 w-3 text-[#EF863E]" />
-                                    Download / Open
+                                    {tr("Download / Open")}
                                   </Button>
                                 ) : (
                                   <span className="text-[11px] text-amber-700">
-                                    Download not available
+                                    {tr("Download not available")}
                                   </span>
                                 )}
                               </div>
@@ -1185,11 +1184,11 @@ export default function CourseClassroomPage() {
 
                       <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
-                          Saved Lessons ({bookmarkedLessons.length})
+                          {tr("Saved Lessons (")}{bookmarkedLessons.length})
                         </p>
                         {bookmarkedLessons.length === 0 ? (
                           <p className="text-xs text-slate-500">
-                            Click &ldquo;Save Lesson&rdquo; to keep a lesson here.
+                            {tr("Click “Save Lesson” to keep a lesson here.")}
                           </p>
                         ) : (
                           <ul className="space-y-1">
@@ -1217,10 +1216,10 @@ export default function CourseClassroomPage() {
                       {/* Quizzes */}
                       <div className="space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
-                          Quizzes ({cohortQuizzes.length})
+                          {tr("Quizzes (")}{cohortQuizzes.length})
                         </p>
                         {cohortQuizzes.length === 0 ? (
-                          <p className="text-xs text-slate-500">No quizzes yet.</p>
+                          <p className="text-xs text-slate-500">{tr("No quizzes yet.")}</p>
                         ) : (
                           cohortQuizzes.map((q) => (
                             <div
@@ -1231,12 +1230,12 @@ export default function CourseClassroomPage() {
                                 {q.title}
                               </p>
                               <p className="text-[11px] text-slate-500">
-                                {q.questionCount} {q.questionCount === 1 ? "question" : "questions"} · {q.passingScore}% to pass
+                                {q.questionCount} {q.questionCount === 1 ? tr("question") : tr("questions")} · {q.passingScore}{tr("% to pass")}
                               </p>
                               {q.latestAttempt && q.latestAttempt.resultsReleased !== false && (
                                 <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                  Latest: {q.latestAttempt.score}/{q.latestAttempt.maxScore}{" "}
-                                  ({q.latestAttempt.passed ? "Passed" : "Not passed"})
+                                  {tr("Latest:")}{" "}{q.latestAttempt.score}/{q.latestAttempt.maxScore}{" "}
+                                  ({q.latestAttempt.passed ? tr("Passed") : tr("Not passed")})
                                 </p>
                               )}
                               <div className="flex flex-wrap gap-1.5">
@@ -1250,7 +1249,7 @@ export default function CourseClassroomPage() {
                                     }}
                                     className="h-7 flex-1 text-xs"
                                   >
-                                    See result
+                                    {tr("See result")}
                                   </SecondaryButton>
                                 )}
                                 <PrimaryButton
@@ -1263,7 +1262,7 @@ export default function CourseClassroomPage() {
                                   }}
                                   className="h-7 flex-1 text-xs"
                                 >
-                                  {quizActionLabel(q) ?? quizUnavailableLabel(q)}
+                                  {tr(quizActionLabel(q)) ?? tr(quizUnavailableLabel(q))}
                                 </PrimaryButton>
                               </div>
                             </div>
@@ -1274,10 +1273,10 @@ export default function CourseClassroomPage() {
                       {/* Assignments */}
                       <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
                         <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
-                          Assignments ({cohortAssignments.length})
+                          {tr("Assignments (")}{cohortAssignments.length})
                         </p>
                         {cohortAssignments.length === 0 ? (
-                          <p className="text-xs text-slate-500">No assignments yet.</p>
+                          <p className="text-xs text-slate-500">{tr("No assignments yet.")}</p>
                         ) : (
                           cohortAssignments.map((a) => (
                             <div
@@ -1293,7 +1292,7 @@ export default function CourseClassroomPage() {
                                 )}
                               </div>
                               <p className="text-[11px] text-slate-500">
-                                Due {formatDate(a.dueDate)} · {marksLabel(a)}
+                                {tr("Due")}{" "}{formatDate(a.dueDate)} · {tr(marksLabel(a))}
                               </p>
                               <AssignmentHelp assignment={a} />
                               <SubmissionSummary assignment={a} />
@@ -1304,7 +1303,7 @@ export default function CourseClassroomPage() {
                                   onClick={() => setSubmitTarget(a)}
                                   className="h-7 w-full text-xs"
                                 >
-                                  {submitLabel(a)}
+                                  {tr(submitLabel(a))}
                                 </SecondaryButton>
                               )}
                             </div>
@@ -1316,7 +1315,7 @@ export default function CourseClassroomPage() {
                       {cohortSessions.length > 0 && (
                         <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
                           <p className="text-xs font-bold uppercase tracking-wide text-[#14265B] dark:text-slate-100">
-                            Next Live Classes ({cohortSessions.length})
+                            {tr("Next Live Classes (")}{cohortSessions.length})
                           </p>
                           {cohortSessions.slice(0, 3).map((s) => (
                             <div
@@ -1337,7 +1336,7 @@ export default function CourseClassroomPage() {
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#EF863E] hover:underline"
                                 >
-                                  Join class
+                                  {tr("Join class")}
                                   <ArrowRight className="h-3 w-3" />
                                 </a>
                               )}
@@ -1353,13 +1352,13 @@ export default function CourseClassroomPage() {
 
             {/* PHONES: the lesson buttons, always in reach of the thumb */}
             <nav
-              aria-label="Lesson buttons"
+              aria-label={tr("Lesson buttons")}
               className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-[#E5E7EB] bg-white px-3 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] lg:hidden dark:border-slate-800"
             >
               <div className="mx-auto flex max-w-xl items-center gap-2">
                 <SecondaryButton
                   type="button"
-                  aria-label="Lesson before this one"
+                  aria-label={tr("Lesson before this one")}
                   disabled={!prevLesson}
                   onClick={() => prevLesson && openLesson(prevLesson.id)}
                   className="h-11 w-11 shrink-0 px-0"
@@ -1372,7 +1371,7 @@ export default function CourseClassroomPage() {
                   className="h-11 shrink-0 gap-1.5 px-3"
                 >
                   <List className="h-4 w-4" />
-                  Lessons
+                  {t("Lessons")}
                 </SecondaryButton>
                 {activeLesson && !activeLesson.completed ? (
                   <PrimaryButton
@@ -1382,7 +1381,7 @@ export default function CourseClassroomPage() {
                     className="h-11 min-w-0 flex-1 gap-1.5 px-2"
                   >
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    {completingId === activeLesson.id ? "Saving..." : "I finished"}
+                    {completingId === activeLesson.id ? tr("Saving...") : tr("I finished")}
                   </PrimaryButton>
                 ) : activeLesson && nextLesson ? (
                   <PrimaryButton
@@ -1390,7 +1389,7 @@ export default function CourseClassroomPage() {
                     onClick={() => openLesson(nextLesson.id)}
                     className="h-11 min-w-0 flex-1 gap-1.5 px-2"
                   >
-                    Continue
+                    {tr("Continue")}
                     <ArrowRight className="h-4 w-4 shrink-0" />
                   </PrimaryButton>
                 ) : (
@@ -1400,7 +1399,7 @@ export default function CourseClassroomPage() {
                     className="h-11 min-w-0 flex-1 gap-1.5 px-2"
                   >
                     <ClipboardCheck className="h-4 w-4 shrink-0" />
-                    Tasks
+                    {t("Tasks")}
                   </PrimaryButton>
                 )}
               </div>
@@ -1413,7 +1412,7 @@ export default function CourseClassroomPage() {
                 className="w-[88vw] max-w-sm p-0 dark:bg-slate-900"
               >
                 <SheetHeader className="mb-0 border-b border-[#E5E7EB] py-4 pl-4 pr-14 dark:border-slate-800">
-                  <SheetTitle>Lessons</SheetTitle>
+                  <SheetTitle>{tr("Lessons")}</SheetTitle>
                 </SheetHeader>
                 <div className="flex-1 space-y-2 overflow-y-auto p-2 pb-[calc(16px+env(safe-area-inset-bottom))]">
                   {lessonList}

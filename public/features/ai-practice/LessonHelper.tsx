@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { AiChat, AiNotice, SupportNotice } from "@/features/ai-practice/AiChat";
 import { aiPracticeApi, type AiMessage } from "@/lib/api/ai-practice-api";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 /** Answers questions about one lesson. Hidden when the AI is not available for the student. */
 export function LessonHelper({
@@ -24,6 +25,7 @@ export function LessonHelper({
   programName: string;
   lesson: { id: string; title: string };
 }) {
+  const { t } = useLanguage();
   const [available, setAvailable] = React.useState(false);
   const [open, setOpen] = React.useState(false);
 
@@ -45,13 +47,13 @@ export function LessonHelper({
     <>
       <SecondaryButton type="button" size="sm" onClick={() => setOpen(true)}>
         <MessageSquare className="h-4 w-4" />
-        <span>Ask about this lesson</span>
+        <span>{t("Ask about this lesson")}</span>
       </SecondaryButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Study helper</DialogTitle>
-            <DialogDescription>Ask about &ldquo;{lesson.title}&rdquo;.</DialogDescription>
+            <DialogTitle>{t("Study helper")}</DialogTitle>
+            <DialogDescription>{t("Ask about “")}{lesson.title}&rdquo;.</DialogDescription>
           </DialogHeader>
           {/* A new lesson starts a new chat. */}
           <HelperChat key={lesson.id} cohortId={cohortId} lessonId={lesson.id} />
@@ -63,6 +65,7 @@ export function LessonHelper({
 }
 
 function HelperChat({ cohortId, lessonId }: { cohortId: string; lessonId: string }) {
+  const { t } = useLanguage();
   const [messages, setMessages] = React.useState<AiMessage[]>([]);
   const [conversationId, setConversationId] = React.useState<string>();
   const [concern, setConcern] = React.useState(false);
@@ -72,8 +75,8 @@ function HelperChat({ cohortId, lessonId }: { cohortId: string; lessonId: string
       {concern && <SupportNotice />}
       <AiChat
         messages={messages}
-        aiName="Study helper"
-        placeholder="For example: Can you explain this with an example?"
+        aiName={t("Study helper")}
+        placeholder={t("For example: Can you explain this with an example?")}
         onSend={async (message) => {
           try {
             const res = await aiPracticeApi.askHelper({
@@ -91,7 +94,7 @@ function HelperChat({ cohortId, lessonId }: { cohortId: string; lessonId: string
             ]);
             return true;
           } catch (err) {
-            toast.error(err instanceof Error && err.message ? err.message : "Please try again.");
+            toast.error(err instanceof Error && err.message ? err.message : t("Please try again."));
             return false;
           }
         }}

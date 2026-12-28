@@ -28,8 +28,6 @@ import {
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
-import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
-import { DashboardShell } from "@/components/layout/DashboardShell";
 import {
   CoverFlyerBanner,
   DEFAULT_COVER_FLYER,
@@ -57,7 +55,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
 import {
   CourseEditorModal,
   type ManagedCourseRecord,
@@ -66,7 +63,6 @@ import { ChapterBuilderModal } from "@/features/coordinators/ChapterBuilderModal
 import { courseReviewState, readCourseReview } from "@/features/coordinators/course-review";
 import { CourseAnalyticsPanel } from "@/features/coordinators/CourseAnalyticsPanel";
 import { CourseStructurePreviewModal } from "@/features/coordinators/CourseStructurePreviewModal";
-import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import {
   buildScopedCacheKey,
@@ -78,6 +74,8 @@ import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
 import type { Program } from "@/types";
+import { runSoon } from "@/lib/utils/run-soon";
+import { StaffPage, useStaffPortal, useStaffScope } from "@/features/coordinators/staff-portal";
 
 interface CoursesSummaryStats {
   totalCourses: number;
@@ -139,11 +137,21 @@ export default function CoordinatorCoursesPage() {
   const pathname = usePathname();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const scope = React.useMemo(
-    () => getCoordinatorScope(state.db, user?.id),
-    [state.db, user?.id]
-  );
-  const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
+  const fullScope = useStaffScope();
+  // Only offered when the person looks after more than one program
+  const [programFilter, setProgramFilter] = React.useState("all");
+  const scope = React.useMemo(() => {
+    if (programFilter === "all") return fullScope;
+    const activities = fullScope.activities.filter((a) => a.programId === programFilter);
+    const activityIds = new Set(activities.map((a) => a.id));
+    return {
+      ...fullScope,
+      programs: fullScope.programs.filter((p) => p.id === programFilter),
+      activities,
+      cohorts: fullScope.cohorts.filter((c) => activityIds.has(c.activityId)),
+    };
+  }, [fullScope, programFilter]);
+  const { base: portalBase, isAdmin } = useStaffPortal();
 
   const initialSummary = user?.id
     ? getMemoryCachedEntry<{
@@ -192,6 +200,8 @@ export default function CoordinatorCoursesPage() {
 
   // Create Cohort Modal
   const [cohortModalOpen, setCohortModalOpen] = React.useState(false);
+  // What is being added while the person still has to pick a program
+  const [choosingFor, setChoosingFor] = React.useState<"course" | "class" | null>(null);
   const [savingCohort, setSavingCohort] = React.useState(false);
   const [cohortActivityId, setCohortActivityId] = React.useState("");
   const [cohortName, setCohortName] = React.useState("");
@@ -211,13 +221,14 @@ export default function CoordinatorCoursesPage() {
 
   // Opens the course a notification points to, also when this page is already open.
   const linkedCourseId = searchParams?.get("course") ?? null;
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (linkedCourseId) setPreviewCourseId(linkedCourseId);
-  }, [linkedCourseId]);
+  }), [linkedCourseId]);
 
+  const userId = user?.id;
   const syncAll = React.useCallback(
     async (forceFresh = false) => {
-      if (!user?.id) {
+      if (!userId) {
         setIsLoading(false);
         return;
       }
@@ -225,13 +236,13 @@ export default function CoordinatorCoursesPage() {
       try {
         const [ws, summary] = await Promise.all([
           liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-            user.id,
+            userId,
             forceFresh
           ),
           liveCoordinatorApi.getCoursesSummary<{
             stats: CoursesSummaryStats;
             courses: ManagedCourseRecord[];
-          }>(user.id, forceFresh),
+          }>(userId, forceFresh),
         ]);
 
         if (ws) {
@@ -275,12 +286,12 @@ export default function CoordinatorCoursesPage() {
         setIsLoading(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncAll(true);
-  }, [syncAll]);
+  }), [syncAll]);
 
   React.useEffect(() => {
     const unsub = subscribeCacheInvalidation((event) => {
@@ -298,27 +309,10 @@ export default function CoordinatorCoursesPage() {
 
   const primaryProgram = scope.programs[0] ?? null;
 
-  React.useEffect(() => {
-    const action = searchParams?.get("action");
-    const tabParam = searchParams?.get("tab");
-    if (action === "create" && primaryProgram && !courseModalOpen) {
-      setTargetProgram(primaryProgram);
-      setEditingCourse(null);
-      setCourseModalOpen(true);
-      // Forget the shortcut, or the window opens again by itself once it is closed
-      router.replace(pathname, { scroll: false });
-    } else if (tabParam === "curriculum" && scope.cohorts.length > 0 && !chaptersCohort) {
-      setChaptersCohort({
-        id: scope.cohorts[0].id,
-        name: scope.cohorts[0].name,
-      });
-      router.replace(pathname, { scroll: false });
-    }
-  }, [searchParams, primaryProgram, scope.cohorts]);
-
   const filteredCourses = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return managedCourses
+      .filter((c) => programFilter === "all" || c.programId === programFilter)
       .filter((c) => {
         if (statusTab === "all") return true;
         if (statusTab === "archived") {
@@ -334,7 +328,7 @@ export default function CoordinatorCoursesPage() {
           c.summary.toLowerCase().includes(q)
         );
       });
-  }, [managedCourses, statusTab, searchQuery]);
+  }, [managedCourses, programFilter, statusTab, searchQuery]);
 
   const openCreateCourse = (program: Program | null) => {
     if (!program) return;
@@ -345,7 +339,7 @@ export default function CoordinatorCoursesPage() {
 
   const openEditCourse = (course: ManagedCourseRecord) => {
     const prog =
-      scope.programs.find((p) => p.id === course.programId) ?? primaryProgram;
+      fullScope.programs.find((p) => p.id === course.programId) ?? primaryProgram;
     setTargetProgram(prog);
     setEditingCourse(course);
     setCourseModalOpen(true);
@@ -380,6 +374,12 @@ export default function CoordinatorCoursesPage() {
       return `"${course.title}" was submitted for review.`;
     });
 
+  const handlePublish = (course: ManagedCourseRecord) =>
+    runCourseAction(course, async () => {
+      await liveCoordinatorApi.updateCoursePublishStatus(course.id, "published");
+      return `"${course.title}" is live. Students can see it now.`;
+    });
+
   const handleUnpublish = (course: ManagedCourseRecord) =>
     runCourseAction(course, async () => {
       await liveCoordinatorApi.updateCoursePublishStatus(course.id, "unpublished");
@@ -397,7 +397,7 @@ export default function CoordinatorCoursesPage() {
   };
 
   const openCohortModal = (program: Program) => {
-    const acts = scope.activities.filter((a) => a.programId === program.id);
+    const acts = fullScope.activities.filter((a) => a.programId === program.id);
     setTargetProgram(program);
     setCohortActivityId(acts[0]?.id ?? "");
     setCohortName("");
@@ -407,6 +407,33 @@ export default function CoordinatorCoursesPage() {
     setCohortCapacity("30");
     setCohortModalOpen(true);
   };
+
+  const addTo = (kind: "course" | "class", program: Program) => {
+    setChoosingFor(null);
+    if (kind === "course") openCreateCourse(program);
+    else openCohortModal(program);
+  };
+
+  function startAdding(kind: "course" | "class") {
+    if (scope.programs.length === 1) addTo(kind, scope.programs[0]);
+    else setChoosingFor(kind);
+  }
+
+  React.useEffect(() => runSoon(() => {
+    const action = searchParams?.get("action");
+    const tabParam = searchParams?.get("tab");
+    if (action === "create" && primaryProgram && !courseModalOpen) {
+      startAdding("course");
+      // Forget the shortcut, or the window opens again by itself once it is closed
+      router.replace(pathname, { scroll: false });
+    } else if (tabParam === "curriculum" && scope.cohorts.length > 0 && !chaptersCohort) {
+      setChaptersCohort({
+        id: scope.cohorts[0].id,
+        name: scope.cohorts[0].name,
+      });
+      router.replace(pathname, { scroll: false });
+    }
+  }), [searchParams, primaryProgram, scope.cohorts]);
 
   const handleCreateCohort = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -443,14 +470,13 @@ export default function CoordinatorCoursesPage() {
   const targetActivities = React.useMemo(
     () =>
       targetProgram
-        ? scope.activities.filter((a) => a.programId === targetProgram.id)
-        : scope.activities,
-    [targetProgram, scope.activities]
+        ? fullScope.activities.filter((a) => a.programId === targetProgram.id)
+        : fullScope.activities,
+    [targetProgram, fullScope.activities]
   );
 
   return (
-    <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Courses">
+    <StaffPage title="Courses">
         {isLoading && !summaryStats ? (
           <CoursesSkeleton />
         ) : (
@@ -469,20 +495,36 @@ export default function CoordinatorCoursesPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-serif text-xl font-bold text-[#14265B]">
-                  {primaryProgram?.name ?? "Course Management"}
+                  {scope.programs.length === 1 ? scope.programs[0].name : "All Programs"}
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Build courses with chapters and lessons, then submit them. A
-                  manager or administrator approves each one before students see it.
+                  {isAdmin
+                    ? "Build courses with chapters and lessons, then publish them. A course can go live once it has a class and at least one lesson."
+                    : "Build courses with chapters and lessons, then submit them. A manager or administrator approves each one before students see it."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {fullScope.programs.length > 1 && (
+                  <Select value={programFilter} onValueChange={setProgramFilter}>
+                    <SelectTrigger aria-label="Program" className="h-9 w-full sm:w-52">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All programs</SelectItem>
+                      {fullScope.programs.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 {primaryProgram && (
                   <>
                     <SecondaryButton
                       type="button"
                       size="sm"
-                      onClick={() => openCohortModal(primaryProgram)}
+                      onClick={() => startAdding("class")}
                       disabled={scope.activities.length === 0}
                     >
                       <Plus className="h-4 w-4" />
@@ -491,7 +533,7 @@ export default function CoordinatorCoursesPage() {
                     <PrimaryButton
                       type="button"
                       size="sm"
-                      onClick={() => openCreateCourse(primaryProgram)}
+                      onClick={() => startAdding("course")}
                       disabled={scope.activities.length === 0}
                     >
                       <Plus className="h-4 w-4" />
@@ -687,7 +729,7 @@ export default function CoordinatorCoursesPage() {
                     <div className="mt-4">
                       <PrimaryButton
                         size="sm"
-                        onClick={() => openCreateCourse(primaryProgram)}
+                        onClick={() => startAdding("course")}
                       >
                         <Plus className="h-4 w-4" />
                         <span>Create New Course</span>
@@ -739,6 +781,9 @@ export default function CoordinatorCoursesPage() {
                           <h3 className="font-serif text-base font-bold text-[#14265B]">
                             {course.title}
                           </h3>
+                          {fullScope.programs.length > 1 && (
+                            <p className="text-xs text-[#64748B]">{course.programName}</p>
+                          )}
                           {course.subtitle && (
                             <p className="text-xs font-semibold text-[#C26227]">
                               {course.subtitle}
@@ -843,6 +888,16 @@ export default function CoordinatorCoursesPage() {
                             >
                               Unpublish
                             </Button>
+                          ) : isAdmin ? (
+                            <PrimaryButton
+                              type="button"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => void handlePublish(course)}
+                              className="h-7 px-2.5 text-[11px]"
+                            >
+                              {course.publishStatus === "under_review" ? "Approve" : "Publish"}
+                            </PrimaryButton>
                           ) : course.publishStatus !== "under_review" ? (
                             <PrimaryButton
                               type="button"
@@ -973,10 +1028,43 @@ export default function CoordinatorCoursesPage() {
           onOpenChange={setCourseModalOpen}
           program={targetProgram}
           activities={targetActivities}
-          cohorts={scope.cohorts}
+          cohorts={fullScope.cohorts}
           editingCourse={editingCourse}
           onSaved={() => syncAll(true)}
         />
+
+        <Dialog open={choosingFor !== null} onOpenChange={(open) => !open && setChoosingFor(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-[#14265B]">Choose a program</DialogTitle>
+              <DialogDescription>
+                {choosingFor === "class"
+                  ? "The new class belongs to this program."
+                  : "The new course belongs to this program."}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              {scope.programs.map((p) => {
+                const ready = fullScope.activities.some((a) => a.programId === p.id);
+                return (
+                  <Button
+                    key={p.id}
+                    type="button"
+                    variant="outline"
+                    disabled={!ready}
+                    onClick={() => choosingFor && addTo(choosingFor, p)}
+                    className="h-auto min-h-11 w-full flex-col items-start whitespace-normal py-2 text-left"
+                  >
+                    <span>{p.name}</span>
+                    {!ready && (
+                      <span className="text-xs font-normal">Add an activity to this program first.</span>
+                    )}
+                  </Button>
+                );
+              })}
+            </div>
+          </DialogContent>
+        </Dialog>
 
         {/* Create Cohort Modal */}
         <Dialog open={cohortModalOpen} onOpenChange={setCohortModalOpen}>
@@ -1119,7 +1207,6 @@ export default function CoordinatorCoursesPage() {
           onOpenCurriculum={(cohort) => openChaptersManager(cohort)}
           onStatusChanged={() => syncAll(true)}
         />
-      </DashboardShell>
-    </DashboardRouteGuard>
+      </StaffPage>
   );
 }

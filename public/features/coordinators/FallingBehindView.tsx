@@ -10,10 +10,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { studentProgressApi, type FallingBehind } from "@/lib/api/student-progress-api";
-import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
+import { useStaffPortal } from "@/features/coordinators/staff-portal";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
-import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
 
 const DAY_MS = 86_400_000;
 
@@ -26,8 +26,7 @@ export function RiskBadge({ level }: { level: "high" | "medium" }) {
 }
 
 export function FallingBehindView() {
-  const state = useDemoStore();
-  const portalBase = getCoordinatorPortalBaseRoute(getActiveDemoUser(state), state.db.programs);
+  const { base: portalBase } = useStaffPortal();
   const [data, setData] = React.useState<FallingBehind | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
@@ -44,10 +43,14 @@ export function FallingBehindView() {
   }, []);
 
   React.useEffect(() => {
-    void load();
-    return subscribeCacheInvalidation((event) => {
+    const cancelFirst = runSoon(() => void load());
+    const stop = subscribeCacheInvalidation((event) => {
       if (event.entity === "learning") void load();
     });
+    return () => {
+      cancelFirst();
+      stop();
+    };
   }, [load]);
 
   const remind = async (id: string, name: string) => {

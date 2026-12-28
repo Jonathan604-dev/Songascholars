@@ -48,6 +48,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { formatPersonName } from "@/lib/utils/formatters";
 import { useNow } from "@/lib/utils/use-now";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 type ClassGroup = "coming" | "past" | "cancelled";
 const GROUP_LABELS: Record<ClassGroup, string> = {
@@ -97,6 +98,7 @@ function listClasses(data: StudentWorkspaceData, now: Date): ClassView[] {
 }
 
 function ClassBadge({ view }: { view: ClassView }) {
+  const { t } = useLanguage();
   const [label, variant]: [string, BadgeProps["variant"]] = view.now
     ? ["Happening now", "success"]
     : view.group === "cancelled"
@@ -106,7 +108,7 @@ function ClassBadge({ view }: { view: ClassView }) {
         : view.item.status === "rescheduled"
           ? ["New date", "orange"]
           : ["Planned", "info"];
-  return <Badge variant={variant}>{label}</Badge>;
+  return <Badge variant={variant}>{t(label)}</Badge>;
 }
 
 /** Learners who were in a finished class can say how it was. */
@@ -116,6 +118,7 @@ const canGiveFeedback = (c: ClassView) =>
 const mutedClass = "text-xs text-[#64748B] dark:text-slate-400";
 
 function ClassDetails({ view, now }: { view: ClassView; now: Date }) {
+  const { t } = useLanguage();
   const { item: s } = view;
   return (
     <div className="min-w-0 space-y-1.5">
@@ -132,7 +135,7 @@ function ClassDetails({ view, now }: { view: ClassView; now: Date }) {
       <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1", mutedClass)}>
         <span className="inline-flex items-center gap-1 font-semibold text-[#14265B] dark:text-slate-200">
           <Clock className="h-3.5 w-3.5 text-[#EF863E]" />
-          {classDayLabel(s.date, now)}, {s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}
+          {t(classDayLabel(s.date, now))}, {s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}
         </span>
         {s.location && (
           <span className="inline-flex items-center gap-1">
@@ -149,17 +152,17 @@ function ClassDetails({ view, now }: { view: ClassView; now: Date }) {
       </div>
       {s.rescheduleReason && (s.status === "rescheduled" || s.status === "cancelled") && (
         <p className={mutedClass}>
-          {s.status === "cancelled" ? "Why it was cancelled" : "Why it was moved"}:{" "}
+          {s.status === "cancelled" ? t("Why it was cancelled") : t("Why it was moved")}:{" "}
           {s.rescheduleReason}
         </p>
       )}
       {view.attendance && ATTENDANCE[view.attendance] && (
         <p className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-          {ATTENDANCE[view.attendance]}
+          {t(ATTENDANCE[view.attendance])}
         </p>
       )}
       {view.courseEnded && view.group === "coming" && (
-        <p className={mutedClass}>Your time in this course is over, so you cannot join.</p>
+        <p className={mutedClass}>{t("Your time in this course is over, so you cannot join.")}</p>
       )}
     </div>
   );
@@ -180,6 +183,7 @@ function ClassesSkeleton() {
 }
 
 export default function ApplicantSessionsPage() {
+  const { t: tr } = useLanguage();
   const { data, loading, error, reload } = useStudentWorkspace();
   const now = useNow();
   const community = useMyCommunity();
@@ -248,13 +252,13 @@ export default function ApplicantSessionsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Live Classes">
+      <DashboardShell role="applicant" pageTitle={tr("Live Classes")}>
         {loading && !data ? (
           <ClassesSkeleton />
         ) : !data ? (
           <ErrorState
-            title="Could not load your classes"
-            message={error ?? "Check your internet and try again."}
+            title={tr("Could not load your classes")}
+            message={tr(error) ?? tr("Check your internet and try again.")}
             onRetry={() => void reload(true)}
           />
         ) : classes.length === 0 ? (
@@ -262,16 +266,16 @@ export default function ApplicantSessionsPage() {
             <CardContent className="flex flex-col items-center py-14 text-center">
               <Video className="mb-3 h-10 w-10 text-[#94A3B8]" />
               <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                No live classes yet
+                {tr("No live classes yet")}
               </h2>
               <p className="mb-4 mt-1 max-w-md text-sm text-[#64748B] dark:text-slate-400">
                 {courses.length > 0
-                  ? "When your teacher plans one, it will show here."
-                  : "Join a course first. Its live classes will show here."}
+                  ? tr("When your teacher plans one, it will show here.")
+                  : tr("Join a course first. Its live classes will show here.")}
               </p>
               <PrimaryButton size="sm" asChild>
                 <Link href={courses.length > 0 ? "/applicant/my-courses" : "/applicant/courses"}>
-                  {courses.length > 0 ? "Go to My Courses" : "Browse Courses"}
+                  {courses.length > 0 ? tr("Go to My Courses") : tr("Browse Courses")}
                 </Link>
               </PrimaryButton>
             </CardContent>
@@ -284,7 +288,7 @@ export default function ApplicantSessionsPage() {
                   <CardContent className="space-y-1.5 p-4">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
-                        {label}
+                        {tr(label)}
                       </span>
                       <Icon className="h-4 w-4 shrink-0 text-[#EF863E]" />
                     </div>
@@ -300,7 +304,7 @@ export default function ApplicantSessionsPage() {
                   id="next-class"
                   className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100"
                 >
-                  {nextClass.now ? "Your class is on now" : "Your next class"}
+                  {nextClass.now ? tr("Your class is on now") : tr("Your next class")}
                 </h2>
                 <Card className="border-2 border-[#EF863E] dark:border-[#EF863E]">
                   <CardContent className="flex flex-col justify-between gap-3 p-5 sm:flex-row sm:items-center">
@@ -325,11 +329,11 @@ export default function ApplicantSessionsPage() {
                     onClick={() => setGroup(t.id)}
                     className={toggleClass(group === t.id)}
                   >
-                    {t.label} ({t.count})
+                    {tr(t.label)} ({t.count})
                   </button>
                 ))}
               </div>
-              <div className="flex gap-1.5" role="group" aria-label="How to show the classes">
+              <div className="flex gap-1.5" role="group" aria-label={tr("How to show the classes")}>
                 <button
                   type="button"
                   aria-pressed={view === "list"}
@@ -337,7 +341,7 @@ export default function ApplicantSessionsPage() {
                   className={toggleClass(view === "list")}
                 >
                   <List className="h-4 w-4" />
-                  List
+                  {tr("List")}
                 </button>
                 <button
                   type="button"
@@ -346,7 +350,7 @@ export default function ApplicantSessionsPage() {
                   className={toggleClass(view === "calendar")}
                 >
                   <CalendarDays className="h-4 w-4" />
-                  Calendar
+                  {tr("Calendar")}
                 </button>
               </div>
             </div>
@@ -357,18 +361,18 @@ export default function ApplicantSessionsPage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  aria-label="Search classes"
-                  placeholder="Search classes..."
+                  aria-label={tr("Search classes")}
+                  placeholder={tr("Search classes...")}
                   className="pl-9"
                 />
               </div>
               {courses.length > 1 && (
                 <Select value={courseFilter} onValueChange={setCourseFilter}>
-                  <SelectTrigger className="w-full sm:w-[230px]" aria-label="Course">
+                  <SelectTrigger className="w-full sm:w-[230px]" aria-label={tr("Course")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All my courses</SelectItem>
+                    <SelectItem value="all">{tr("All my courses")}</SelectItem>
                     {courses.map((c) => (
                       <SelectItem key={c.cohortId} value={c.cohortId}>
                         {c.cohortName}
@@ -392,7 +396,7 @@ export default function ApplicantSessionsPage() {
             ) : filtered.length === 0 ? (
               <Card>
                 <CardContent className="py-10 text-center text-sm text-[#64748B] dark:text-slate-400">
-                  No class matches your search.
+                  {tr("No class matches your search.")}
                 </CardContent>
               </Card>
             ) : (
@@ -423,7 +427,7 @@ export default function ApplicantSessionsPage() {
         <Dialog open={Boolean(opened)} onOpenChange={(open) => !open && setOpenId(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>
             <DialogHeader>
-              <DialogTitle>Live class</DialogTitle>
+              <DialogTitle>{tr("Live class")}</DialogTitle>
             </DialogHeader>
             {opened && (
               <div className="space-y-4">

@@ -131,6 +131,7 @@ export const createOpportunityBodySchema = z
     learningObjectives: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
     skills: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
     prerequisites: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
+    requiredCourseIds: z.array(uuidSchema).max(10).optional(),
     targetAudience: z.string().trim().max(500).optional(),
     isFree: z.boolean().default(true),
     enrolmentMode: z.enum(["apply", "instant"]).optional(),
@@ -277,11 +278,20 @@ export const updateContactMessageBodySchema = z
 export const sendNewsletterCampaignBodySchema = z
   .object({
     subject: z.string().trim().min(3).max(200),
+    preheader: z.string().trim().max(200).optional(),
+    headline: z.string().trim().max(200).optional(),
     body: z.string().trim().min(10).max(20000),
   })
   .strict();
 
 // --- 3. Finance & Girls' Scrunchies ---
+export const attachReceiptBodySchema = z
+  .object({
+    documentId: uuidSchema,
+    category: z.enum(["Receipt", "Report", "Other"]).optional(),
+  })
+  .strict();
+
 export const createTransactionBodySchema = z
   .object({
     type: z.enum(["income", "expense"]),

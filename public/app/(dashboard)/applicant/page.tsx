@@ -29,6 +29,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   useStudentWorkspace,
 } from "@/features/student/useStudentWorkspace";
+import { StreakLine } from "@/features/student/StreakAndBadges";
+import { useStudyTools } from "@/features/student/useStudyTools";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 import { WeeklyGoalCard } from "@/features/student/WeeklyGoalCard";
 import { GettingStarted } from "@/features/student/GettingStarted";
 import { useCourseEnrollment } from "@/features/student/useCourseEnrollment";
@@ -83,6 +86,8 @@ function formatDatePill(dateStr: string): { month: string; day: string } {
 
 export default function ApplicantDashboardPage() {
   const { user, data, loading, error, reload } = useStudentWorkspace();
+  const studyTools = useStudyTools();
+  const { t } = useLanguage();
 
   const enrolledCourses = data?.enrolledCourses ?? [];
   const catalogCourses = data?.catalogCourses ?? [];
@@ -130,7 +135,7 @@ export default function ApplicantDashboardPage() {
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Dashboard">
+      <DashboardShell role="applicant" pageTitle={t("Dashboard")}>
         {loading && !data ? (
           <StudentDashboardSkeleton />
         ) : (
@@ -140,7 +145,7 @@ export default function ApplicantDashboardPage() {
                 role="alert"
                 className="rounded-[10px] border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]"
               >
-                {error}
+                {t(error)}
               </div>
             )}
 
@@ -149,15 +154,15 @@ export default function ApplicantDashboardPage() {
               <div className="grid gap-6 p-6 md:grid-cols-12 md:items-center md:p-8">
                 <div className="space-y-3 md:col-span-7">
                   <h2 className="font-serif text-2xl font-bold leading-tight text-white sm:text-3xl">
-                    {enrolledCourses.length > 0 ? "Welcome back," : "Welcome,"}{" "}
+                    {enrolledCourses.length > 0 ? t("Welcome back,") : t("Welcome,")}{" "}
                     <span className="text-[#EF863E]">
                       {user ? formatPersonName(user.firstName) : ""}!
                     </span>
                   </h2>
                   <p className="max-w-lg text-sm text-white/85 sm:text-base">
                     {enrolledCourses.length > 0
-                      ? "Continue learning, build your skills, and achieve your goals."
-                      : "Choose a course, send your application, and start learning."}
+                      ? t("Continue learning, build your skills, and achieve your goals.")
+                      : t("Choose a course, send your application, and start learning.")}
                   </p>
                   <div className="pt-1">
                     <Link
@@ -166,12 +171,12 @@ export default function ApplicantDashboardPage() {
                     >
                       <span>
                         {!nextCourse
-                          ? "Browse Courses"
+                          ? t("Browse Courses")
                           : isCourseFinished(nextCourse)
-                            ? "Review My Course"
+                            ? t("Review My Course")
                             : nextCourse.completedLessons > 0
-                              ? "Continue My Course"
-                              : "Start My Course"}
+                              ? t("Continue My Course")
+                              : t("Start My Course")}
                       </span>
                       <ArrowRight className="h-4 w-4" />
                     </Link>
@@ -183,19 +188,19 @@ export default function ApplicantDashboardPage() {
                     {nextCourse ? (
                       <>
                         <div>
-                          <dt className="text-xs font-semibold text-[#EF863E]">Next lesson</dt>
+                          <dt className="text-xs font-semibold text-[#EF863E]">{t("Next lesson")}</dt>
                           <dd className="mt-0.5 font-bold text-white">
                             {nextCourse.nextLessonTitle ??
                               (nextCourse.totalLessons > 0
-                                ? "You finished all the lessons"
-                                : "Your teacher has not added lessons yet")}
+                                ? t("You finished all the lessons")
+                                : t("Your teacher has not added lessons yet"))}
                           </dd>
                           <dd className="text-xs text-white/75">{nextCourse.cohortName}</dd>
                         </div>
                         <div>
-                          <dt className="text-xs font-semibold text-[#EF863E]">Next live class</dt>
+                          <dt className="text-xs font-semibold text-[#EF863E]">{t("Next live class")}</dt>
                           <dd className="mt-0.5 font-bold text-white">
-                            {nextClass ? nextClass.title : "No class planned"}
+                            {nextClass ? nextClass.title : t("No class planned")}
                           </dd>
                           {nextClass && (
                             <dd className="text-xs text-white/75">
@@ -206,9 +211,9 @@ export default function ApplicantDashboardPage() {
                       </>
                     ) : (
                       <div>
-                        <dt className="text-xs font-semibold text-[#EF863E]">Open now</dt>
+                        <dt className="text-xs font-semibold text-[#EF863E]">{t("Open now")}</dt>
                         <dd className="mt-0.5 font-bold text-white">
-                          {countLabel(data?.stats.openCoursesCount ?? 0, "course")} you can join
+                          {t(countLabel(data?.stats.openCoursesCount ?? 0, "course") ?? "")}{" "}{t("you can join")}
                         </dd>
                       </div>
                     )}
@@ -232,13 +237,13 @@ export default function ApplicantDashboardPage() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[#64748B]">
-                      My Courses
+                      {t("My Courses")}
                     </p>
                     <p className="font-serif text-2xl font-bold text-[#14265B]">
                       {data?.stats.enrolledCoursesCount ?? 0}
                     </p>
                     <p className="text-[11px] font-semibold text-[#047857]">
-                      {countLabel(data?.stats.openCoursesCount ?? 0, "more course")} to join
+                      {t(countLabel(data?.stats.openCoursesCount ?? 0, "more course") ?? "")}{" "}{t("to join")}
                     </p>
                   </div>
                 </CardContent>
@@ -251,13 +256,13 @@ export default function ApplicantDashboardPage() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[#64748B]">
-                      Completed Courses
+                      {t("Completed Courses")}
                     </p>
                     <p className="font-serif text-2xl font-bold text-[#14265B]">
                       {completedCoursesCount}
                     </p>
                     <p className="text-[11px] font-semibold text-[#047857]">
-                      {countLabel(data?.stats.completedLessonsCount ?? 0, "lesson")} finished
+                      {t(countLabel(data?.stats.completedLessonsCount ?? 0, "lesson") ?? "")}{" "}{t("finished")}
                     </p>
                   </div>
                 </CardContent>
@@ -270,13 +275,13 @@ export default function ApplicantDashboardPage() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[#64748B]">
-                      Learning Time
+                      {t("Learning Time")}
                     </p>
                     <p className="font-serif text-2xl font-bold text-[#14265B]">
                       {formatLearningTime(data?.stats.learningMinutes ?? 0)}
                     </p>
                     <p className="text-[11px] font-semibold text-[#047857]">
-                      {attendance === null ? "No classes yet" : `${attendance}% of classes attended`}
+                      {attendance === null ? t("No classes yet") : t("{0}% of classes attended", attendance)}
                     </p>
                   </div>
                 </CardContent>
@@ -289,19 +294,20 @@ export default function ApplicantDashboardPage() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[#64748B]">
-                      Certificates Earned
+                      {t("Certificates Earned")}
                     </p>
                     <p className="font-serif text-2xl font-bold text-[#14265B]">
                       {data?.stats.certificatesCount ?? 0}
                     </p>
                     <p className="text-[11px] font-semibold text-[#047857]">
-                      {countLabel(data?.stats.applicationsCount ?? 0, "application")} sent
+                      {t(countLabel(data?.stats.applicationsCount ?? 0, "application") ?? "")}{" "}{t("sent")}
                     </p>
                   </div>
                 </CardContent>
               </Card>
             </div>
 
+            {studyTools.data && enrolledCourses.length > 0 && <StreakLine tools={studyTools.data} />}
             <WeeklyGoalCard />
 
             {/* Middle Row: My Learning Progress + Upcoming Sessions */}
@@ -311,13 +317,13 @@ export default function ApplicantDashboardPage() {
                 <CardContent className="p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-serif text-lg font-bold text-[#14265B]">
-                      My Learning Progress
+                      {t("My Learning Progress")}
                     </h3>
                     <Link
                       href="/applicant/learning-path"
                       className="inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E]"
                     >
-                      <span>View Details</span>
+                      <span>{t("View Details")}</span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>
@@ -328,7 +334,7 @@ export default function ApplicantDashboardPage() {
                       <svg
                         className="h-36 w-36 -rotate-90"
                         viewBox="0 0 120 120"
-                        aria-label={`Overall progress ${overallProgress}%`}
+                        aria-label={t("Overall progress {0}%", overallProgress)}
                       >
                         <circle
                           cx="60"
@@ -355,7 +361,7 @@ export default function ApplicantDashboardPage() {
                           {overallProgress}%
                         </span>
                         <span className="text-[11px] font-medium text-[#64748B]">
-                          Overall Progress
+                          {t("Overall Progress")}
                         </span>
                       </div>
                     </div>
@@ -364,8 +370,7 @@ export default function ApplicantDashboardPage() {
                     <div className="w-full flex-1 space-y-4">
                       {enrolledCourses.length === 0 ? (
                         <div className="rounded-[10px] border border-dashed border-[#CBD5E1] p-4 text-center text-xs text-[#64748B]">
-                          Enroll in a course to track your live progress across
-                          modules and lessons.
+                          {t("Enroll in a course to track your live progress across modules and lessons.")}
                         </div>
                       ) : (
                         enrolledCourses.slice(0, 3).map((course, idx) => (
@@ -403,13 +408,13 @@ export default function ApplicantDashboardPage() {
                 <CardContent className="p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-serif text-lg font-bold text-[#14265B]">
-                      Next Live Classes
+                      {t("Next Live Classes")}
                     </h3>
                     <Link
                       href="/applicant/sessions"
                       className="inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E]"
                     >
-                      <span>View All</span>
+                      <span>{t("View All")}</span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>
@@ -418,10 +423,10 @@ export default function ApplicantDashboardPage() {
                     <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-[#CBD5E1] py-10 text-center">
                       <Clock className="mb-2 h-7 w-7 text-[#94A3B8]" />
                       <p className="text-sm font-semibold text-[#14265B]">
-                        No live class planned
+                        {t("No live class planned")}
                       </p>
                       <p className="mt-1 text-xs text-[#64748B]">
-                        When your teacher plans one, you will see it here.
+                        {t("When your teacher plans one, you will see it here.")}
                       </p>
                     </div>
                   ) : (
@@ -463,7 +468,7 @@ export default function ApplicantDashboardPage() {
                                 className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#14265B] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
                               >
                                 <Video className="h-3.5 w-3.5" />
-                                <span>Join class</span>
+                                <span>{t("Join class")}</span>
                               </a>
                             ) : (
                               <Link
@@ -471,7 +476,7 @@ export default function ApplicantDashboardPage() {
                                 className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#14265B] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
                               >
                                 <Video className="h-3.5 w-3.5" />
-                                <span>Details</span>
+                                <span>{t("Details")}</span>
                               </Link>
                             )}
                           </div>
@@ -495,13 +500,13 @@ export default function ApplicantDashboardPage() {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                          My Courses
+                          {t("My Courses")}
                         </h3>
                         <Link
                           href="/applicant/my-courses"
                           className="inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
                         >
-                          <span>View All</span>
+                          <span>{t("View All")}</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </div>
@@ -548,7 +553,7 @@ export default function ApplicantDashboardPage() {
                                   {isDone && (
                                     <span className="inline-flex items-center gap-1 text-xs font-bold text-[#047857]">
                                       <CheckCircle2 className="h-4 w-4" />
-                                      <span>Completed</span>
+                                      <span>{t("Completed")}</span>
                                     </span>
                                   )}
                                   <Link
@@ -556,10 +561,10 @@ export default function ApplicantDashboardPage() {
                                     className="inline-flex min-h-10 w-full items-center justify-center rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#0E1B42]"
                                   >
                                     {isDone
-                                      ? "Review"
+                                      ? t("Review")
                                       : course.completedLessons > 0
-                                        ? "Continue"
-                                        : "Start"}
+                                        ? t("Continue")
+                                        : t("Start")}
                                   </Link>
                                 </div>
                               </div>
@@ -574,13 +579,13 @@ export default function ApplicantDashboardPage() {
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                        Available Courses ({availableCatalogCourses.length})
+                        {t("Available Courses (")}{availableCatalogCourses.length})
                       </h3>
                       <Link
                         href="/applicant/courses"
                         className="inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-bold text-[#14265B] hover:text-[#EF863E] dark:text-slate-200"
                       >
-                        <span>Browse All</span>
+                        <span>{t("Browse All")}</span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                     </div>
@@ -622,7 +627,7 @@ export default function ApplicantDashboardPage() {
                                     {(course.totalLessons ?? 0) > 0 && (
                                         <span className="inline-flex items-center gap-0.5 font-medium">
                                           <Layers className="h-3 w-3 text-[#EF863E]" />
-                                          {countLabel(course.totalLessons ?? 0, "lesson")}
+                                          {t(countLabel(course.totalLessons ?? 0, "lesson"))}
                                         </span>
                                       )}
                                   </div>
@@ -635,7 +640,7 @@ export default function ApplicantDashboardPage() {
                                   className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[#14265B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#EF863E] disabled:opacity-60"
                                 >
                                   <PlayCircle className="h-3.5 w-3.5" />
-                                  <span>{isBusy ? "Starting..." : actionLabel(course)}</span>
+                                  <span>{isBusy ? t("Starting...") : t(actionLabel(course))}</span>
                                 </button>
                               </div>
                             </div>
@@ -646,19 +651,19 @@ export default function ApplicantDashboardPage() {
                       <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-[#CBD5E1] py-10 text-center">
                         <BookOpen className="mb-2 h-7 w-7 text-[#94A3B8]" />
                         <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
-                          No courses available yet
+                          {t("No courses available yet")}
                         </p>
                         <Link
                           href="/applicant/courses"
                           className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#EF863E] hover:underline"
                         >
                           <Compass className="h-3.5 w-3.5" />
-                          <span>Browse Courses</span>
+                          <span>{t("Browse Courses")}</span>
                         </Link>
                       </div>
                     ) : (
                       <p className="text-xs text-[#64748B] dark:text-slate-400">
-                        You already joined every open course.
+                        {t("You already joined every open course.")}
                       </p>
                     )}
                   </div>
@@ -670,13 +675,13 @@ export default function ApplicantDashboardPage() {
                 <CardContent className="p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-serif text-lg font-bold text-[#14265B]">
-                      Recent Activity
+                      {t("Recent Activity")}
                     </h3>
                   </div>
 
                   {activities.length === 0 ? (
                     <p className="py-10 text-center text-sm text-[#64748B]">
-                      Lessons you finish and work you send will show here.
+                      {t("Lessons you finish and work you send will show here.")}
                     </p>
                   ) : (
                     <ul className="space-y-3">
@@ -706,7 +711,7 @@ export default function ApplicantDashboardPage() {
                           </span>
                           <div className="min-w-0">
                             <p className="text-sm font-semibold text-[#14265B] leading-snug">
-                              {act.title}
+                              {t(act.title)}
                             </p>
                             <p className="mt-0.5 text-xs text-[#64748B]">
                               {formatDateTime(act.date)}

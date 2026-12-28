@@ -7,11 +7,13 @@ import {
 import { DEFAULT_PUBLIC_SITE_CONTENT } from "../db/seed-data.js";
 import { SOCKET_EVENTS } from "../sockets/events.js";
 import {
+  BadRequestError,
   ConflictError,
   NotFoundError,
   ValidationError,
 } from "../utils/errors.js";
 import { cacheService } from "./cache.service.js";
+import { readUnsubscribeToken } from "./mail.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface PublicServiceDeps {
@@ -632,6 +634,29 @@ export async function subscribeNewsletter(input: {
     subscribed: true,
     id: res.rows[0]?.id,
   };
+}
+
+export async function unsubscribeNewsletterByToken(token: string) {
+  const subscriberId = readUnsubscribeToken(token);
+  if (!subscriberId) {
+    throw new BadRequestError("This unsubscribe link is not complete. Please open it again from the email.");
+  }
+  const { query } = getDeps();
+  await query(
+    `
+      UPDATE newsletter_subscribers
+      SET status = 'unsubscribed', unsubscribed_at = NOW()
+      WHERE id = $1 AND status = 'subscribed'
+    `,
+    [subscriberId]
+  );
+  realtimeService.broadcastInvalidation({
+    rooms: ["role:content_editor", "role:admin"],
+    entity: "cms",
+    scope: "role",
+    domainEvent: SOCKET_EVENTS.CMS_UPDATED,
+  });
+  return { unsubscribed: true };
 }
 
 export async function submitPublicContact(input: {

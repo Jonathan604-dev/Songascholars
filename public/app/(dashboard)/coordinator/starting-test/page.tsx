@@ -1,13 +1,10 @@
-import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
-import { DashboardShell } from "@/components/layout/DashboardShell";
 import { StartingTestView } from "@/features/coordinators/StartingTestView";
+import { StaffPage } from "@/features/coordinators/staff-portal";
 
 export default function StartingTestPage() {
   return (
-    <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Starting Test">
+    <StaffPage title="Starting Test">
         <StartingTestView />
-      </DashboardShell>
-    </DashboardRouteGuard>
+      </StaffPage>
   );
 }

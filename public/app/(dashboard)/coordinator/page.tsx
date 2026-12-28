@@ -56,6 +56,7 @@ import { useCoordinatorOverview } from "@/features/coordinators/useCoordinatorOv
 import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { usePermission } from "@/lib/permissions/use-permission";
+import { runSoon } from "@/lib/utils/run-soon";
 
 function CoordinatorDashboardSkeleton() {
   return (
@@ -152,14 +153,14 @@ export default function CoordinatorDashboardPage() {
   });
 
   // Pre-select first real activity when activities load
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!cohortForm.activityId && data?.activities && data.activities.length > 0) {
       setCohortForm((prev) => ({
         ...prev,
         activityId: data.activities[0].id,
       }));
     }
-  }, [data?.activities, cohortForm.activityId]);
+  }), [data?.activities, cohortForm.activityId]);
 
   const handleQuickDecision = async (
     applicationId: string,

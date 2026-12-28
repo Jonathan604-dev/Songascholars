@@ -67,7 +67,7 @@ export default function AdminProgramsPage() {
   const [courseCategory, setCourseCategory] =
     React.useState<Opportunity["category"]>("Course");
   const [courseStatus, setCourseStatus] =
-    React.useState<Opportunity["status"]>("open");
+    React.useState<Opportunity["status"]>("draft");
   const [courseMode, setCourseMode] =
     React.useState<Opportunity["mode"]>("in_person");
   const [courseLocation, setCourseLocation] = React.useState("Kigali, Rwanda");
@@ -95,7 +95,7 @@ export default function AdminProgramsPage() {
     setCourseProgramId(targetProgramId ?? programs[0]?.id ?? "prg_leadership_academy");
     setCourseTitle("");
     setCourseCategory("Course");
-    setCourseStatus("open");
+    setCourseStatus("draft");
     setCourseMode("in_person");
     setCourseLocation("Kigali, Rwanda");
     setCourseDeadline(new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10));
@@ -188,7 +188,9 @@ export default function AdminProgramsPage() {
 
       const prog = programs.find((p) => p.id === courseProgramId);
       toast.success(
-        `Course posted under ${prog?.shortName ?? "Program"} and published to /programs/${prog?.slug ?? "leadership-academy"}.`
+        courseStatus === "coming_soon"
+          ? `Announced as coming soon under ${prog?.shortName ?? "the program"}.`
+          : `Draft saved under ${prog?.shortName ?? "the program"}. Add its class and lessons under Courses, then publish it.`
       );
       setCourseOpen(false);
     } catch (err) {
@@ -576,9 +578,8 @@ export default function AdminProgramsPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="open">Open (Accepting Applications)</SelectItem>
-                        <SelectItem value="closing_soon">Closing Soon</SelectItem>
-                        <SelectItem value="coming_soon">Planned for 2027</SelectItem>
+                        <SelectItem value="draft">Draft (hidden)</SelectItem>
+                        <SelectItem value="coming_soon">Coming soon (public)</SelectItem>
                       </SelectContent>
                     </Select>
                   </FormField>

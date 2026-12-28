@@ -533,16 +533,15 @@ export const cmsService = {
     }));
   },
 
-  async simulateSendNewsletter(
-    subject: string,
+  /** Returns how many subscribers the newsletter goes to. In demo mode nothing is sent. */
+  async sendNewsletter(
+    input: { subject: string; preheader?: string; headline?: string; body: string },
     actorId: string
   ): Promise<number> {
+    const { subject } = input;
     if (IS_LIVE) {
       void actorId;
-      const res = await liveStaffApi.sendCampaign({
-        subject,
-        body: `${subject}\n\nNewsletter from Songa Scholars Foundation.`,
-      });
+      const res = await liveStaffApi.sendCampaign(compact(input));
       await refreshAfterStaffWrite();
       return Number(res?.recipientCount ?? 0);
     }

@@ -28,6 +28,7 @@ import type {
   StudentWorkspaceData,
 } from "@/features/student/useStudentWorkspace";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const STEP_STATES: Record<
   CourseStep["state"],
@@ -52,6 +53,7 @@ export function CourseStepsCard({
   data: StudentWorkspaceData;
   startOpen: boolean;
 }) {
+  const { t } = useLanguage();
   const [open, setOpen] = React.useState(startOpen);
   const listId = React.useId();
   const groups = courseSteps(data, course);
@@ -80,7 +82,7 @@ export function CourseStepsCard({
           {!(stage === "finished" && course.accessExpired) && (
             <PrimaryButton size="sm" asChild>
               <Link href={courseHref(course)}>
-                <span>{courseButtonLabel(course)}</span>
+                <span>{t(courseButtonLabel(course))}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </PrimaryButton>
@@ -89,14 +91,14 @@ export function CourseStepsCard({
 
         {steps.length === 0 ? (
           <p className={mutedClass}>
-            Your teacher has not added lessons yet. You will see them here.
+            {t("Your teacher has not added lessons yet. You will see them here.")}
           </p>
         ) : (
           <>
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-semibold text-[#14265B] dark:text-slate-200">
                 <span>
-                  {doneCount} of {countLabel(steps.length, "step")} done
+                  {doneCount}{" "}{t("of")}{" "}{t(countLabel(steps.length, "step"))}{" "}{t("done")}
                 </span>
                 <button
                   type="button"
@@ -105,7 +107,7 @@ export function CourseStepsCard({
                   onClick={() => setOpen((v) => !v)}
                   className="inline-flex items-center gap-1 text-[#C26227] hover:underline dark:text-[#EF863E]"
                 >
-                  <span>{open ? "Hide steps" : "Show steps"}</span>
+                  <span>{open ? t("Hide steps") : t("Show steps")}</span>
                   <ChevronDown
                     className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")}
                   />
@@ -113,7 +115,7 @@ export function CourseStepsCard({
               </div>
               <Progress
                 value={Math.round((doneCount / steps.length) * 100)}
-                aria-label={`Steps done in ${course.cohortName}`}
+                aria-label={t("Steps done in {0}", course.cohortName)}
               />
             </div>
 
@@ -122,7 +124,7 @@ export function CourseStepsCard({
                 {groups.map((group) => (
                   <section key={group.key} className="space-y-2">
                     <h4 className="text-sm font-bold text-[#14265B] dark:text-slate-100">
-                      {group.title}
+                      {t(group.title)}
                     </h4>
                     <ol className="space-y-2">
                       {group.steps.map((step) => (
@@ -137,7 +139,7 @@ export function CourseStepsCard({
                 ))}
                 {hasLocked && (
                   <p className={mutedClass}>
-                    A locked lesson opens when you finish the lesson before it.
+                    {t("A locked lesson opens when you finish the lesson before it.")}
                   </p>
                 )}
                 {givesCertificate && (
@@ -150,14 +152,14 @@ export function CourseStepsCard({
                     />
                     <p className="min-w-0 flex-1 text-sm font-semibold text-[#14265B] dark:text-slate-100">
                       {certificateReady
-                        ? "Your certificate is ready"
+                        ? t("Your certificate is ready")
                         : isCourseFinished(course)
-                          ? "You finished this course. You can ask for your certificate."
-                          : "Last step: your certificate"}
+                          ? t("You finished this course. You can ask for your certificate.")
+                          : t("Last step: your certificate")}
                     </p>
                     {(certificateReady || isCourseFinished(course)) && (
                       <SecondaryButton size="sm" asChild>
-                        <Link href="/applicant/certificates">See certificate</Link>
+                        <Link href="/applicant/certificates">{t("See certificate")}</Link>
                       </SecondaryButton>
                     )}
                   </div>
@@ -172,6 +174,7 @@ export function CourseStepsCard({
 }
 
 function StepRow({ step, isNext }: { step: CourseStep; isNext: boolean }) {
+  const { t } = useLanguage();
   const { label, icon: Icon, color } = STEP_STATES[step.state];
   return (
     <li
@@ -184,7 +187,7 @@ function StepRow({ step, isNext }: { step: CourseStep; isNext: boolean }) {
       <Icon className={cn("h-4 w-4 shrink-0", color)} aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">{step.title}</p>
-        <p className={mutedClass}>{step.detail}</p>
+        <p className={mutedClass}>{t(step.detail)}</p>
       </div>
       {step.href ? (
         <Link
@@ -192,10 +195,10 @@ function StepRow({ step, isNext }: { step: CourseStep; isNext: boolean }) {
           aria-label={`${step.action}: ${step.title}`}
           className="inline-flex shrink-0 items-center text-xs font-bold text-[#C26227] hover:underline pointer-coarse:min-h-10 pointer-coarse:pl-3 dark:text-[#EF863E]"
         >
-          {step.action}
+          {t(step.action)}
         </Link>
       ) : (
-        <span className={cn("shrink-0 font-semibold", mutedClass)}>{label}</span>
+        <span className={cn("shrink-0 font-semibold", mutedClass)}>{t(label)}</span>
       )}
     </li>
   );

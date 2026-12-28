@@ -25,8 +25,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
-import { DashboardShell } from "@/components/layout/DashboardShell";
 import { FormField } from "@/components/forms/FormField";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +60,8 @@ import {
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 import { formatDate, formatDateTime } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
+import { StaffPage } from "@/features/coordinators/staff-portal";
 
 interface CohortSummary {
   id: string;
@@ -239,7 +239,7 @@ export default function CoordinatorAssessmentsPage() {
     return "submissions";
   });
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     const t = searchParams?.get("tab");
     if (
       t === "submissions" ||
@@ -249,7 +249,7 @@ export default function CoordinatorAssessmentsPage() {
     ) {
       setActiveTab(t);
     }
-  }, [searchParams]);
+  }), [searchParams]);
   const [cohortFilter, setCohortFilter] = React.useState<string>("all");
   const [search, setSearch] = React.useState("");
   const [submissionFilter, setSubmissionFilter] =
@@ -290,12 +290,13 @@ export default function CoordinatorAssessmentsPage() {
     React.useState<HubAssignment | null>(null);
   const [deleting, setDeleting] = React.useState(false);
 
+  const userId = user?.id;
   const loadHub = React.useCallback(
     async (skipCache = false) => {
-      if (!user?.id) return;
+      if (!userId) return;
       try {
         const data = await liveCoordinatorApi.getAssessmentsHub<AssessmentsHubResponse>(
-          user.id,
+          userId,
           skipCache
         );
         setHub(data);
@@ -309,13 +310,13 @@ export default function CoordinatorAssessmentsPage() {
         setLoading(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     setLoading(true);
     void loadHub(true);
-  }, [loadHub]);
+  }), [loadHub]);
 
   React.useEffect(() => {
     const unsubCache = subscribeCacheInvalidation((payload) => {
@@ -619,8 +620,7 @@ export default function CoordinatorAssessmentsPage() {
   };
 
   return (
-    <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Assessments & Grading">
+    <StaffPage title="Assessments & Grading">
         <div className="space-y-6">
           {/* Page Header */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1715,7 +1715,6 @@ export default function CoordinatorAssessmentsPage() {
         </DialogContent>
       </Dialog>
         </div>
-      </DashboardShell>
-    </DashboardRouteGuard>
+      </StaffPage>
   );
 }

@@ -43,6 +43,10 @@ export function setAdminServiceDeps(deps: AdminServiceDeps | null): void {
   customDeps = deps;
 }
 
+export function getAdminDeps(): AdminServiceDeps {
+  return getDeps();
+}
+
 function getDeps(): AdminServiceDeps {
   if (customDeps) return customDeps;
   return {

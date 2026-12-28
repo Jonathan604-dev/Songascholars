@@ -115,6 +115,8 @@ export const livePublicApi = {
       method: "POST",
       body: { email, consent: true },
     }),
+  unsubscribeNewsletter: (token: string) =>
+    apiFetch("/public/newsletter/unsubscribe", { method: "POST", body: { token } }),
   registerEvent: (slug: string, payload: Record<string, unknown>) =>
     apiFetch(`/public/events/${slug}/register`, {
       method: "POST",

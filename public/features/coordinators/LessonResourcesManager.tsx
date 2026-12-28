@@ -25,6 +25,7 @@ import { Switch } from "@/components/ui/switch";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { formatDate } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export interface LessonResourceRecord {
   id: string;
@@ -113,9 +114,9 @@ export function LessonResourcesManager({
     }
   }, [lessonId]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void loadResources();
-  }, [loadResources]);
+  }), [loadResources]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

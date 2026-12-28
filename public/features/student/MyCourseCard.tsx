@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import {
   ArrowRight,
@@ -31,6 +33,7 @@ import type {
 } from "@/features/student/useStudentWorkspace";
 import { cn } from "@/lib/utils/cn";
 import { formatDate, formatPersonName } from "@/lib/utils/formatters";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const STAGES: Record<CourseStage, { label: string; badge: string; button: string }> = {
   in_progress: { label: "In progress", badge: "bg-[#C26227]", button: "Go on" },
@@ -47,28 +50,30 @@ export function CourseStageBadge({
   course: StudentEnrolledCourse;
   className?: string;
 }) {
+  const { t } = useLanguage();
   const stage = STAGES[courseStage(course)];
-  return <Badge className={cn("text-white", stage.badge, className)}>{stage.label}</Badge>;
+  return <Badge className={cn("text-white", stage.badge, className)}>{t(stage.label)}</Badge>;
 }
 
 /** The course to work on now. Shows nothing when all courses are finished or over. */
 export function NextForYou({ courses }: { courses: StudentEnrolledCourse[] }) {
+  const { t } = useLanguage();
   const course = courses.find((c) => ["in_progress", "not_started"].includes(courseStage(c)));
   if (!course) return null;
   return (
     <div className="flex flex-col justify-between gap-4 rounded-xl bg-[#14265B] p-5 text-white md:flex-row md:items-center">
       <div className="min-w-0 space-y-1">
-        <p className="text-xs font-bold text-[#EF863E]">Next for you</p>
+        <p className="text-xs font-bold text-[#EF863E]">{t("Next for you")}</p>
         <h2 className="font-serif text-xl font-bold">{course.cohortName}</h2>
         <p className="text-sm text-slate-200">
           {course.nextLessonTitle
-            ? `Next lesson: ${course.nextLessonTitle}`
-            : `All lessons are finished. Left to do: ${workLeft(course)}`}
+            ? t("Next lesson: {0}", course.nextLessonTitle)
+            : t("All lessons are finished. Left to do: {0}", workLeft(course))}
         </p>
       </div>
       <PrimaryButton asChild className="shrink-0">
         <Link href={courseHref(course)}>
-          <span>{courseButtonLabel(course)}</span>
+          <span>{t(courseButtonLabel(course))}</span>
           <ArrowRight className="h-4 w-4" />
         </Link>
       </PrimaryButton>
@@ -104,6 +109,7 @@ export function MyCourseCard({
   review?: React.ReactNode;
   onLeft?: () => Promise<unknown>;
 }) {
+  const { t } = useLanguage();
   const stage = courseStage(course);
   const tasks = workLeft(course);
   const teacher = course.mentors[0];
@@ -132,15 +138,15 @@ export function MyCourseCard({
           <div className="space-y-1">
             <div className={cn("flex justify-between text-xs", strongClass)}>
               <span>
-                {course.completedLessons} of {countLabel(course.totalLessons, "lesson")} finished
+                {course.completedLessons}{" "}{t("of")}{" "}{t(countLabel(course.totalLessons, "lesson"))}{" "}{t("finished")}
               </span>
               <span>{course.progressPercent}%</span>
             </div>
-            <Progress value={course.progressPercent} aria-label={`Progress in ${course.cohortName}`} />
+            <Progress value={course.progressPercent} aria-label={t("Progress in {0}", course.cohortName)} />
           </div>
         ) : (
           <p className="text-xs text-[#64748B] dark:text-slate-400">
-            Your teacher has not added lessons yet. You will see them here.
+            {t("Your teacher has not added lessons yet. You will see them here.")}
           </p>
         )}
 
@@ -149,7 +155,7 @@ export function MyCourseCard({
             <p className={rowClass}>
               <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#EF863E]" />
               <span className="truncate">
-                Next: <span className={strongClass}>{course.nextLessonTitle}</span>
+                {t("Next:")}{" "}<span className={strongClass}>{course.nextLessonTitle}</span>
               </span>
             </p>
           )}
@@ -157,7 +163,7 @@ export function MyCourseCard({
             <p className={rowClass}>
               <ClipboardList className="h-3.5 w-3.5 shrink-0 text-[#EF863E]" />
               <span>
-                To do: <span className={strongClass}>{tasks}</span>
+                {t("To do:")}{" "}<span className={strongClass}>{tasks}</span>
               </span>
             </p>
           )}
@@ -165,7 +171,7 @@ export function MyCourseCard({
             <p className={rowClass}>
               <Video className="h-3.5 w-3.5 shrink-0 text-[#EF863E]" />
               <span>
-                Live class:{" "}
+                {t("Live class:")}{" "}
                 <Link href="/applicant/sessions" className={cn(strongClass, "hover:underline")}>
                   {formatDate(nextClass.date)}, {nextClass.startTime.slice(0, 5)}
                 </Link>
@@ -176,7 +182,7 @@ export function MyCourseCard({
             <p className={rowClass}>
               <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[#EF863E]" />
               <span className="truncate">
-                Teacher:{" "}
+                {t("Teacher:")}{" "}
                 <Link
                   href={`/applicant/messages?to=${teacher.id}`}
                   className={cn(strongClass, "hover:underline")}
@@ -190,7 +196,7 @@ export function MyCourseCard({
             <p className={rowClass}>
               <Clock className="h-3.5 w-3.5 shrink-0 text-[#EF863E]" />
               <span>
-                {course.accessExpired ? "Ended on" : "Open until"}{" "}
+                {course.accessExpired ? t("Ended on") : t("Open until")}{" "}
                 <span className={strongClass}>{formatDate(course.accessEndsAt)}</span>
               </span>
             </p>
@@ -201,7 +207,7 @@ export function MyCourseCard({
           {Boolean(course.totalChapters) && (
             <span className="inline-flex items-center gap-1">
               <Layers className="h-3.5 w-3.5" />
-              {countLabel(course.totalChapters ?? 0, "chapter")}
+              {t(countLabel(course.totalChapters ?? 0, "chapter"))}
             </span>
           )}
           {Boolean(course.totalMinutes) && (
@@ -212,7 +218,7 @@ export function MyCourseCard({
           )}
           <span className="inline-flex items-center gap-1">
             <Calendar className="h-3.5 w-3.5" />
-            Joined {formatDate(course.enrolledAt)}
+            {t("Joined")}{" "}{formatDate(course.enrolledAt)}
           </span>
         </p>
       </CardContent>
@@ -230,14 +236,14 @@ export function MyCourseCard({
           <SecondaryButton size="sm" asChild>
             <Link href="/applicant/certificates">
               <Award className="h-3.5 w-3.5 text-[#EF863E]" />
-              <span>Certificate</span>
+              <span>{t("Certificate")}</span>
             </Link>
           </SecondaryButton>
         )}
         {!(stage === "finished" && course.accessExpired) && (
           <PrimaryButton size="sm" asChild>
             <Link href={courseHref(course)}>
-              <span>{courseButtonLabel(course)}</span>
+              <span>{t(courseButtonLabel(course))}</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </PrimaryButton>

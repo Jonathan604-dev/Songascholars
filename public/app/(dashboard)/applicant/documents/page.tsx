@@ -27,6 +27,7 @@ import { useLive } from "@/lib/realtime/useLive";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatBytes, formatDate } from "@/lib/utils/formatters";
 import type { UploadedDocument } from "@/types";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const DOCUMENT_CATEGORIES = [
   "ID / Passport",
@@ -38,6 +39,7 @@ const DOCUMENT_CATEGORIES = [
 ] as const;
 
 export default function ApplicantDocumentsPage() {
+  const { t } = useLanguage();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const [category, setCategory] =
@@ -66,7 +68,7 @@ export default function ApplicantDocumentsPage() {
       const { downloadUrl } = await getPrivateDocumentDownloadUrl(doc.id);
       window.open(downloadUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not open document.");
+      toast.error(err instanceof Error ? err.message : t("Could not open document."));
     }
   };
 
@@ -74,28 +76,28 @@ export default function ApplicantDocumentsPage() {
     if (!deleteTarget) return;
     try {
       await liveDocumentsApi.remove(deleteTarget.id);
-      toast.success(`Deleted "${deleteTarget.file_name}".`);
+      toast.success(t("Deleted \"{0}\".", deleteTarget.file_name));
       await reload(true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not delete document.");
+      toast.error(err instanceof Error ? err.message : t("Could not delete document."));
     }
   };
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="My Documents">
+      <DashboardShell role="applicant" pageTitle={t("My Documents")}>
         <div className="space-y-6">
           {data && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-              <CountCard label="My files" value={docs.length} icon={FolderOpen} />
+              <CountCard label={t("My files")} value={docs.length} icon={FolderOpen} />
               <CountCard
-                label="Used in applications and assignments"
+                label={t("Used in applications and assignments")}
                 value={docs.filter((d) => d.used_in).length}
                 tone="green"
                 icon={Paperclip}
               />
               <CountCard
-                label="Size of all files"
+                label={t("Size of all files")}
                 value={formatBytes(totalBytes)}
                 tone="blue"
                 icon={HardDrive}
@@ -104,7 +106,7 @@ export default function ApplicantDocumentsPage() {
           )}
           <Card>
             <CardHeader>
-              <CardTitle>Add a File</CardTitle>
+              <CardTitle>{t("Add a File")}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="max-w-xs space-y-1.5">
@@ -112,7 +114,7 @@ export default function ApplicantDocumentsPage() {
                   htmlFor="docs-category"
                   className="text-xs font-bold text-[#14265B]"
                 >
-                  What is it?
+                  {t("What is it?")}
                 </label>
                 <Select
                   value={category}
@@ -126,7 +128,7 @@ export default function ApplicantDocumentsPage() {
                   <SelectContent>
                     {DOCUMENT_CATEGORIES.map((cat) => (
                       <SelectItem key={cat} value={cat}>
-                        {cat}
+                        {t(cat)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -143,16 +145,16 @@ export default function ApplicantDocumentsPage() {
 
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-serif text-xl font-bold text-[#14265B]">My Files</h2>
+              <h2 className="font-serif text-xl font-bold text-[#14265B]">{t("My Files")}</h2>
               {docs.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <SearchInput value={search} onChange={setSearch} placeholder="Search files..." />
+                  <SearchInput value={search} onChange={setSearch} placeholder={t("Search files...")} />
                   <Select value={kinds.includes(kind) ? kind : "all"} onValueChange={setKind}>
-                    <SelectTrigger className="w-[190px] bg-white" aria-label="Which kind of file">
+                    <SelectTrigger className="w-[190px] bg-white" aria-label={t("Which kind of file")}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">All kinds</SelectItem>
+                      <SelectItem value="all">{t("All kinds")}</SelectItem>
                       {kinds.map((k) => (
                         <SelectItem key={k} value={k}>
                           {k}
@@ -165,8 +167,8 @@ export default function ApplicantDocumentsPage() {
             </div>
             {data === null && error ? (
               <ErrorState
-                title="Could not load your files"
-                message={error}
+                title={t("Could not load your files")}
+                message={t(error)}
                 onRetry={() => void reload(true)}
               />
             ) : data === null ? (
@@ -177,11 +179,11 @@ export default function ApplicantDocumentsPage() {
               </div>
             ) : shown.length === 0 ? (
               <EmptyState
-                title={docs.length === 0 ? "No files yet" : "Nothing matches your search"}
+                title={docs.length === 0 ? t("No files yet") : t("Nothing matches your search")}
                 description={
                   docs.length === 0
-                    ? "Files you add here, in an application or in an assignment will show in this list."
-                    : "Try another word or another kind of file."
+                    ? t("Files you add here, in an application or in an assignment will show in this list.")
+                    : t("Try another word or another kind of file.")
                 }
               />
             ) : (
@@ -197,12 +199,12 @@ export default function ApplicantDocumentsPage() {
                               {doc.file_name}
                             </p>
                             <p className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B]">
-                              <Badge variant="orange">{doc.category}</Badge>
+                              <Badge variant="orange">{t(doc.category)}</Badge>
                               <span>{formatBytes(Number(doc.size_bytes))}</span>
                               <span>· {formatDate(doc.created_at)}</span>
                             </p>
                             {doc.used_in && (
-                              <p className="text-xs text-[#64748B]">Used in: {doc.used_in}</p>
+                              <p className="text-xs text-[#64748B]">{t("Used in:")}{" "}{doc.used_in}</p>
                             )}
                           </div>
                         </div>
@@ -211,27 +213,27 @@ export default function ApplicantDocumentsPage() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            aria-label={`Open ${doc.file_name}`}
+                            aria-label={t("Open {0}", doc.file_name)}
                             onClick={() => void handleDownload(doc)}
                           >
                             <Download className="h-4 w-4" />
-                            <span>Open</span>
+                            <span>{t("Open")}</span>
                           </Button>
                           {/* Files of sent work stay: the team still reads them. */}
                           {doc.in_use ? (
                             <span className="text-xs text-[#64748B]">
-                              You sent this file, so it stays here.
+                              {t("You sent this file, so it stays here.")}
                             </span>
                           ) : (
                             <Button
                               type="button"
                               variant="ghost"
                               size="sm"
-                              aria-label={`Delete ${doc.file_name}`}
+                              aria-label={t("Delete {0}", doc.file_name)}
                               onClick={() => setDeleteTarget(doc)}
                             >
                               <Trash2 className="h-4 w-4 text-[#B91C1C]" />
-                              <span>Delete</span>
+                              <span>{t("Delete")}</span>
                             </Button>
                           )}
                         </div>
@@ -248,9 +250,9 @@ export default function ApplicantDocumentsPage() {
           open={Boolean(deleteTarget)}
           onOpenChange={(open) => !open && setDeleteTarget(null)}
           variant="destructive"
-          title={`Delete "${deleteTarget?.file_name}"?`}
-          description="The file will be gone for good."
-          confirmLabel="Delete"
+          title={t("Delete \"{0}\"?", deleteTarget?.file_name)}
+          description={t("The file will be gone for good.")}
+          confirmLabel={t("Delete")}
           onConfirm={handleConfirmDelete}
         />
       </DashboardShell>

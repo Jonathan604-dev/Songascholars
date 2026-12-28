@@ -1,17 +1,14 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
-import { DashboardShell } from "@/components/layout/DashboardShell";
 import { StudentProfileView } from "@/features/coordinators/StudentProfileView";
+import { StaffPage } from "@/features/coordinators/staff-portal";
 
 export default function StudentProfilePage() {
   const { id } = useParams<{ id: string }>();
   return (
-    <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Student Profile">
+    <StaffPage title="Student Profile">
         <StudentProfileView key={id} studentId={id} />
-      </DashboardShell>
-    </DashboardRouteGuard>
+      </StaffPage>
   );
 }

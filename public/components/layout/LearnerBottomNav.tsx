@@ -12,6 +12,7 @@ import {
   Mail,
   Menu,
 } from "lucide-react";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 import { cn } from "@/lib/utils/cn";
 
 const HOME = { label: "Home", href: "/applicant", icon: Home };
@@ -41,6 +42,7 @@ export function LearnerBottomNav({
   onOpenMenu: () => void;
 }) {
   const pathname = usePathname() || "/";
+  const { t } = useLanguage();
   return (
     <nav
       aria-label="Quick menu"
@@ -58,7 +60,7 @@ export function LearnerBottomNav({
                 className={cn(itemClass, active ? "text-[#C26227]" : quietClass)}
               >
                 <Icon className="h-5 w-5" />
-                {label}
+                {t(label)}
               </Link>
             </li>
           );
@@ -66,7 +68,7 @@ export function LearnerBottomNav({
         <li>
           <button type="button" onClick={onOpenMenu} className={cn(itemClass, quietClass)}>
             <Menu className="h-5 w-5" />
-            Menu
+            {t("Menu")}
           </button>
         </li>
       </ul>

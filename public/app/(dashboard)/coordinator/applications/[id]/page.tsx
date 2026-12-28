@@ -52,11 +52,12 @@ export default function CoordinatorApplicationDetailPage() {
   const application = scope.applications.find((a) => a.id === params.id);
   const portalBase = getCoordinatorPortalBaseRoute(user, state.db.programs);
 
+  const userId = user?.id;
   const syncWorkspaceAfterMutation = React.useCallback(async () => {
     await invalidateEntityCache("applications");
     await invalidateEntityCache("programs");
-    if (!user?.id) return;
-    const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(user.id, true);
+    if (!userId) return;
+    const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(userId, true);
     if (!ws) return;
     useDemoStore.getState().updateDb((prev) => ({
       ...prev,
@@ -70,7 +71,7 @@ export default function CoordinatorApplicationDetailPage() {
         ? (ws.cohorts as typeof prev.cohorts)
         : prev.cohorts,
     }));
-  }, [user?.id]);
+  }, [userId]);
 
   const record = useApplicationRecord(application?.id, user?.id, application?.updatedAt);
   const [revealedMinor, setRevealedMinor] = React.useState(false);

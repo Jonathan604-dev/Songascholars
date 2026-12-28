@@ -18,9 +18,11 @@ import { useUserId } from "@/features/community/useMyCommunity";
 import { countLabel } from "@/features/student/learner-data";
 import { communityApi } from "@/lib/api/community-api";
 import { useLive } from "@/lib/realtime/useLive";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 /** What learners who finished the course say. Shows nothing while there are no reviews. */
 export function CourseReviewList({ courseId }: { courseId: string }) {
+  const { t } = useLanguage();
   const userId = useUserId();
   const { data } = useLive(
     userId && `${userId}:${courseId}`,
@@ -31,11 +33,11 @@ export function CourseReviewList({ courseId }: { courseId: string }) {
   return (
     <div className="space-y-3">
       <h4 className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-        What learners say
+        {t("What learners say")}
       </h4>
       <p className="flex flex-wrap items-center gap-2 text-sm text-[#475569] dark:text-slate-300">
         <Stars value={data.average} />
-        {data.average} of 5 from {countLabel(data.total, "learner")}
+        {data.average}{" "}{t("of 5 from")}{" "}{t(countLabel(data.total, "learner"))}
       </p>
       {data.items.map((r, i) => (
         <div
@@ -65,6 +67,7 @@ export function ReviewCourseButton({
   given?: { rating: number; comment: string };
   onSaved: () => Promise<unknown>;
 }) {
+  const { t } = useLanguage();
   const [open, setOpen] = React.useState(false);
   const [rating, setRating] = React.useState(0);
   const [comment, setComment] = React.useState("");
@@ -72,15 +75,15 @@ export function ReviewCourseButton({
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rating) return void toast.error("Choose the stars first.");
+    if (!rating) return void toast.error(t("Choose the stars first."));
     setSaving(true);
     try {
       await communityApi.saveReview(courseId, { rating, comment: comment.trim() });
       await onSaved();
-      toast.success("Thank you for your review.");
+      toast.success(t("Thank you for your review."));
       setOpen(false);
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : "Please try again.");
+      toast.error(err instanceof Error && err.message ? err.message : t("Please try again."));
     } finally {
       setSaving(false);
     }
@@ -98,17 +101,17 @@ export function ReviewCourseButton({
         }}
       >
         <Star className="h-3.5 w-3.5 text-[#EF863E]" />
-        <span>{given ? "My review" : "Review"}</span>
+        <span>{given ? t("My review") : t("Review")}</span>
       </SecondaryButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>How was this course?</DialogTitle>
+            <DialogTitle>{t("How was this course?")}</DialogTitle>
             <DialogDescription>{courseName}</DialogDescription>
           </DialogHeader>
           <form onSubmit={save} className="space-y-4">
-            <StarPicker label="Your stars" value={rating} onChange={setRating} />
-            <FormField id="cr-text" label="Tell others about it (optional)">
+            <StarPicker label={t("Your stars")} value={rating} onChange={setRating} />
+            <FormField id="cr-text" label={t("Tell others about it (optional)")}>
               <Textarea
                 id="cr-text"
                 rows={4}
@@ -118,11 +121,11 @@ export function ReviewCourseButton({
               />
             </FormField>
             <p className="text-xs text-[#64748B] dark:text-slate-400">
-              Other learners see your first name, your stars and your words.
+              {t("Other learners see your first name, your stars and your words.")}
             </p>
             <div className="flex justify-end">
               <PrimaryButton type="submit" size="sm" loading={saving}>
-                Send
+                {t("Send")}
               </PrimaryButton>
             </div>
           </form>

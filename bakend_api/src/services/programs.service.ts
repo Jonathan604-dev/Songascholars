@@ -24,6 +24,7 @@ import {
   writeCourseAudit,
 } from "./course-review.service.js";
 import { notifyCourseOpened, notifyUsers } from "./notifications.service.js";
+import { assertNoRequirementLoop } from "./required-courses.js";
 import {
   COURSE_COHORT_ORDER_SQL,
   QUIZ_IN_PROGRESS,
@@ -493,6 +494,7 @@ function buildCourseMetaPatch(input: Record<string, unknown>): Record<string, un
     "learningObjectives",
     "skills",
     "prerequisites",
+    "requiredCourseIds",
     "targetAudience",
     "isFree",
     "enrolmentMode",
@@ -533,23 +535,18 @@ export async function createOpportunity(
     input.coverMediaId,
     input.coverImageUrl
   );
+  // A new course has no class or lessons yet, so it can be announced but not opened.
   const publishStatus: CoursePublishStatus =
-    input.publishStatus === "draft" || input.status === "draft"
-      ? "draft"
-      : canPublishCourses(user.role)
-        ? "published"
-        : "under_review";
+    input.publishStatus !== "draft" &&
+    input.status === "coming_soon" &&
+    canPublishCourses(user.role)
+      ? "published"
+      : "draft";
   if (publishStatus === "published") {
     assertCanPublishInProgram(user, String(input.programId));
   }
-  const effectiveStatus =
-    publishStatus === "published" ? (input.status ?? "open") : "draft";
+  const effectiveStatus = publishStatus === "published" ? "coming_soon" : "draft";
   const courseMeta = buildCourseMetaPatch(input);
-  const review =
-    publishStatus === "under_review"
-      ? await buildCourseReview(query, user, "submitted", null, "")
-      : null;
-  if (review) courseMeta.review = review;
 
   const res = await query<{ id: string }>(
     `
@@ -598,15 +595,6 @@ export async function createOpportunity(
     ids: res.rows[0]?.id ? [res.rows[0].id] : undefined,
     domainEvent: SOCKET_EVENTS.OPPORTUNITY_UPDATED,
   });
-  if (review && res.rows[0]) {
-    await notifyCourseReview(
-      query,
-      user,
-      "submitted",
-      { id: res.rows[0].id, title: String(input.title), programId: String(input.programId) },
-      review
-    );
-  }
   return res.rows[0];
 }
 
@@ -624,9 +612,10 @@ export async function updateOpportunity(
     title: string;
     course_meta_json: Record<string, unknown> | null;
     cover_media_id: string | null;
+    status: string;
     publish_status: CoursePublishStatus;
   }>(
-    `SELECT o.id, o.program_id, o.title, o.course_meta_json, o.cover_media_id,
+    `SELECT o.id, o.program_id, o.title, o.course_meta_json, o.cover_media_id, o.status::text AS status,
             ${publishStatusSql("o")} AS publish_status
      FROM opportunities o WHERE o.id = $1`,
     [opportunityId]
@@ -650,6 +639,9 @@ export async function updateOpportunity(
     patch.coverImageUrl,
     opp.cover_media_id
   );
+  if (Array.isArray(patch.requiredCourseIds)) {
+    await assertNoRequirementLoop(query, opp.id, patch.requiredCourseIds.map(String));
+  }
   const metaPatch = buildCourseMetaPatch(patch);
   // Editing details never changes who can see the course; only a new status can.
   let nextStatus = typeof patch.status === "string" ? patch.status : null;
@@ -657,6 +649,19 @@ export async function updateOpportunity(
   let event: CourseReviewEvent | null = null;
   if (nextStatus) {
     nextPublish = publishStatusForStatusChange(user.role, currentPublish, nextStatus);
+    const opens =
+      (nextStatus === "open" || nextStatus === "closing_soon") &&
+      opp.status !== "open" &&
+      opp.status !== "closing_soon";
+    if (opens || (nextPublish === "under_review" && nextPublish !== currentPublish)) {
+      const { validation } = await getCourseStructurePreview(user, scope, opp.id);
+      const failed = validation.checks.filter((c) => !c.passed && patch[c.key] === undefined);
+      if (failed.length > 0) {
+        throw new ValidationError(
+          `This course cannot open yet: ${failed.map((c) => c.detail).join(" ")}`
+        );
+      }
+    }
     if (nextPublish === "under_review") nextStatus = "draft";
     if (nextPublish !== currentPublish) {
       if (nextPublish === "published") {
@@ -2758,6 +2763,12 @@ export async function getCourseStructurePreview(
         descStr.length >= 15
           ? `${descStr.length} characters`
           : "Add a clear course description (min 15 characters).",
+    },
+    {
+      key: "class",
+      label: "The course has a class",
+      passed: cohort !== null,
+      detail: cohort ? String(cohort.name) : "Add a class for students to join.",
     },
     {
       key: "curriculum",

@@ -21,9 +21,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { RiskBadge } from "@/features/coordinators/FallingBehindView";
 import { studentProgressApi, type StudentProfile } from "@/lib/api/student-progress-api";
-import { getCoordinatorPortalBaseRoute } from "@/lib/config/roles.config";
-import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { useStaffPortal } from "@/features/coordinators/staff-portal";
 import { formatDate, formatDateTime } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
 
 const ACTIVITY = {
   lesson: { icon: BookOpen, label: "Finished lesson" },
@@ -52,8 +52,7 @@ function Section({
 }
 
 export function StudentProfileView({ studentId }: { studentId: string }) {
-  const state = useDemoStore();
-  const portalBase = getCoordinatorPortalBaseRoute(getActiveDemoUser(state), state.db.programs);
+  const { base: portalBase } = useStaffPortal();
   const [profile, setProfile] = React.useState<StudentProfile | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [note, setNote] = React.useState("");
@@ -69,9 +68,9 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
     }
   }, [studentId]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void load();
-  }, [load]);
+  }), [load]);
 
   const run = async (kind: "note" | "reminder", work: () => Promise<unknown>, done: string) => {
     setBusy(kind);

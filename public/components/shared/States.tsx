@@ -1,8 +1,11 @@
+"use client";
+
 import * as React from "react";
 import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -111,6 +114,7 @@ export function ErrorState({
   onRetry,
   className,
 }: ErrorStateProps) {
+  const { t } = useLanguage();
   return (
     <div
       role="alert"
@@ -133,7 +137,7 @@ export function ErrorState({
           className="mt-4"
         >
           <RefreshCw className="h-4 w-4" />
-          Try again
+          {t("Try again")}
         </Button>
       )}
     </div>

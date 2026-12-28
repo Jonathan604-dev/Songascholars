@@ -36,6 +36,7 @@ import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { learningService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
 
 interface MentorQuizAttempt {
   id: string;
@@ -96,24 +97,25 @@ export default function MentorAssessmentsPage() {
   const [quizFeedback, setQuizFeedback] = React.useState("");
   const [savingQuizGrade, setSavingQuizGrade] = React.useState(false);
 
+  const userId = user?.id;
   const loadQuizHub = React.useCallback(async () => {
-    if (!user?.id) return;
+    if (!userId) return;
     setLoadingHub(true);
     try {
       const hub = await liveCoordinatorApi.getAssessmentsHub<{
         quizAttempts?: MentorQuizAttempt[];
-      }>(user.id, true);
+      }>(userId, true);
       setQuizAttempts(hub.quizAttempts ?? []);
     } catch {
       // Keep existing list
     } finally {
       setLoadingHub(false);
     }
-  }, [user?.id]);
+  }, [userId]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void loadQuizHub();
-  }, [loadQuizHub]);
+  }), [loadQuizHub]);
 
   const handleGradeQuizAttempt = async (e: React.FormEvent) => {
     e.preventDefault();

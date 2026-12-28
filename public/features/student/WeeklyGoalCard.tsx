@@ -9,12 +9,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { studentProgressApi, type WeeklyGoal } from "@/lib/api/student-progress-api";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const MIN = 1;
 const MAX = 20;
 
 /** Stays hidden if goals are not installed or cannot be loaded: the dashboard works without it. */
 export function WeeklyGoalCard() {
+  const { t } = useLanguage();
   const [goal, setGoal] = React.useState<WeeklyGoal | null>(null);
   const [draft, setDraft] = React.useState<number | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -51,9 +53,9 @@ export function WeeklyGoalCard() {
     try {
       setGoal(await studentProgressApi.setGoal(value));
       setDraft(null);
-      toast.success("Weekly goal saved.");
+      toast.success(t("Weekly goal saved."));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save your goal.");
+      toast.error(err instanceof Error ? err.message : t("Could not save your goal."));
     } finally {
       setSaving(false);
     }
@@ -68,26 +70,26 @@ export function WeeklyGoalCard() {
         <div className="min-w-[220px] flex-1 space-y-2">
           <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
             {target === null
-              ? "Set a weekly goal"
+              ? t("Set a weekly goal")
               : reached
-                ? "You reached your goal this week"
-                : `${done} of ${target} lessons this week`}
+                ? t("You reached your goal this week")
+                : t("{0} of {1} lessons this week", done, target)}
           </h3>
           {target === null ? (
             <p className="text-sm text-[#64748B]">
-              Choose how many lessons you want to finish each week.
+              {t("Choose how many lessons you want to finish each week.")}
             </p>
           ) : (
             <>
               <Progress
                 value={Math.min(100, (done / target) * 100)}
-                aria-label={`${done} of ${target} lessons this week`}
+                aria-label={t("{0} of {1} lessons this week", done, target)}
               />
               <p className="text-xs text-[#64748B]">
                 {reached
-                  ? `${done} finished, your goal is ${target}.`
-                  : `${target - done} left before Sunday night.`}{" "}
-                Last week: {goal.completedLastWeek}.
+                  ? t("{0} finished, your goal is {1}.", done, target)
+                  : t("{0} left before Sunday night.", target - done)}{" "}
+                {t("Last week:")}{" "}{goal.completedLastWeek}.
               </p>
             </>
           )}
@@ -98,7 +100,7 @@ export function WeeklyGoalCard() {
               type="button"
               variant="outline"
               size="sm"
-              aria-label="Fewer lessons"
+              aria-label={t("Fewer lessons")}
               disabled={saving || value <= MIN}
               onClick={() => setDraft(value - 1)}
             >
@@ -108,30 +110,30 @@ export function WeeklyGoalCard() {
               aria-live="polite"
               className="min-w-[88px] text-center text-sm font-bold tabular-nums text-[#14265B] dark:text-slate-100"
             >
-              {value} {value === 1 ? "lesson" : "lessons"}
+              {value} {value === 1 ? t("lesson") : t("lessons")}
             </span>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              aria-label="More lessons"
+              aria-label={t("More lessons")}
               disabled={saving || value >= MAX}
               onClick={() => setDraft(value + 1)}
             >
               <Plus className="h-4 w-4" />
             </Button>
             <PrimaryButton type="button" size="sm" loading={saving} onClick={() => void save()}>
-              Save goal
+              {t("Save goal")}
             </PrimaryButton>
             {target !== null && (
               <SecondaryButton type="button" size="sm" onClick={() => setDraft(null)}>
-                Cancel
+                {t("Cancel")}
               </SecondaryButton>
             )}
           </div>
         ) : (
           <SecondaryButton type="button" size="sm" onClick={() => setDraft(target)}>
-            Change goal
+            {t("Change goal")}
           </SecondaryButton>
         )}
       </CardContent>

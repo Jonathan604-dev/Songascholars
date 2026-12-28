@@ -19,16 +19,38 @@
 | Coordinator | `/programs/coordinator/*` | as before |
 | Manager | coordinator workspace + budgets, evaluations, staff directory | decisions, enrolment, programs, cohorts, evaluations, certificates |
 | Content editor | `/cms/*`, `/media/library` | site copy, articles, events, opportunities, testimonials, newsletter, contact inbox |
-| Finance | `/finance/*` | transactions, approvals, budgets, products, sales |
+| Finance | `/finance/*` | transactions, receipts, approvals, budgets, products, sales |
 | Admin / Super admin | everything above + `/admin/*` | users, staff assignments, settings, permission matrix |
 
-**Not yet backed by the API in live mode** (the UI shows an error instead of pretending): adding media by URL (uploads go through presigned S3 in the editors), attaching receipts to transactions, creating program activities, editing existing cohorts, resending verification emails (users can use *Forgot password*). The activity *description* edit in Content → Programs is not stored (only status/planned year). Newsletter "send" is recorded and counted but no email is delivered.
+**Not yet backed by the API in live mode** (the UI shows an error instead of pretending): adding media by URL (uploads go through presigned S3 in the editors), creating program activities, editing existing cohorts, resending verification emails (users can use *Forgot password*). The activity *description* edit in Content → Programs is not stored (only status/planned year). Newsletters are emailed to active subscribers once SMTP is set, each with an unsubscribe link (`/unsubscribe`); the sender gets a notification with the result.
 
 **Before production:**
-- Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` and `FRONTEND_URL` in `bakend_api/.env`. Without SMTP, verification and reset emails are skipped (logged as warnings). Invited staff get a random password and set their own through *Forgot password*.
+- Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` and `FRONTEND_URL` in `bakend_api/.env`. Without SMTP, verification and reset emails are skipped (logged as warnings) and newsletters are refused. Unsubscribe links are signed with `JWT_ACCESS_SECRET`: changing it breaks the links in emails already sent. Invited staff get a random password and set their own through *Forgot password*.
 - `proxy.ts` and `DashboardRouteGuard` only gate navigation (the role cookie is client-set). Data is protected by the API (auth + RBAC on every route). Verifying the session in the proxy requires the API cookies to be readable by the frontend domain (shared parent domain).
 - The live database's `schema_migrations` contains migrations not in `bakend_api/sql/` (cover images, avatar URL, coordinator approvals). Keep new migrations idempotent and add the missing columns to a repo migration before provisioning a fresh database.
-- ~30 frontend unit tests still target the removed seed/mock data and fail; the backend has 2 long-standing failures (phase 3 RBAC scope, phase 7 learning). New live-integration tests are in `public/tests/unit/` (`staff-*`, `public-normalizers`, `live-application-adapter`) and `bakend_api/tests/` (`mail.service`, `mentor-workspace`).
+- All frontend and backend unit tests pass. New live-integration tests are in `public/tests/unit/` (`staff-*`, `public-normalizers`, `live-application-adapter`) and `bakend_api/tests/` (`mail.service`, `mentor-workspace`, `newsletter-receipts`, `socket-rooms`).
+
+---
+
+### Admin course tools and new student tools
+
+Needs database migration `bakend_api/sql/011_admin_courses_and_study_tools.sql` (`npm run db:migrate`). Until it runs, admins cannot change lessons, quizzes and assignments, video positions are not kept, and no reminders are sent before work is due. Everything else works.
+
+**Admin and super admin** (the same pages as a coordinator, for all programs):
+- Courses, quizzes and assignments, certificates, students who fall behind, learning reports, question bank, learning paths and the starting test.
+- A course can only open when it has a class and lessons. New courses start as a draft. An admin's own course goes live as soon as it passes this check.
+- **Add students**: paste a list or choose a CSV file, check it, then add up to 200 students to a class. Each student gets a link by email to choose a password.
+
+**Students:**
+- Videos continue where they stopped (YouTube, Vimeo and uploaded videos).
+- Reminders one day and three hours before an assignment or quiz closes.
+- Emails about application results, marks and certificates. They need the `SMTP_*` settings. Students can switch them off.
+- `/certificates` lets anyone check a certificate by code. Every certificate has a QR code that opens this page, so `NEXT_PUBLIC_SITE_URL` must be the real address.
+- Search inside lessons, courses that must be finished first, study streak and badges.
+- **Phone app**: the website can be installed, and lessons opened before can be read without internet. Videos, quizzes and files need internet. `public/sw.js` keeps only pages and program files; lessons are in the browser database and are deleted when the student signs out.
+- **Kinyarwanda**: Settings → Language changes all student pages. The words are in `lib/i18n/rw.ts` and **a native speaker must check them**. Show a text with `t("English text")`; without a translation it stays in English. Still in English on purpose: the application form, safety, consent and account-deletion texts, and the certificate. Lessons, notifications and emails are in the language they were written in.
+
+**Not built:** paying with mobile money. It needs a decision to charge for courses and an account with a payment provider.
 
 ---
 

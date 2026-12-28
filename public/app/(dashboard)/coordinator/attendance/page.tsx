@@ -48,6 +48,7 @@ import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 import { downloadAttendancePdf } from "@/lib/utils/pdf-export";
+import { runSoon } from "@/lib/utils/run-soon";
 
 type AttendanceStatus = "present" | "late" | "excused" | "absent";
 
@@ -110,16 +111,17 @@ export default function CoordinatorAttendancePage() {
   const [draftNotes, setDraftNotes] = React.useState<Record<string, string>>({});
   const [savingAttendance, setSavingAttendance] = React.useState(false);
 
+  const userId = user?.id;
   const syncWorkspace = React.useCallback(
     async (skipCache = false) => {
-      if (!user?.id) {
+      if (!userId) {
         setLoading(false);
         return;
       }
       if (skipCache) setRefreshing(true);
       try {
         const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-          user.id,
+          userId,
           skipCache
         );
         if (ws) {
@@ -157,12 +159,12 @@ export default function CoordinatorAttendancePage() {
         setRefreshing(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncWorkspace(true);
-  }, [syncWorkspace]);
+  }), [syncWorkspace]);
 
   React.useEffect(() => {
     const unsubscribe = subscribeCacheInvalidation((payload) => {

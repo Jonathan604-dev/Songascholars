@@ -18,6 +18,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 export interface CalendarItem {
   id: string;
@@ -38,6 +39,7 @@ export function CalendarView({
   onSelectItem,
   className,
 }: CalendarViewProps) {
+  const { t } = useLanguage();
   const [viewMode, setViewMode] = React.useState<"month" | "week">("month");
   const [cursorDate, setCursorDate] = React.useState<Date>(new Date());
   // The day that shows all its items, not only the first two.
@@ -77,7 +79,7 @@ export function CalendarView({
             type="button"
             variant="outline"
             size="sm"
-            aria-label="Previous period"
+            aria-label={t("Previous period")}
             onClick={() => move(-1)}
           >
             <ChevronLeft className="h-4 w-4" />
@@ -89,7 +91,7 @@ export function CalendarView({
             type="button"
             variant="outline"
             size="sm"
-            aria-label="Next period"
+            aria-label={t("Next period")}
             onClick={() => move(1)}
           >
             <ChevronRight className="h-4 w-4" />
@@ -100,7 +102,7 @@ export function CalendarView({
             size="sm"
             onClick={() => setCursorDate(new Date())}
           >
-            Today
+            {t("Today")}
           </Button>
         </div>
 
@@ -109,8 +111,8 @@ export function CalendarView({
           onValueChange={(v) => setViewMode(v as "month" | "week")}
         >
           <TabsList>
-            <TabsTrigger value="month">Month</TabsTrigger>
-            <TabsTrigger value="week">Week</TabsTrigger>
+            <TabsTrigger value="month">{t("Month")}</TabsTrigger>
+            <TabsTrigger value="week">{t("Week")}</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
@@ -118,7 +120,7 @@ export function CalendarView({
       <div className="grid grid-cols-7 gap-1 text-center text-xs font-bold text-[#64748B]">
         {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
           <div key={day} className="py-1">
-            {day}
+            {t(day)}
           </div>
         ))}
       </div>
@@ -179,7 +181,7 @@ export function CalendarView({
                     }
                     className="block px-1 text-left text-[10px] font-bold text-[#64748B] hover:underline"
                   >
-                    {openDay === day.toISOString() ? "Show less" : `+${dayItems.length - 2} more`}
+                    {openDay === day.toISOString() ? t("Show less") : t("+{0} more", dayItems.length - 2)}
                   </button>
                 )}
               </div>

@@ -52,6 +52,7 @@ import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate, slugify } from "@/lib/utils/formatters";
 import type { Event } from "@/types";
+import { runSoon } from "@/lib/utils/run-soon";
 
 interface LiveEventRegistration {
   id: string;
@@ -144,16 +145,17 @@ export default function CoordinatorEventsPage() {
   // Delete confirmation & quick-status state
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
+  const userId = user?.id;
   const syncWorkspace = React.useCallback(
     async (skipCache = false) => {
-      if (!user?.id) {
+      if (!userId) {
         setLoading(false);
         return;
       }
       if (skipCache) setRefreshing(true);
       try {
         const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-          user.id,
+          userId,
           skipCache
         );
         if (ws) {
@@ -182,12 +184,12 @@ export default function CoordinatorEventsPage() {
         setRefreshing(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncWorkspace(true);
-  }, [syncWorkspace]);
+  }), [syncWorkspace]);
 
   React.useEffect(() => {
     const unsubscribe = subscribeCacheInvalidation((payload) => {
@@ -198,11 +200,11 @@ export default function CoordinatorEventsPage() {
     return unsubscribe;
   }, [syncWorkspace]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!programId && scope.programs[0]?.id) {
       setProgramId(scope.programs[0].id);
     }
-  }, [programId, scope.programs]);
+  }), [programId, scope.programs]);
 
   const stats = React.useMemo(() => {
     let upcoming = 0;

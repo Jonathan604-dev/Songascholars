@@ -20,6 +20,7 @@ import {
   registerForPublicEvent,
   submitPublicContact,
   subscribeNewsletter,
+  unsubscribeNewsletterByToken,
 } from "../services/public.service.js";
 import { sendCachedJson } from "../utils/etag.js";
 
@@ -229,6 +230,18 @@ export async function subscribeNewsletterController(
   try {
     const result = await subscribeNewsletter(req.body);
     res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function unsubscribeNewsletterController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    res.json(await unsubscribeNewsletterByToken(req.body.token));
   } catch (err) {
     next(err);
   }

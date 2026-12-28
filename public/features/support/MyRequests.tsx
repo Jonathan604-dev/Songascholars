@@ -11,6 +11,7 @@ import { useDraft } from "@/features/student/useDraft";
 import { TicketMessages } from "@/features/support/TicketMessages";
 import { supportApi, type SupportStatus, type SupportTicket } from "@/lib/api/support-api";
 import { formatDate } from "@/lib/utils/formatters";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const STATUS_WORDS: Record<SupportStatus, string> = {
   new: "Waiting for an answer",
@@ -30,6 +31,7 @@ function Request({
   onToggle: () => void;
   onChanged: () => Promise<void>;
 }) {
+  const { t } = useLanguage();
   const draft = useDraft<string>(`support:${ticket.id}`);
   const [text, setText] = React.useState(() => draft.read() ?? "");
   const [busy, setBusy] = React.useState<"send" | "close" | null>(null);
@@ -46,7 +48,7 @@ function Request({
       await onChanged();
       toast.success(done);
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : "Please try again.");
+      toast.error(err instanceof Error && err.message ? err.message : t("Please try again."));
     } finally {
       setBusy(null);
     }
@@ -65,10 +67,10 @@ function Request({
           <span className="flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
             <StatusBadge
               status={ticket.status}
-              labelOverride={STATUS_WORDS[ticket.status]}
+              labelOverride={t(STATUS_WORDS[ticket.status])}
               className="normal-case"
             />
-            Sent {formatDate(ticket.createdAt)}
+            {t("Sent")}{" "}{formatDate(ticket.createdAt)}
           </span>
         </span>
         <ChevronDown
@@ -77,7 +79,7 @@ function Request({
       </button>
       {open && (
         <CardContent className="space-y-4 border-t border-[#E5E7EB] pt-4">
-          <TicketMessages ticket={ticket} side="learner" learnerName="You" />
+          <TicketMessages ticket={ticket} side="learner" learnerName={t("You")} />
           {answered ? (
             <form
               onSubmit={(e) => {
@@ -96,11 +98,11 @@ function Request({
                   setText(e.target.value);
                   draft.write(e.target.value || null);
                 }}
-                aria-label="Write back"
+                aria-label={t("Write back")}
                 placeholder={
                   ticket.status === "closed"
-                    ? "Still a problem? Write to us again..."
-                    : "Write back..."
+                    ? t("Still a problem? Write to us again...")
+                    : t("Write back...")
                 }
               />
               <div className="flex flex-wrap gap-2">
@@ -111,14 +113,14 @@ function Request({
                   disabled={!text.trim() || busy !== null}
                 >
                   <Send className="h-4 w-4" />
-                  <span>Send</span>
+                  <span>{t("Send")}</span>
                 </PrimaryButton>
               </div>
             </form>
           ) : (
             ticket.status !== "closed" && (
               <p className="text-sm text-[#64748B]">
-                The Songa team has your message. The answer will show here.
+                {t("The Songa team has your message. The answer will show here.")}
               </p>
             )
           )}
@@ -132,7 +134,7 @@ function Request({
                 void run("close", () => supportApi.close(ticket.id), "Good! We closed this request.")
               }
             >
-              My problem is solved
+              {t("My problem is solved")}
             </SecondaryButton>
           )}
         </CardContent>

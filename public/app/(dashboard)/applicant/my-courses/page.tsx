@@ -33,12 +33,14 @@ import {
 } from "@/features/student/learner-data";
 import { ReviewCourseButton } from "@/features/community/CourseReviewParts";
 import { useMyCommunity } from "@/features/community/useMyCommunity";
+import { LessonSearch } from "@/features/student/LessonSearch";
 import { MyCourseCard, NextForYou } from "@/features/student/MyCourseCard";
 import {
   useStudentWorkspace,
   type StudentEnrolledCourse,
 } from "@/features/student/useStudentWorkspace";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 type CourseTab = "all" | CourseStage;
 
@@ -81,6 +83,7 @@ function MyCoursesSkeleton() {
 }
 
 export default function ApplicantMyCoursesPage() {
+  const { t } = useLanguage();
   const { data, loading, error, reload } = useStudentWorkspace();
   const community = useMyCommunity();
   const [activeTab, setActiveTab] = React.useState<CourseTab>("all");
@@ -170,13 +173,13 @@ export default function ApplicantMyCoursesPage() {
 
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="My Courses">
+      <DashboardShell role="applicant" pageTitle={t("My Courses")}>
         {loading && !data ? (
           <MyCoursesSkeleton />
         ) : !data ? (
           <ErrorState
-            title="Could not load your courses"
-            message={error ?? "Check your internet and try again."}
+            title={t("Could not load your courses")}
+            message={t(error ?? "Check your internet and try again.")}
             onRetry={() => void reload(true)}
           />
         ) : (
@@ -184,12 +187,12 @@ export default function ApplicantMyCoursesPage() {
             {/* Header Row */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-[#64748B] dark:text-slate-400">
-                Open a course to go on with your lessons.
+                {t("Open a course to go on with your lessons.")}
               </p>
               <SecondaryButton size="sm" asChild>
                 <Link href="/applicant/courses" className="gap-1.5">
                   <Compass className="h-4 w-4 text-[#EF863E]" />
-                  <span>Browse Courses</span>
+                  <span>{t("Browse Courses")}</span>
                 </Link>
               </SecondaryButton>
             </div>
@@ -206,7 +209,7 @@ export default function ApplicantMyCoursesPage() {
                     <CardContent className="p-4 space-y-1.5">
                       <div className="flex items-center justify-between gap-2 *:last:shrink-0">
                         <span className="text-[11px] font-semibold sm:uppercase sm:tracking-wide text-[#64748B] dark:text-slate-400">
-                          {kpi.label}
+                          {t(kpi.label)}
                         </span>
                         <Icon className="h-4 w-4 text-[#EF863E]" />
                       </div>
@@ -225,7 +228,7 @@ export default function ApplicantMyCoursesPage() {
                 <CardContent className="p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-[#14265B] dark:text-slate-100">
-                      Overall Progress
+                      {t("Overall Progress")}
                     </span>
                     <span className="text-sm font-bold text-[#14265B] dark:text-[#EF863E]">
                       {data?.stats?.averageProgressPercent ?? 0}%
@@ -241,10 +244,12 @@ export default function ApplicantMyCoursesPage() {
 
             <NextForYou courses={courses} />
 
+            {data.materials.length > 0 && <LessonSearch data={data} />}
+
             {waiting.length > 0 && (
               <section className="space-y-3">
                 <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                  Courses I applied for
+                  {t("Courses I applied for")}
                 </h2>
                 {waiting.map((application) => (
                   <Card key={application.id}>
@@ -257,12 +262,12 @@ export default function ApplicantMyCoursesPage() {
                           <StatusBadge status={application.status} />
                         </div>
                         <p className="text-sm text-[#64748B] dark:text-slate-400">
-                          {messageFor(application)}
+                          {t(messageFor(application))}
                         </p>
                       </div>
                       <SecondaryButton size="sm" asChild>
                         <Link href={applicationHref(application)}>
-                          {applicationAction(application)}
+                          {t(applicationAction(application))}
                         </Link>
                       </SecondaryButton>
                     </CardContent>
@@ -279,16 +284,16 @@ export default function ApplicantMyCoursesPage() {
                     <GraduationCap className="h-6 w-6" />
                   </div>
                   <h3 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                    You have no course yet
+                    {t("You have no course yet")}
                   </h3>
                   <p className="mt-1 max-w-md text-sm text-[#64748B] dark:text-slate-400">
-                    Choose a course and apply. When you get a place, it will show here.
+                    {t("Choose a course and apply. When you get a place, it will show here.")}
                   </p>
                   <div className="mt-4">
                     <PrimaryButton size="sm" asChild>
                       <Link href="/applicant/courses" className="gap-1.5">
                         <Compass className="h-4 w-4" />
-                        <span>Browse Courses</span>
+                        <span>{t("Browse Courses")}</span>
                       </Link>
                     </PrimaryButton>
                   </div>
@@ -314,7 +319,7 @@ export default function ApplicantMyCoursesPage() {
                               : "bg-white dark:bg-slate-900 border border-[#E5E7EB] dark:border-slate-700 text-[#14265B] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                           )}
                         >
-                          <span>{tab.label}</span>
+                          <span>{t(tab.label)}</span>
                           <span
                             className={cn(
                               "rounded-full px-1.5 py-0.5 text-[10px]",
@@ -335,8 +340,8 @@ export default function ApplicantMyCoursesPage() {
                     <Input
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      aria-label="Search my courses"
-                      placeholder="Search my courses..."
+                      aria-label={t("Search my courses")}
+                      placeholder={t("Search my courses...")}
                       className="pl-9 h-9 text-xs bg-white dark:bg-slate-900"
                     />
                   </div>
@@ -346,7 +351,7 @@ export default function ApplicantMyCoursesPage() {
                 {shownCourses.length === 0 ? (
                   <Card>
                     <CardContent className="py-10 text-center text-sm text-[#64748B] dark:text-slate-400">
-                      No course matches.
+                      {t("No course matches.")}
                     </CardContent>
                   </Card>
                 ) : (

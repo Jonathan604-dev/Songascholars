@@ -20,6 +20,7 @@ import { supportApi } from "@/lib/api/support-api";
 import { brandConfig } from "@/lib/config/brand.config";
 import { useLive } from "@/lib/realtime/useLive";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const LEARNING_TIPS = [
   'When you finish a lesson, press "I finished this lesson" so the next one opens.',
@@ -34,6 +35,7 @@ interface RequestDraft {
 const EMPTY: RequestDraft = { subject: "", message: "" };
 
 function AskForHelp({ onSent }: { onSent: (id: string) => Promise<void> }) {
+  const { t } = useLanguage();
   const draft = useDraft<RequestDraft>("support:new");
   const [form, setForm] = React.useState<RequestDraft>(() => draft.read() ?? EMPTY);
   const [problems, setProblems] = React.useState<Partial<RequestDraft>>({});
@@ -61,11 +63,11 @@ function AskForHelp({ onSent }: { onSent: (id: string) => Promise<void> }) {
       const { ticketId } = await supportApi.create({ subject, message });
       setForm(EMPTY);
       draft.write(null);
-      toast.success("Sent. The Songa team will answer you here.");
+      toast.success(t("Sent. The Songa team will answer you here."));
       await onSent(ticketId);
     } catch (err) {
       toast.error(
-        err instanceof Error && err.message ? err.message : "Could not send. Please try again."
+        err instanceof Error && err.message ? err.message : t("Could not send. Please try again.")
       );
     } finally {
       setSending(false);
@@ -75,32 +77,32 @@ function AskForHelp({ onSent }: { onSent: (id: string) => Promise<void> }) {
   return (
     <Card className="h-fit border-t-4 border-t-[#EF863E]">
       <CardHeader>
-        <CardTitle className="text-lg text-[#14265B]">Ask for help</CardTitle>
+        <CardTitle className="text-lg text-[#14265B]">{t("Ask for help")}</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="space-y-4" noValidate>
-          <FormField id="sup-subj" label="What is the problem?" required error={problems.subject}>
+          <FormField id="sup-subj" label={t("What is the problem?")} required error={problems.subject}>
             <Input
               id="sup-subj"
               maxLength={200}
-              placeholder="For example: a video does not play"
+              placeholder={t("For example: a video does not play")}
               value={form.subject}
               onChange={(e) => change({ subject: e.target.value })}
             />
           </FormField>
-          <FormField id="sup-msg" label="Tell us what happened" required error={problems.message}>
+          <FormField id="sup-msg" label={t("Tell us what happened")} required error={problems.message}>
             <Textarea
               id="sup-msg"
               rows={5}
               maxLength={4000}
-              placeholder="Which page or lesson? What did you see?"
+              placeholder={t("Which page or lesson? What did you see?")}
               value={form.message}
               onChange={(e) => change({ message: e.target.value })}
             />
           </FormField>
           <PrimaryButton type="submit" size="sm" loading={sending}>
             <Send className="h-4 w-4" />
-            <span>Send</span>
+            <span>{t("Send")}</span>
           </PrimaryButton>
         </form>
       </CardContent>
@@ -109,6 +111,7 @@ function AskForHelp({ onSent }: { onSent: (id: string) => Promise<void> }) {
 }
 
 function SupportContent() {
+  const { t } = useLanguage();
   const user = getActiveDemoUser(useDemoStore());
   const router = useRouter();
   const openId = useSearchParams().get("request");
@@ -136,7 +139,7 @@ function SupportContent() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg text-[#14265B]">
               <Headphones className="h-5 w-5 text-[#EF863E]" />
-              <span>Tips</span>
+              <span>{t("Tips")}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-[#1E293B]">
@@ -144,15 +147,15 @@ function SupportContent() {
               {LEARNING_TIPS.map((tip) => (
                 <li key={tip} className="flex items-start gap-2.5">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#EF863E]" />
-                  <span>{tip}</span>
+                  <span>{t(tip)}</span>
                 </li>
               ))}
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#EF863E]" />
                 <span>
-                  A question about a lesson?{" "}
+                  {t("A question about a lesson?")}{" "}
                   <Link href="/applicant/messages" className="font-bold underline">
-                    Write to your teacher
+                    {t("Write to your teacher")}
                   </Link>
                   .
                 </span>
@@ -160,7 +163,7 @@ function SupportContent() {
               <li className="flex items-start gap-2.5">
                 <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#C26227]" />
                 <span className="min-w-0 break-words">
-                  You can also email us:{" "}
+                  {t("You can also email us:")}{" "}
                   <a href={`mailto:${brandConfig.email}`} className="font-bold underline">
                     {brandConfig.email}
                   </a>
@@ -172,11 +175,11 @@ function SupportContent() {
       </div>
 
       <section className="space-y-3">
-        <h2 className="font-serif text-xl font-bold text-[#14265B]">My requests</h2>
+        <h2 className="font-serif text-xl font-bold text-[#14265B]">{t("My requests")}</h2>
         {data === null && error ? (
           <ErrorState
-            title="Could not load your requests"
-            message={error}
+            title={t("Could not load your requests")}
+            message={t(error)}
             onRetry={() => void reload(true)}
           />
         ) : data === null ? (
@@ -186,8 +189,8 @@ function SupportContent() {
           </div>
         ) : data.length === 0 ? (
           <EmptyState
-            title="No requests yet"
-            description="When you ask for help, your question and our answer show here."
+            title={t("No requests yet")}
+            description={t("When you ask for help, your question and our answer show here.")}
           />
         ) : (
           <MyRequests
@@ -203,9 +206,10 @@ function SupportContent() {
 }
 
 export default function ApplicantSupportPage() {
+  const { t } = useLanguage();
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle="Support">
+      <DashboardShell role="applicant" pageTitle={t("Support")}>
         <React.Suspense>
           <SupportContent />
         </React.Suspense>

@@ -38,6 +38,8 @@ import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const LEVEL_LABEL = { beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" };
 
@@ -64,10 +66,14 @@ function useMyGuidance() {
     [userId]
   );
   React.useEffect(() => {
-    void load();
-    return subscribeCacheInvalidation((event) => {
+    const cancelFirst = runSoon(() => void load());
+    const stop = subscribeCacheInvalidation((event) => {
       if (event.entity === "learning" || event.entity === "opportunities") void load(true);
     });
+    return () => {
+      cancelFirst();
+      stop();
+    };
   }, [load]);
   return { guidance, failed, load };
 }
@@ -87,12 +93,13 @@ function CourseAction({
   label: ReturnType<typeof useCourseEnrollment>["actionLabel"];
   primary: boolean;
 }) {
+  const { t } = useLanguage();
   const Action = primary ? PrimaryButton : SecondaryButton;
   const joined = data.enrolledCourses.find((c) => c.courseId === course.id);
   if (joined) {
     return joined.accessExpired && isCourseFinished(joined) ? null : (
       <Action size="sm" asChild>
-        <Link href={courseHref(joined)}>{courseButtonLabel(joined)}</Link>
+        <Link href={courseHref(joined)}>{t(courseButtonLabel(joined))}</Link>
       </Action>
     );
   }
@@ -101,7 +108,7 @@ function CourseAction({
   const block = currentApplication(data.applications, course.id) ? null : joinBlock(catalogCourse);
   if (block) {
     return (
-      <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">{block.reason}</span>
+      <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">{t(block.reason)}</span>
     );
   }
   return (
@@ -118,6 +125,7 @@ function CourseAction({
 }
 
 export function LearningPathsSection({ data, reload }: SectionProps) {
+  const { t } = useLanguage();
   const { guidance, failed, load } = useMyGuidance();
   const { startCourse, actionLabel, enrollingId, confirmationDialog } = useCourseEnrollment(
     data,
@@ -128,10 +136,10 @@ export function LearningPathsSection({ data, reload }: SectionProps) {
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
           <p className="text-sm text-[#64748B] dark:text-slate-400">
-            Could not load the paths we suggest.
+            {t("Could not load the paths we suggest.")}
           </p>
           <SecondaryButton type="button" size="sm" onClick={() => void load(true)}>
-            Try again
+            {t("Try again")}
           </SecondaryButton>
         </CardContent>
       </Card>
@@ -144,7 +152,7 @@ export function LearningPathsSection({ data, reload }: SectionProps) {
   return (
     <section className="space-y-4">
       <h2 className="font-serif text-xl font-bold text-[#14265B] dark:text-slate-100">
-        Paths we suggest
+        {t("Paths we suggest")}
       </h2>
       {guidance.paths.map((path) => {
         const joinedOf = (id: string) => data.enrolledCourses.find((c) => c.courseId === id);
@@ -165,11 +173,11 @@ export function LearningPathsSection({ data, reload }: SectionProps) {
                   <p className="text-sm text-[#475569] dark:text-slate-300">{path.description}</p>
                 )}
                 <p className="text-xs text-[#64748B]">
-                  {path.programName} · {done} of {countLabel(path.courses.length, "course")} finished
+                  {path.programName} · {done}{" "}{t("of")}{" "}{t(countLabel(path.courses.length, "course"))}{" "}{t("finished")}
                 </p>
                 <Progress
                   value={Math.round((done / path.courses.length) * 100)}
-                  aria-label={`Courses finished in ${path.title}`}
+                  aria-label={t("Courses finished in {0}", path.title)}
                 />
               </div>
               <ol className="space-y-2">
@@ -202,10 +210,10 @@ export function LearningPathsSection({ data, reload }: SectionProps) {
                           {i + 1}. {course.title}
                         </p>
                         <p className="text-xs text-[#64748B]">
-                          {LEVEL_LABEL[course.level]}
-                          {joined && !finished && ` · ${joined.progressPercent}% of lessons done`}
-                          {finished && " · Finished"}
-                          {isNext && " · Take this one next"}
+                          {t(LEVEL_LABEL[course.level])}
+                          {joined && !finished && t(" · {0}% of lessons done", joined.progressPercent)}
+                          {finished && t(" · Finished")}
+                          {isNext && t(" · Take this one next")}
                         </p>
                       </div>
                       <CourseAction
@@ -230,6 +238,7 @@ export function LearningPathsSection({ data, reload }: SectionProps) {
 }
 
 export function StartingTestCards({ data, reload }: SectionProps) {
+  const { t } = useLanguage();
   const { guidance, load } = useMyGuidance();
   const [openTest, setOpenTest] = React.useState<{ programId: string; title: string } | null>(null);
   const [now] = React.useState(() => Date.now());
@@ -251,24 +260,22 @@ export function StartingTestCards({ data, reload }: SectionProps) {
                 <Compass className="h-8 w-8 shrink-0 text-[#EF863E]" />
                 <div className="min-w-[200px] flex-1 space-y-1">
                   <h2 className="font-serif text-lg font-bold text-[#14265B] dark:text-slate-100">
-                    {result ? `Your level: ${LEVEL_LABEL[result.level]}` : test.title}
+                    {result ? t("Your level: {0}", LEVEL_LABEL[result.level]) : test.title}
                   </h2>
                   <p className="text-sm text-[#64748B]">
                     {result
-                      ? `${test.programName}, ${result.percent}% on ${formatDate(result.takenAt)}.${
-                          canTake ? "" : ` You can try again on ${formatDate(result.retakeAt)}.`
-                        }`
-                      : `Not sure where to begin in ${test.programName}? Answer ${test.questionCount} questions and we suggest courses for you.`}
+                      ? t("{0}, {1}% on {2}.{3}", test.programName, result.percent, formatDate(result.takenAt), canTake ? "" : ` You can try again on ${formatDate(result.retakeAt)}.`)
+                      : t("Not sure where to begin in {0}? Answer {1} questions and we suggest courses for you.", test.programName, test.questionCount)}
                   </p>
                 </div>
                 {canTake &&
                   (result ? (
                     <SecondaryButton type="button" size="sm" onClick={() => setOpenTest(test)}>
-                      Take it again
+                      {t("Take it again")}
                     </SecondaryButton>
                   ) : (
                     <PrimaryButton type="button" size="sm" onClick={() => setOpenTest(test)}>
-                      Take the test
+                      {t("Take the test")}
                     </PrimaryButton>
                   ))}
               </div>
@@ -283,7 +290,7 @@ export function StartingTestCards({ data, reload }: SectionProps) {
                         <div className="min-w-0 flex-1">
                           <p className="flex flex-wrap items-center gap-2 font-semibold text-[#14265B] dark:text-slate-100">
                             {course.title}
-                            <Badge variant="outline">{LEVEL_LABEL[course.level]}</Badge>
+                            <Badge variant="outline">{t(LEVEL_LABEL[course.level])}</Badge>
                           </p>
                           <p className="line-clamp-2 text-xs text-[#64748B]">{course.summary}</p>
                         </div>
@@ -300,7 +307,7 @@ export function StartingTestCards({ data, reload }: SectionProps) {
                   </ul>
                 ) : (
                   <p className="text-sm text-[#64748B]">
-                    No open course to suggest right now. Please check again later.
+                    {t("No open course to suggest right now. Please check again later.")}
                   </p>
                 ))}
             </CardContent>
@@ -313,7 +320,7 @@ export function StartingTestCards({ data, reload }: SectionProps) {
           <DialogHeader>
             <DialogTitle>{openTest?.title}</DialogTitle>
             <DialogDescription>
-              Answer what you can and skip what you do not know. This test does not affect any grade.
+              {t("Answer what you can and skip what you do not know. This test does not affect any grade.")}
             </DialogDescription>
           </DialogHeader>
           {openTest && (
@@ -338,6 +345,7 @@ function TestForm({
   onSent: () => Promise<void>;
   onClose: () => void;
 }) {
+  const { t } = useLanguage();
   const [outcome, setOutcome] = React.useState<PlacementOutcome | null>(null);
   const [questions, setQuestions] = React.useState<StudentQuizQuestion[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -364,16 +372,16 @@ function TestForm({
       <div className="space-y-4">
         <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 dark:border-slate-700 dark:bg-slate-900">
           <p className="font-bold text-[#14265B] dark:text-slate-100">
-            Your level is {LEVEL_LABEL[outcome.level]}
+            {t("Your level is")}{" "}{t(LEVEL_LABEL[outcome.level])}
           </p>
           <p className="text-sm text-[#475569] dark:text-slate-300">
-            You got {outcome.score} of {countLabel(outcome.maxScore, "mark")} ({outcome.percent}%).
+            {t("You got")}{" "}{outcome.score}{" "}{t("of")}{" "}{t(countLabel(outcome.maxScore, "mark"))} ({outcome.percent}%).
           </p>
         </div>
         <QuizReviewList entries={outcome.review} showGuide />
         <DialogFooter>
           <PrimaryButton type="button" onClick={onClose}>
-            Done
+            {t("Done")}
           </PrimaryButton>
         </DialogFooter>
       </div>
@@ -382,7 +390,7 @@ function TestForm({
   if (error) {
     return (
       <p role="alert" className="py-6 text-center text-sm text-[#B91C1C]">
-        {error}
+        {t(error)}
       </p>
     );
   }
@@ -402,7 +410,7 @@ function TestForm({
       setOutcome(await guidanceApi.submitTest(programId, answers));
       await onSent();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not send your answers.");
+      toast.error(err instanceof Error ? err.message : t("Could not send your answers."));
     } finally {
       setSending(false);
     }
@@ -421,14 +429,14 @@ function TestForm({
       ))}
       <DialogFooter>
         <SecondaryButton type="button" onClick={onClose}>
-          Cancel
+          {t("Cancel")}
         </SecondaryButton>
         <PrimaryButton
           type="submit"
           loading={sending}
           disabled={Object.keys(answers).length === 0}
         >
-          See my level
+          {t("See my level")}
         </PrimaryButton>
       </DialogFooter>
     </form>

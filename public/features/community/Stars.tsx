@@ -3,12 +3,14 @@
 import * as React from "react";
 import { Star } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/useLanguage";
 
 const WORDS = ["Bad", "Not so good", "Okay", "Good", "Very good"];
 
 export function Stars({ value, className }: { value: number; className?: string }) {
+  const { t } = useLanguage();
   return (
-    <span role="img" aria-label={`${value} of 5 stars`} className={cn("inline-flex", className)}>
+    <span role="img" aria-label={t("{0} of 5 stars", value)} className={cn("inline-flex", className)}>
       {WORDS.map((word, i) => (
         <Star
           key={word}
@@ -31,10 +33,11 @@ export function StarPicker({
   value: number;
   onChange: (value: number) => void;
 }) {
+  const { t } = useLanguage();
   const name = React.useId();
   return (
     <fieldset className="space-y-1.5">
-      <legend className="text-sm font-semibold text-[#14265B] dark:text-slate-100">{label}</legend>
+      <legend className="text-sm font-semibold text-[#14265B] dark:text-slate-100">{t(label)}</legend>
       <div className="flex items-center gap-1">
         {WORDS.map((word, i) => (
           <label
@@ -47,7 +50,7 @@ export function StarPicker({
               value={i + 1}
               checked={value === i + 1}
               onChange={() => onChange(i + 1)}
-              aria-label={`${i + 1} of 5: ${word}`}
+              aria-label={t("{0} of 5: {1}", i + 1, word)}
               className="sr-only"
             />
             <Star
@@ -59,7 +62,7 @@ export function StarPicker({
           </label>
         ))}
         <span className="ml-2 text-sm text-[#64748B] dark:text-slate-400">
-          {WORDS[value - 1] ?? "Choose"}
+          {t(WORDS[value - 1] ?? "Choose")}
         </span>
       </div>
     </fieldset>

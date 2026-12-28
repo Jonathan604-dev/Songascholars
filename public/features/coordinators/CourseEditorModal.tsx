@@ -69,11 +69,13 @@ import {
   uploadCourseFile,
 } from "@/lib/api/course-upload";
 import { invalidateEntityCache } from "@/lib/cache/idb-cache";
+import { RequiredCoursesPicker } from "@/features/coordinators/RequiredCoursesPicker";
 import { canPublishCourses } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { slugify, kigaliEndOfDayIso, toKigaliDateInput } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
 import type { Program, ProgramActivity, Cohort } from "@/types";
+import { runSoon } from "@/lib/utils/run-soon";
 
 export interface ManagedCourseRecord {
   id: string;
@@ -249,6 +251,11 @@ function createLimiter(limit: number) {
 }
 
 /** Stable fingerprint of a draft item (ignores transient upload state). */
+/** A different number each time, for the temporary ids of generated parts. */
+function newIdBase(): number {
+  return Date.now();
+}
+
 function draftSignature(item: unknown, order: number): string {
   return `${order}|${JSON.stringify(item, (key, value) =>
     /^(uploading|upload|attachmentProgress)/i.test(key) ? undefined : value
@@ -328,6 +335,7 @@ export function CourseEditorModal({
   const [objectivesText, setObjectivesText] = React.useState("");
   const [skillsText, setSkillsText] = React.useState("");
   const [prerequisitesText, setPrerequisitesText] = React.useState("");
+  const [requiredCourseIds, setRequiredCourseIds] = React.useState<string[]>([]);
   const [requirementsText, setRequirementsText] = React.useState("");
   const [eligibilityText, setEligibilityText] = React.useState("");
   const [benefitsText, setBenefitsText] = React.useState("");
@@ -443,7 +451,7 @@ export function CourseEditorModal({
 
   const initializedKeyRef = React.useRef<string | null>(null);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!open) {
       initializedKeyRef.current = null;
       return;
@@ -488,6 +496,9 @@ export function CourseEditorModal({
           : ""
       );
       setSkillsText(Array.isArray(meta.skills) ? meta.skills.join(", ") : "");
+      setRequiredCourseIds(
+        Array.isArray(meta.requiredCourseIds) ? meta.requiredCourseIds.map(String) : []
+      );
       setPrerequisitesText(
         Array.isArray(meta.prerequisites) ? meta.prerequisites.join("\n") : ""
       );
@@ -898,6 +909,7 @@ export function CourseEditorModal({
       setObjectivesText("");
       setSkillsText("");
       setPrerequisitesText("");
+      setRequiredCourseIds([]);
       setRequirementsText("");
       setEligibilityText("");
       setBenefitsText("");
@@ -939,7 +951,7 @@ export function CourseEditorModal({
       setDraftQuizzes([]);
       setDraftAssignments([]);
     }
-  }, [open, editingCourse, activities, activityId]);
+  }), [open, editingCourse, activities, activityId]);
 
   const readSyllabusText = async (file: File): Promise<string> => {
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -1475,7 +1487,7 @@ export function CourseEditorModal({
         chapterTitle: linkedChap?.title || qz.title.trim() || "Module 1",
         questionCount: 4,
       });
-      const nowMs = Date.now();
+      const nowMs = newIdBase();
       const added: DraftQuizQuestion[] = (res.questions ?? []).map((qq, idx) => ({
         id: `ai-q-${nowMs}-${idx}`,
         type: qq.type || "multiple_choice",
@@ -1730,6 +1742,7 @@ export function CourseEditorModal({
         learningObjectives: splitLinesOnly(objectivesText),
         skills: splitLines(skillsText),
         prerequisites: splitLinesOnly(prerequisitesText),
+        requiredCourseIds,
         requirements: splitLinesOnly(requirementsText),
         eligibility: splitLinesOnly(eligibilityText),
         benefits: splitLinesOnly(benefitsText),
@@ -2577,6 +2590,12 @@ export function CourseEditorModal({
                   />
                 </FormField>
               </div>
+
+              <RequiredCoursesPicker
+                courseId={editingCourse?.id}
+                value={requiredCourseIds}
+                onChange={setRequiredCourseIds}
+              />
 
               <div className="rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 overflow-hidden">
                 <button

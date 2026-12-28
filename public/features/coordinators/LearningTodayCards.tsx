@@ -22,6 +22,7 @@ import {
   subscribeLiveNotifications,
   subscribeStaffActivity,
 } from "@/lib/realtime/socket-client";
+import { runSoon } from "@/lib/utils/run-soon";
 
 /** Groups changes that arrive together into one request. */
 const SETTLE_MS = 1_000;
@@ -57,7 +58,7 @@ function useStaffDashboard() {
     const whenVisible = () => {
       if (document.visibilityState === "visible") soon();
     };
-    void load();
+    const cancelFirst = runSoon(() => void load());
     const socket = connectRealtimeSocket();
     socket.on("connect", soon);
     const stop = [
@@ -69,6 +70,7 @@ function useStaffDashboard() {
     document.addEventListener("visibilitychange", whenVisible);
     return () => {
       latest.current += 1;
+      cancelFirst();
       if (timer) clearTimeout(timer);
       clearInterval(interval);
       document.removeEventListener("visibilitychange", whenVisible);

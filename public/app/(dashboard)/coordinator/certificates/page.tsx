@@ -19,8 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
-import { DashboardShell } from "@/components/layout/DashboardShell";
+import { CertificateQr } from "@/components/shared/CertificateQr";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,6 +48,8 @@ import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/formatters";
 import { downloadCertificatePdf } from "@/lib/utils/pdf-export";
+import { runSoon } from "@/lib/utils/run-soon";
+import { StaffPage } from "@/features/coordinators/staff-portal";
 
 interface CertificateQueueItem {
   enrollmentId: string;
@@ -103,9 +104,10 @@ export default function CoordinatorCertificatesPage() {
     null
   );
 
+  const userId = user?.id;
   const loadQueue = React.useCallback(
     async (forceFresh = false) => {
-      if (!user?.id) {
+      if (!userId) {
         setLoading(false);
         return;
       }
@@ -113,7 +115,7 @@ export default function CoordinatorCertificatesPage() {
       try {
         const res =
           await liveCoordinatorApi.listCertificatesQueue<CertificateQueueResponse>(
-            user.id,
+            userId,
             forceFresh
           );
         setData(res);
@@ -127,12 +129,12 @@ export default function CoordinatorCertificatesPage() {
         setLoading(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void loadQueue(true);
-  }, [loadQueue]);
+  }), [loadQueue]);
 
   // Silent background Socket.IO real-time sync
   React.useEffect(() => {
@@ -273,8 +275,7 @@ export default function CoordinatorCertificatesPage() {
   ];
 
   return (
-    <DashboardRouteGuard allowedRole="coordinator">
-      <DashboardShell role="coordinator" pageTitle="Certificates">
+    <StaffPage title="Certificates">
         {loading && !data ? (
           <div className="space-y-6" aria-busy="true">
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -618,6 +619,12 @@ export default function CoordinatorCertificatesPage() {
                     </div>
                   </div>
 
+                  {previewItem.verificationCode && (
+                    <CertificateQr
+                      code={previewItem.verificationCode}
+                      className="mx-auto h-28 w-28"
+                    />
+                  )}
                   <p className="pt-2 text-[11px] font-mono text-slate-500">
                     Verification ID: {previewItem.verificationCode}
                   </p>
@@ -649,7 +656,6 @@ export default function CoordinatorCertificatesPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      </DashboardShell>
-    </DashboardRouteGuard>
+      </StaffPage>
   );
 }

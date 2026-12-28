@@ -1,7 +1,8 @@
-// Reminds students about live classes: one day before and one hour before.
+// Reminds students about live classes (one day and one hour before) and about work that is due.
 import { getPool, type QueryExecutor } from "../config/database.js";
 import { logger } from "../utils/logger.js";
 import { orIfNotInstalled } from "../utils/missing-table.js";
+import { sendDueWorkReminders } from "./due-reminders.service.js";
 import { classStartSql } from "./live-class-data.js";
 import { notifyUsers } from "./notifications.service.js";
 
@@ -96,7 +97,9 @@ async function run(): Promise<void> {
   let delay = MAX_SLEEP_MS;
   try {
     const query: Query = (text, params) => getPool().query(text, params ? [...params] : undefined);
-    // Does nothing until sql/008_live_classes.sql is applied.
+    // Each part does nothing until its SQL file (011 and 008) is applied.
+    const work = await orIfNotInstalled(sendDueWorkReminders(query), 0);
+    if (work) logger.info({ items: work }, "Sent reminders for work that is due");
     const sent = await orIfNotInstalled(sendDueClassReminders(query), null);
     if (sent !== null) delay = await nextReminderDelay(query);
     if (sent) logger.info({ classes: sent }, "Sent live class reminders");

@@ -3,8 +3,17 @@ import { getPool, type QueryExecutor } from "../config/database.js";
 import { DEFAULT_PUBLIC_SITE_CONTENT } from "../db/seed-data.js";
 import { SOCKET_EVENTS } from "../sockets/events.js";
 import type { AuthenticatedRequestUser } from "../types/index.js";
-import { ForbiddenError, NotFoundError, ValidationError } from "../utils/errors.js";
+import {
+  AppError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../utils/errors.js";
+import { logger } from "../utils/logger.js";
 import { cacheService } from "./cache.service.js";
+import { isMailConfigured, sendNewsletterEmail, type NewsletterContent } from "./mail.service.js";
+import { notifyUsers } from "./notifications.service.js";
 import { realtimeService } from "./realtime.service.js";
 import { announceContactMessageChange } from "./support.service.js";
 
@@ -587,25 +596,88 @@ export async function unsubscribeNewsletterSubscriber(subscriberId: string) {
   return res.rows[0];
 }
 
+const NEWSLETTER_BATCH = 5;
+/** One newsletter at a time, so a second click never sends it twice. */
+let newsletterSending = false;
+
+/** Starts sending and returns at once; the sender gets a notification with the result. */
 export async function sendNewsletterCampaign(
   user: AuthenticatedRequestUser,
-  input: { subject: string; body: string }
+  input: NewsletterContent
 ) {
-  const query = getQuery();
-  const countRes = await query<{ count: number }>(
-    "SELECT COUNT(*)::int AS count FROM newsletter_subscribers WHERE status = 'subscribed'"
-  );
-  const recipientCount = Number(countRes.rows[0]?.count ?? 0);
+  if (!isMailConfigured()) {
+    throw new AppError(
+      "Email is not set up yet, so the newsletter was not sent.",
+      503,
+      "MAIL_NOT_CONFIGURED"
+    );
+  }
+  if (newsletterSending) {
+    throw new ConflictError("A newsletter is being sent now. Please wait until it is finished.");
+  }
+  newsletterSending = true;
+  try {
+    const query = getQuery();
+    const res = await query<{ id: string; email: string }>(
+      "SELECT id, email FROM newsletter_subscribers WHERE status = 'subscribed' ORDER BY created_at"
+    );
+    if (res.rows.length === 0) throw new ValidationError("There are no active subscribers yet.");
+    await logNewsletter(
+      user.id,
+      "newsletter_sending",
+      `Started sending '${input.subject}' to ${res.rows.length} subscribers`,
+      "success"
+    );
+    void deliverNewsletter(user.id, input, res.rows)
+      .catch((err) => logger.error({ err }, "Newsletter sending stopped"))
+      .finally(() => {
+        newsletterSending = false;
+      });
+    return { queued: true, subject: input.subject, recipientCount: res.rows.length };
+  } catch (err) {
+    newsletterSending = false;
+    throw err;
+  }
+}
 
-  await query(
+async function deliverNewsletter(
+  senderId: string,
+  input: NewsletterContent,
+  subscribers: Array<{ id: string; email: string }>
+): Promise<void> {
+  let sent = 0;
+  for (let i = 0; i < subscribers.length; i += NEWSLETTER_BATCH) {
+    const results = await Promise.all(
+      subscribers
+        .slice(i, i + NEWSLETTER_BATCH)
+        .map((s) => sendNewsletterEmail({ ...input, to: s.email, subscriberId: s.id }))
+    );
+    sent += results.filter(Boolean).length;
+  }
+  const failed = subscribers.length - sent;
+  const summary = `'${input.subject}' was sent to ${sent} of ${subscribers.length} subscribers`;
+  await logNewsletter(senderId, "newsletter_sent", summary, failed ? "failed" : "success");
+  await notifyUsers(getQuery(), [senderId], {
+    title: failed ? "Newsletter sent, with some failures" : "Newsletter sent",
+    body: failed ? `${summary}. ${failed} could not be delivered.` : `${summary}.`,
+    category: "system",
+    link: "/content/newsletter",
+  });
+}
+
+async function logNewsletter(
+  userId: string,
+  action: string,
+  description: string,
+  status: "success" | "failed"
+): Promise<void> {
+  await getQuery()(
     `
       INSERT INTO audit_logs (user_id, action, module, description, status)
-      VALUES ($1, 'newsletter_draft_logged', 'newsletter', $2, 'success')
+      VALUES ($1, $2, 'newsletter', $3, $4)
     `,
-    [user.id, `Newsletter not sent (sending is not built yet): '${input.subject}' to ${recipientCount} subscribers`]
+    [userId, action, description, status]
   );
-
-  return { queued: false, subject: input.subject, recipientCount };
 }
 
 export async function listContactMessages() {

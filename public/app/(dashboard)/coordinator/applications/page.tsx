@@ -49,6 +49,7 @@ import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { usePermission } from "@/lib/permissions/use-permission";
 import { calculateAge, formatDate } from "@/lib/utils/formatters";
 import type { Application } from "@/types";
+import { runSoon } from "@/lib/utils/run-soon";
 
 const DECIDABLE_STATUSES = new Set([
   "submitted",
@@ -111,9 +112,10 @@ export default function CoordinatorApplicationsPage() {
   const [decisionNote, setDecisionNote] = React.useState("");
   const [submittingDecision, setSubmittingDecision] = React.useState(false);
 
+  const userId = user?.id;
   const syncApplications = React.useCallback(
     async (opts?: { forceFresh?: boolean; silent?: boolean }) => {
-      if (!user?.id) {
+      if (!userId) {
         setIsLoading(false);
         return;
       }
@@ -121,7 +123,7 @@ export default function CoordinatorApplicationsPage() {
       setError(null);
       try {
         const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-          user.id,
+          userId,
           Boolean(opts?.forceFresh)
         );
         if (ws) {
@@ -162,17 +164,17 @@ export default function CoordinatorApplicationsPage() {
         setIsRefreshing(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncApplications({ forceFresh: false, silent: true });
-  }, [syncApplications]);
+  }), [syncApplications]);
 
   React.useEffect(() => {
     if (!user?.id) return;
     const socket = connectRealtimeSocket();
-    setSocketConnected(socket.connected);
+    const cancelFirst = runSoon(() => setSocketConnected(socket.connected));
 
     const onConnect = () => {
       setSocketConnected(true);
@@ -190,6 +192,7 @@ export default function CoordinatorApplicationsPage() {
     });
 
     return () => {
+      cancelFirst();
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       unsub();

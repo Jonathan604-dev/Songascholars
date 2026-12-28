@@ -38,6 +38,7 @@ import { invalidateEntityCache } from "@/lib/cache/idb-cache";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
 
 type AudienceOption = "all_participants" | "cohort" | "staff";
 
@@ -100,16 +101,17 @@ export default function CoordinatorAnnouncementsPage() {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [audienceFilter, setAudienceFilter] = React.useState("all");
 
+  const userId = user?.id;
   const syncWorkspace = React.useCallback(
     async (skipCache = false) => {
-      if (!user?.id) {
+      if (!userId) {
         setLoading(false);
         return;
       }
       if (skipCache) setRefreshing(true);
       try {
         const ws = await liveCoordinatorApi.getWorkspace<Record<string, unknown>>(
-          user.id,
+          userId,
           skipCache
         );
         if (ws) {
@@ -143,12 +145,12 @@ export default function CoordinatorAnnouncementsPage() {
         setRefreshing(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     void syncWorkspace(true);
-  }, [syncWorkspace]);
+  }), [syncWorkspace]);
 
   React.useEffect(() => {
     const unsubscribe = subscribeCacheInvalidation((payload) => {
@@ -159,14 +161,14 @@ export default function CoordinatorAnnouncementsPage() {
     return unsubscribe;
   }, [syncWorkspace]);
 
-  React.useEffect(() => {
+  React.useEffect(() => runSoon(() => {
     if (!programId && scope.programs[0]?.id) {
       setProgramId(scope.programs[0].id);
     }
     if (!cohortId && scope.cohorts[0]?.id) {
       setCohortId(scope.cohorts[0].id);
     }
-  }, [programId, cohortId, scope.programs, scope.cohorts]);
+  }), [programId, cohortId, scope.programs, scope.cohorts]);
 
   const userNameMap = React.useMemo(() => {
     const map = new Map<string, string>();

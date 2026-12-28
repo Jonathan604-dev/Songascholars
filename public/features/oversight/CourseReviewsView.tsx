@@ -17,6 +17,8 @@ import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/formatters";
+import { runSoon } from "@/lib/utils/run-soon";
+import { useChanged } from "@/lib/hooks/useChanged";
 
 type Tab = "waiting" | "changes" | "all";
 
@@ -34,12 +36,10 @@ export function CourseReviewsView({ role }: { role: "manager" | "admin" | "super
   const [error, setError] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState<Tab>("waiting");
   const [programId, setProgramId] = React.useState("all");
-  const [openCourseId, setOpenCourseId] = React.useState<string | null>(null);
+  const [openCourseId, setOpenCourseId] = React.useState<string | null>(linkedCourseId);
 
   // Opens the course a notification points to, also when this page is already open.
-  React.useEffect(() => {
-    if (linkedCourseId) setOpenCourseId(linkedCourseId);
-  }, [linkedCourseId]);
+  if (useChanged(linkedCourseId) && linkedCourseId) setOpenCourseId(linkedCourseId);
 
   const load = React.useCallback(async () => {
     if (!userId) return;
@@ -56,10 +56,14 @@ export function CourseReviewsView({ role }: { role: "manager" | "admin" | "super
   }, [userId]);
 
   React.useEffect(() => {
-    void load();
-    return subscribeCacheInvalidation((event) => {
+    const cancelFirst = runSoon(() => void load());
+    const stop = subscribeCacheInvalidation((event) => {
       if (event.entity === "opportunities" || event.entity === "programs") void load();
     });
+    return () => {
+      cancelFirst();
+      stop();
+    };
   }, [load]);
 
   const programs = React.useMemo(
