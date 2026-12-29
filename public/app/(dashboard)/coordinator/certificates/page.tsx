@@ -174,7 +174,7 @@ export default function CoordinatorCertificatesPage() {
       toast.error(
         err instanceof Error
           ? err.message
-          : "Could not approve certificate."
+          : "Could not give the certificate."
       );
     } finally {
       setApprovingKey(null);
@@ -198,9 +198,9 @@ export default function CoordinatorCertificatesPage() {
   const handleCopyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      toast.success(`Verification code ${code} copied.`);
+      toast.success(`Certificate number ${code} copied.`);
     } catch {
-      toast.info(`Verification code: ${code}`);
+      toast.info(`Certificate number: ${code}`);
     }
   };
 
@@ -242,25 +242,25 @@ export default function CoordinatorCertificatesPage() {
 
   const kpis = [
     {
-      label: "Total Enrolled",
+      label: "Students in total",
       value: stats.totalLearners,
       icon: Users,
       accent: "text-[#14265B] dark:text-slate-100",
     },
     {
-      label: "Finished, Not Issued",
+      label: "Finished, no certificate yet",
       value: stats.pendingApproval,
       icon: Award,
       accent: "text-[#EF863E]",
     },
     {
-      label: "Issued",
+      label: "Has a certificate",
       value: stats.approvedIssued,
       icon: CheckCircle2,
       accent: "text-emerald-700 dark:text-emerald-400",
     },
     {
-      label: "In Progress",
+      label: "Still learning",
       value: stats.inProgress,
       icon: Clock,
       accent: "text-slate-600 dark:text-slate-300",
@@ -268,10 +268,10 @@ export default function CoordinatorCertificatesPage() {
   ];
 
   const tabs: Array<{ id: FilterTab; label: string; count: number }> = [
-    { id: "all", label: "All Learners", count: stats.totalLearners },
-    { id: "pending", label: "Finished, Not Issued", count: stats.pendingApproval },
-    { id: "issued", label: "Issued", count: stats.approvedIssued },
-    { id: "in_progress", label: "In Progress", count: stats.inProgress },
+    { id: "all", label: "All Students", count: stats.totalLearners },
+    { id: "pending", label: "Finished, no certificate yet", count: stats.pendingApproval },
+    { id: "issued", label: "Has a certificate", count: stats.approvedIssued },
+    { id: "in_progress", label: "Still learning", count: stats.inProgress },
   ];
 
   return (
@@ -313,7 +313,7 @@ export default function CoordinatorCertificatesPage() {
                 Certificates
               </h2>
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Learners get their certificate automatically when they finish a course. If someone finished but has none, a teacher may still have to mark their work, or their total mark is too low. You can also give it yourself here.
+                Students get their certificate automatically when they finish a course. If someone finished but has none, a teacher may still have to mark their work, or their total mark is too low. You can also give it yourself here.
               </p>
             </div>
 
@@ -382,7 +382,7 @@ export default function CoordinatorCertificatesPage() {
                 <Input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search learner, course, or code..."
+                  placeholder="Search by student or course"
                   className="pl-9 h-9 text-xs bg-white dark:bg-slate-900"
                 />
               </div>
@@ -392,13 +392,13 @@ export default function CoordinatorCertificatesPage() {
             <Card className="dark:bg-slate-900 border-t-4 border-t-[#14265B]">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base text-[#14265B] dark:text-slate-100">
-                  Learner Completion &amp; Certificate Queue ({filteredItems.length})
+                  Students and their certificates ({filteredItems.length})
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 {filteredItems.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                    No learners match this filter.
+                    Nobody here.
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -425,15 +425,15 @@ export default function CoordinatorCertificatesPage() {
                               </span>
                               {isIssued ? (
                                 <Badge className="bg-emerald-700 text-white text-[10px]">
-                                  Issued
+                                  Has a certificate
                                 </Badge>
                               ) : canApprove ? (
                                 <Badge className="bg-[#EF863E] text-white text-[10px]">
-                                  Finished, Not Issued
+                                  Finished, no certificate yet
                                 </Badge>
                               ) : (
                                 <Badge variant="outline" className="text-[10px]">
-                                  In Progress
+                                  Still learning
                                 </Badge>
                               )}
                             </div>
@@ -452,7 +452,7 @@ export default function CoordinatorCertificatesPage() {
                               </span>
                               <span className="inline-flex items-center gap-1">
                                 <ClipboardCheck className="h-3.5 w-3.5 text-[#14265B] dark:text-slate-300" />
-                                Quizzes Passed: {item.passedQuizzes}/{item.totalQuizzes}
+                                Quizzes passed: {item.passedQuizzes}/{item.totalQuizzes}
                               </span>
                               <span className="inline-flex items-center gap-1">
                                 <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -463,7 +463,7 @@ export default function CoordinatorCertificatesPage() {
 
                             <div className="max-w-xs space-y-1 pt-0.5">
                               <div className="flex items-center justify-between text-[11px] font-semibold text-[#14265B] dark:text-slate-200">
-                                <span>Course Progress</span>
+                                <span>Course progress</span>
                                 <span>{item.progressPercent}%</span>
                               </div>
                               <Progress value={item.progressPercent} />
@@ -503,7 +503,7 @@ export default function CoordinatorCertificatesPage() {
                                   className="gap-1.5 text-xs"
                                 >
                                   <Eye className="h-3.5 w-3.5" />
-                                  Preview
+                                  See it
                                 </SecondaryButton>
                                 <PrimaryButton
                                   type="button"
@@ -525,8 +525,8 @@ export default function CoordinatorCertificatesPage() {
                                 }
                                 title={
                                   canApprove
-                                    ? "Give this learner the certificate now"
-                                    : "Learner must complete all lessons, quizzes, and assignments first"
+                                    ? "Give this student the certificate now"
+                                    : "The student must first finish all lessons, quizzes and assignments"
                                 }
                                 className="gap-1.5 text-xs"
                               >
@@ -534,8 +534,8 @@ export default function CoordinatorCertificatesPage() {
                                 {isBusy
                                   ? "Giving..."
                                   : canApprove
-                                  ? "Give Certificate"
-                                  : "Requirements Incomplete"}
+                                  ? "Give certificate"
+                                  : "Not finished yet"}
                               </PrimaryButton>
                             )}
                           </div>
@@ -557,10 +557,10 @@ export default function CoordinatorCertificatesPage() {
           <DialogContent className="max-w-3xl">
             <DialogHeader>
               <DialogTitle className="text-[#14265B] dark:text-slate-100">
-                Issued Certificate Preview
+                The certificate
               </DialogTitle>
               <DialogDescription>
-                Verified official Songa Scholars Foundation certificate.
+                This is how the certificate looks.
               </DialogDescription>
             </DialogHeader>
 
@@ -626,7 +626,7 @@ export default function CoordinatorCertificatesPage() {
                     />
                   )}
                   <p className="pt-2 text-[11px] font-mono text-slate-500">
-                    Verification ID: {previewItem.verificationCode}
+                    Certificate number: {previewItem.verificationCode}
                   </p>
                 </div>
               </div>

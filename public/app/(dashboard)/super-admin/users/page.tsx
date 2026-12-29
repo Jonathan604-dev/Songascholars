@@ -30,13 +30,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import { ROLE_NAMES } from "@/lib/config/plain-words";
 import { adminService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 import type { RoleKey, User } from "@/types";
 
-const ALL_ROLE_KEYS = Object.keys(ROLES_CONFIG) as RoleKey[];
+const ALL_ROLE_KEYS = Object.keys(ROLE_NAMES) as RoleKey[];
 
 export default function SuperAdminUsersPage() {
   const state = useDemoStore();
@@ -61,7 +61,7 @@ export default function SuperAdminUsersPage() {
   const [email, setEmail] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [country, setCountry] = React.useState("Rwanda");
-  const [role, setRole] = React.useState<RoleKey>("admin");
+  const [role, setRole] = React.useState<RoleKey>("mentor");
   const [saving, setSaving] = React.useState(false);
 
   const openInvite = () => {
@@ -70,7 +70,7 @@ export default function SuperAdminUsersPage() {
     setEmail("");
     setPhone("");
     setCountry("Rwanda");
-    setRole("admin");
+    setRole("mentor");
     setInviteOpen(true);
   };
 
@@ -118,11 +118,11 @@ export default function SuperAdminUsersPage() {
         actor.id,
         "super_admin"
       );
-      toast.success("User profile and role updated.");
+      toast.success("Saved.");
       setEditUser(null);
       setTypedSuperAdminConfirm(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update user.");
+      toast.error(err instanceof Error ? err.message : "Could not save. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -143,20 +143,24 @@ export default function SuperAdminUsersPage() {
   const handleInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actor || !firstName.trim() || !lastName.trim() || !email.trim()) {
-      toast.error("First name, last name, and email are required.");
+      toast.error("Please write the first name, last name and email.");
       return;
     }
     setSaving(true);
     try {
-      await adminService.inviteUser(
+      const added = await adminService.inviteUser(
         { firstName, lastName, email, phone, country, role },
         actor.id,
         "super_admin"
       );
-      toast.success("Account created. Ask the person to set a password with \"Forgot password\".");
+      toast.success(
+        added.emailSent
+          ? `Added. We sent ${added.firstName} an email to choose a password.`
+          : `Added. Ask ${added.firstName} to open the sign-in page and press "Forgot password?".`
+      );
       setInviteOpen(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to invite user.");
+      toast.error(err instanceof Error ? err.message : "Could not add this person. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -172,12 +176,12 @@ export default function SuperAdminUsersPage() {
         "super_admin"
       );
       toast.success(
-        `Account ${statusTarget.nextStatus === "active" ? "activated" : "deactivated"}.`
+        statusTarget.nextStatus === "active" ? "The account is open again." : "The account is closed."
       );
       setStatusTarget(null);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Action blocked by protection rule."
+        err instanceof Error ? err.message : "Could not save. Please try again."
       );
     }
   };
@@ -185,7 +189,7 @@ export default function SuperAdminUsersPage() {
   const columns: ColumnDef<User>[] = [
     {
       id: "name",
-      header: "User",
+      header: "Name",
       accessorFn: (u) => `${u.firstName} ${u.lastName}`,
       cell: ({ row }) => (
         <div>
@@ -203,7 +207,7 @@ export default function SuperAdminUsersPage() {
         <Badge
           variant={row.original.role === "super_admin" ? "danger" : "info"}
         >
-          {ROLES_CONFIG[row.original.role].label}
+          {ROLE_NAMES[row.original.role]}
         </Badge>
       ),
     },
@@ -215,12 +219,12 @@ export default function SuperAdminUsersPage() {
     },
     {
       accessorKey: "createdAt",
-      header: "Joined",
+      header: "Since",
       cell: ({ row }) => formatDate(row.original.createdAt),
     },
     {
       id: "actions",
-      header: "Actions",
+      header: "",
       cell: ({ row }) => {
         const u = row.original;
         return (
@@ -231,8 +235,11 @@ export default function SuperAdminUsersPage() {
               size="sm"
               onClick={() => openEdit(u)}
             >
-              Edit / Role
+              Change
             </Button>
+            {u.id === actor?.id ? (
+              <Badge variant="neutral">You</Badge>
+            ) : (
             <Button
               type="button"
               variant="ghost"
@@ -251,11 +258,18 @@ export default function SuperAdminUsersPage() {
               }
             >
               {u.status === "deactivated" ? (
-                <UserCheck className="h-3.5 w-3.5" />
+                <>
+                  <UserCheck className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                  Open again
+                </>
               ) : (
-                <UserX className="h-3.5 w-3.5" />
+                <>
+                  <UserX className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                  Close account
+                </>
               )}
             </Button>
+            )}
           </div>
         );
       },
@@ -264,19 +278,19 @@ export default function SuperAdminUsersPage() {
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
-      <DashboardShell role="super_admin" pageTitle="All Users & Super Admins">
+      <DashboardShell role="super_admin" pageTitle="People and accounts">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-[#64748B]">
               <ShieldAlert className="h-4 w-4 text-[#B91C1C]" />
               <span>
-                Super Admin assignment requires typed confirmation. The last
-                active Super Administrator cannot be deactivated or revoked.
+                A super admin can do everything, so give that role only to people you trust.
+                Songa must always keep at least one super admin.
               </span>
             </div>
             <PrimaryButton type="button" onClick={openInvite}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Create Staff Account
+              Add a person
             </PrimaryButton>
           </div>
 
@@ -284,13 +298,13 @@ export default function SuperAdminUsersPage() {
             <SearchInput
               value={query}
               onChange={setQuery}
-              placeholder="Search any user or email..."
+              placeholder="Search a name or email"
             />
             <FilterDropdown
               label="Role"
               options={ALL_ROLE_KEYS.map((rk) => ({
                 value: rk,
-                label: ROLES_CONFIG[rk].label,
+                label: ROLE_NAMES[rk],
               }))}
               selected={roleFilter}
               onChange={setRoleFilter}
@@ -298,16 +312,16 @@ export default function SuperAdminUsersPage() {
             <FilterDropdown
               label="Status"
               options={[
-                { value: "active", label: "Active" },
-                { value: "pending_verification", label: "Pending" },
-                { value: "deactivated", label: "Deactivated" },
+                { value: "active", label: "Can sign in" },
+                { value: "pending_verification", label: "Email not confirmed" },
+                { value: "deactivated", label: "Closed" },
               ]}
               selected={statusFilter}
               onChange={setStatusFilter}
             />
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={filtered}
             columns={columns}
             compact={state.compactTables}
@@ -319,10 +333,9 @@ export default function SuperAdminUsersPage() {
           >
             <DialogContent className="max-w-lg">
               <DialogHeader>
-                <DialogTitle>Edit Account & Role Authority</DialogTitle>
+                <DialogTitle>Change this person&apos;s account</DialogTitle>
                 <DialogDescription>
-                  All 9 Songa roles can be assigned or revoked here (subject to
-                  typed confirmation for Super Admin).
+                  The role decides what this person can see and do.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleEditFormSubmit} className="space-y-4">
@@ -363,7 +376,15 @@ export default function SuperAdminUsersPage() {
                     />
                   </FormField>
                 </div>
-                <FormField id="sa-role" label="Assigned Role" required>
+                <FormField id="sa-ph" label="Phone" hint="You can leave this empty.">
+                  <Input
+                    id="sa-ph"
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </FormField>
+                <FormField id="sa-role" label="Role" required>
                   <Select
                     value={role}
                     onValueChange={(v) => setRole(v as RoleKey)}
@@ -374,7 +395,7 @@ export default function SuperAdminUsersPage() {
                     <SelectContent>
                       {ALL_ROLE_KEYS.map((rk) => (
                         <SelectItem key={rk} value={rk}>
-                          {ROLES_CONFIG[rk].label}
+                          {ROLE_NAMES[rk]}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -388,7 +409,7 @@ export default function SuperAdminUsersPage() {
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Saving..." : "Apply Role & Profile"}
+                    {saving ? "Saving..." : "Save"}
                   </PrimaryButton>
                 </div>
               </form>
@@ -398,10 +419,9 @@ export default function SuperAdminUsersPage() {
           <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
             <DialogContent className="max-w-lg">
               <DialogHeader>
-                <DialogTitle>Create Staff Account</DialogTitle>
+                <DialogTitle>Add a person</DialogTitle>
                 <DialogDescription>
-                  Creates an account with any role. No email is sent, so ask the
-                  person to set a password with &ldquo;Forgot password&rdquo;.
+                  They get an email with a link to choose their own password.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleInviteSubmit} className="space-y-4">
@@ -423,6 +443,14 @@ export default function SuperAdminUsersPage() {
                     />
                   </FormField>
                 </div>
+                <FormField id="sa-inv-ph" label="Phone" hint="You can leave this empty.">
+                  <Input
+                    id="sa-inv-ph"
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </FormField>
                 <FormField id="sa-inv-em" label="Email" required>
                   <Input
                     id="sa-inv-em"
@@ -452,7 +480,7 @@ export default function SuperAdminUsersPage() {
                       <SelectContent>
                         {ALL_ROLE_KEYS.map((rk) => (
                           <SelectItem key={rk} value={rk}>
-                            {ROLES_CONFIG[rk].label}
+                            {ROLE_NAMES[rk]}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -467,7 +495,7 @@ export default function SuperAdminUsersPage() {
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Creating..." : "Create Account"}
+                    {saving ? "Adding..." : "Add"}
                   </PrimaryButton>
                 </div>
               </form>
@@ -477,10 +505,14 @@ export default function SuperAdminUsersPage() {
           <ConfirmationDialog
             open={typedSuperAdminConfirm}
             onOpenChange={setTypedSuperAdminConfirm}
-            title="Confirm Super Administrator Role Change"
-            description={`You are assigning or modifying Super Administrator privileges for ${editUser?.firstName ?? ""} ${editUser?.lastName ?? ""}.`}
-            typedConfirmationText="CONFIRM SUPER ADMIN"
-            confirmLabel="Confirm Role Change"
+            title="Change who is a super admin?"
+            description={
+              role === "super_admin"
+                ? `${editUser?.firstName ?? ""} ${editUser?.lastName ?? ""} will be able to see and change everything.`
+                : `${editUser?.firstName ?? ""} ${editUser?.lastName ?? ""} will no longer be a super admin.`
+            }
+            typedConfirmationText="YES"
+            confirmLabel="Change the role"
             variant="destructive"
             onConfirm={executeEditSave}
           />
@@ -490,12 +522,16 @@ export default function SuperAdminUsersPage() {
             onOpenChange={(next) => !next && setStatusTarget(null)}
             title={
               statusTarget?.nextStatus === "active"
-                ? "Activate Account"
-                : "Deactivate Account"
+                ? "Open this account again?"
+                : "Close this account?"
             }
-            description={`Confirm status update for ${statusTarget?.user.firstName} ${statusTarget?.user.lastName}.`}
+            description={
+              statusTarget?.nextStatus === "active"
+                ? `${statusTarget?.user.firstName} ${statusTarget?.user.lastName} will be able to sign in again.`
+                : `${statusTarget?.user.firstName} ${statusTarget?.user.lastName} will be signed out and cannot sign in. Nothing is deleted, and you can open the account again later.`
+            }
             confirmLabel={
-              statusTarget?.nextStatus === "active" ? "Activate" : "Deactivate"
+              statusTarget?.nextStatus === "active" ? "Yes, open it" : "Yes, close it"
             }
             variant={
               statusTarget?.nextStatus === "deactivated"

@@ -263,7 +263,7 @@ export default function FinanceExpensesPage() {
             />
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={expenseRows}
             columns={columns}
             compact={state.compactTables}

@@ -100,12 +100,12 @@ const LESSON_TYPES: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { value: "video", label: "Video Lesson", category: "Video Lesson", icon: Video },
-  { value: "text", label: "Text / Reading", category: "Text Lesson", icon: BookOpen },
-  { value: "pdf", label: "PDF / Document", category: "PDF Lesson", icon: FileText },
-  { value: "slides", label: "Presentation / Slides", category: "Slides", icon: Presentation },
+  { value: "text", label: "Text", category: "Text Lesson", icon: BookOpen },
+  { value: "pdf", label: "PDF or document", category: "PDF Lesson", icon: FileText },
+  { value: "slides", label: "Slides", category: "Slides", icon: Presentation },
   { value: "practical", label: "Practical Exercise", category: "Practical Exercise", icon: Code2 },
-  { value: "link", label: "External Resource", category: "External Resource", icon: ExternalLink },
-  { value: "mixed", label: "Mixed Content", category: "Mixed Lesson", icon: Layers },
+  { value: "link", label: "Link to another website", category: "Link to another website", icon: ExternalLink },
+  { value: "mixed", label: "Video, text and files", category: "Video, text and files", icon: Layers },
 ];
 
 function getEmbedUrl(rawUrl: string): { kind: "iframe" | "video" | "none"; src: string } {
@@ -231,7 +231,7 @@ export function LessonEditorModal({
       return;
     }
     if (file.size > 250 * 1024 * 1024) {
-      toast.error("Video file exceeds the 250 MB limit.");
+      toast.error("This video is too big. It must be under 250 MB.");
       return;
     }
 
@@ -260,9 +260,9 @@ export function LessonEditorModal({
         };
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) resolve();
-          else reject(new Error(`Storage upload failed (${xhr.status})`));
+          else reject(new Error(`The file did not upload. Please try again. (${xhr.status})`));
         };
-        xhr.onerror = () => reject(new Error("Network error uploading video to storage"));
+        xhr.onerror = () => reject(new Error("The internet connection stopped. Please try again."));
         xhr.send(file);
       });
 
@@ -280,7 +280,7 @@ export function LessonEditorModal({
       toast.error(
         err instanceof Error
           ? err.message
-          : "Video upload failed. You can also paste a YouTube/Vimeo/MP4 URL."
+          : "The video did not upload. You can also paste a YouTube link."
       );
       setUploadProgress(0);
     } finally {
@@ -292,7 +292,7 @@ export function LessonEditorModal({
   const persistSession = async (): Promise<string | null> => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length < 2) {
-      toast.error("Session title must be at least 2 characters.");
+      toast.error("Lesson title must be at least 2 characters.");
       setTab("details");
       return null;
     }
@@ -302,7 +302,7 @@ export function LessonEditorModal({
       try {
         new URL(trimmedUrl);
       } catch {
-        toast.error("Please enter a valid URL starting with https://");
+        toast.error("Please paste a full link. It starts with https://");
         setTab("video");
         return null;
       }
@@ -313,7 +313,7 @@ export function LessonEditorModal({
       try {
         new URL(trimmedCaptions);
       } catch {
-        toast.error("Please enter a valid Captions (.vtt) URL.");
+        toast.error("Please paste a full link to the subtitles. It starts with https://");
         setTab("video");
         return null;
       }
@@ -346,7 +346,7 @@ export function LessonEditorModal({
               ? parsedDuration
               : null,
         });
-        toast.success(`Session "${trimmedTitle}" updated.`);
+        toast.success(`Lesson "${trimmedTitle}" updated.`);
       } else {
         const created = (await liveCoordinatorApi.createMaterial({
           cohortId,
@@ -374,7 +374,7 @@ export function LessonEditorModal({
             : {}),
         })) as { id?: string } | null;
         savedLessonId = created?.id ? String(created.id) : null;
-        toast.success(`Session "${trimmedTitle}" saved.`);
+        toast.success(`Lesson "${trimmedTitle}" saved.`);
       }
 
       await invalidateEntityCache("learning");
@@ -382,7 +382,7 @@ export function LessonEditorModal({
       await onSaved();
       return savedLessonId;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save session.");
+      toast.error(err instanceof Error ? err.message : "Could not save lesson.");
       return null;
     } finally {
       setSaving(false);
@@ -415,11 +415,11 @@ export function LessonEditorModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[#14265B] dark:text-slate-100">
             <Film className="h-5 w-5 text-[#EF863E]" />
-            {editingLesson ? "Edit Lesson" : "Create New Lesson"}
+            {editingLesson ? "Change lesson" : "New lesson"}
             {chapter ? ` — ${chapter.title}` : ""}
           </DialogTitle>
           <DialogDescription>
-            Build video, text, PDF, slides, practical or mixed lessons, with a video preview.
+            Add a video, text, files or a practice task.
           </DialogDescription>
         </DialogHeader>
 
@@ -427,11 +427,11 @@ export function LessonEditorModal({
         <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
           {(
             [
-              { id: "details", label: "1. Session Info", icon: BookOpen },
-              { id: "video", label: "2. Video & Media", icon: Video },
-              { id: "content", label: "3. Reading & Practical", icon: FileText },
-              { id: "resources", label: "4. Downloadable Files", icon: Paperclip },
-              { id: "assessments", label: "5. Quizzes & Assessments", icon: ClipboardCheck },
+              { id: "details", label: "1. About", icon: BookOpen },
+              { id: "video", label: "2. Video", icon: Video },
+              { id: "content", label: "3. Text and practice", icon: FileText },
+              { id: "resources", label: "4. Files", icon: Paperclip },
+              { id: "assessments", label: "5. Quiz and assignment", icon: ClipboardCheck },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -464,13 +464,13 @@ export function LessonEditorModal({
                   id="lesson-title"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Lesson 1: How Web Applications Work"
+                  placeholder="For example: How to start a speech"
                   required
                 />
               </FormField>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="lesson-type" label="Lesson Type" required>
+                <FormField id="lesson-type" label="Kind of lesson" required>
                   <Select
                     value={type}
                     onValueChange={(v) => setType(v as LessonTypeKey)}
@@ -488,7 +488,7 @@ export function LessonEditorModal({
                   </Select>
                 </FormField>
 
-                <FormField id="lesson-duration" label="Estimated Duration (minutes)">
+                <FormField id="lesson-duration" label="How many minutes?">
                   <Input
                     id="lesson-duration"
                     type="number"
@@ -501,19 +501,19 @@ export function LessonEditorModal({
                 </FormField>
               </div>
 
-              <FormField id="lesson-description" label="Lesson Summary / Description">
+              <FormField id="lesson-description" label="Short description">
                 <Textarea
                   id="lesson-description"
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Brief overview of what this lesson teaches..."
+                  placeholder="What is this lesson about?"
                 />
               </FormField>
 
               <FormField
                 id="lesson-objectives"
-                label="Learning Objectives (one per line)"
+                label="What students will learn (one per line)"
               >
                 <Textarea
                   id="lesson-objectives"
@@ -531,10 +531,10 @@ export function LessonEditorModal({
                   <Lock className="h-4 w-4 text-slate-500" />
                   <div>
                     <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-                      Lock lesson until previous lesson is completed
+                      Open only after the lesson before is finished
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Controls sequential progression in the learner classroom.
+                      Students go one lesson at a time.
                     </p>
                   </div>
                 </div>
@@ -581,7 +581,7 @@ export function LessonEditorModal({
 
               <FormField
                 id="lesson-url"
-                label="Video / Resource URL (YouTube, Vimeo, MP4, PDF, or Slides link)"
+                label="Or paste a link (YouTube, Vimeo, PDF or slides)"
               >
                 <Input
                   id="lesson-url"
@@ -597,7 +597,7 @@ export function LessonEditorModal({
                 <div className="space-y-1.5">
                   <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100 flex items-center gap-1.5">
                     <PlayCircle className="h-4 w-4 text-[#EF863E]" />
-                    Live Pre-Publish Video Preview
+                    How the video looks
                   </p>
                   <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-black aspect-video">
                     {preview.kind === "iframe" ? (
@@ -631,14 +631,14 @@ export function LessonEditorModal({
 
               <CoverFlyerPicker
                 id="lesson-video-thumb"
-                label="Video Thumbnail (optional)"
+                label="Picture for the video (you can leave this empty)"
                 value={videoThumbnailUrl}
                 onChange={setVideoThumbnailUrl}
               />
 
               <FormField
                 id="lesson-captions"
-                label="Captions / Subtitles URL (.vtt, optional)"
+                label="Link to subtitles (you can leave this empty)"
               >
                 <Input
                   id="lesson-captions"
@@ -651,15 +651,15 @@ export function LessonEditorModal({
 
               <FormField
                 id="lesson-transcript"
-                label="Video Transcript (optional)"
-                hint="Helps learners read along and search key concepts"
+                label="The words said in the video (you can leave this empty)"
+                hint="Helps students who cannot hear the video well"
               >
                 <Textarea
                   id="lesson-transcript"
                   rows={4}
                   value={videoTranscript}
                   onChange={(e) => setVideoTranscript(e.target.value)}
-                  placeholder="Paste the spoken transcript or key time-stamped notes..."
+                  placeholder="Write what is said in the video"
                 />
               </FormField>
             </div>
@@ -670,22 +670,22 @@ export function LessonEditorModal({
             <div className="space-y-4">
               <FormField
                 id="lesson-markdown"
-                label="Written Lesson Content (Text / Reading Notes)"
-                hint="Displayed in the center classroom reader for Text, Mixed, or Video companion notes"
+                label="Text of the lesson"
+                hint="Students read this in the lesson"
               >
                 <Textarea
                   id="lesson-markdown"
                   rows={7}
                   value={contentMarkdown}
                   onChange={(e) => setContentMarkdown(e.target.value)}
-                  placeholder="Write detailed reading notes, headings, key concepts, and lesson summary..."
+                  placeholder="Write the lesson here"
                 />
               </FormField>
 
               <FormField
                 id="lesson-practical"
-                label="Practical Exercise Instructions"
-                hint="Step-by-step hands-on activity for learners"
+                label="Practice task"
+                hint="Steps for students to try it themselves"
               >
                 <Textarea
                   id="lesson-practical"
@@ -716,7 +716,7 @@ export function LessonEditorModal({
                 {saving
                   ? "Saving..."
                   : editingLesson
-                  ? "Save Lesson Changes"
+                  ? "Save"
                   : "Add Lesson"}
               </PrimaryButton>
             </DialogFooter>
@@ -735,10 +735,10 @@ export function LessonEditorModal({
               <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
                 <Paperclip className="mx-auto h-7 w-7 text-slate-400" />
                 <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
-                  Save this lesson first to attach downloadable files
+                  Save this lesson first, then add files
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Once created, open the lesson&rsquo;s Files tab to upload PDFs, slides, DOCX, code, images, or ZIP files.
+                  After saving, open Files on the lesson to add them.
                 </p>
               </div>
             )}
@@ -755,12 +755,12 @@ export function LessonEditorModal({
           <div className="space-y-4">
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-3">
               <p className="text-sm font-semibold text-[#14265B] dark:text-slate-100">
-                Attach Assessments Directly to This Session
+                Add a quiz or an assignment to this lesson
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Create an auto-graded Quiz (with hidden answer keys until submitted) or a graded Assignment linked directly to this session.
+                The website marks most quizzes for you. You mark assignments yourself.
                 {!editingLesson
-                  ? " Clicking a button below will save this session first and open the assessment builder."
+                  ? " The lesson is saved first, then the quiz or assignment opens."
                   : ""}
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -775,10 +775,10 @@ export function LessonEditorModal({
                   </span>
                   <div className="space-y-0.5">
                     <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                      {editingLesson ? "Create Session Quiz" : "Save Session & Create Quiz"}
+                      {editingLesson ? "Quiz" : "Save the lesson and add a quiz"}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Multiple choice, multi-select, true/false, fill-in-the-blank, matching &amp; short-answer with auto-grading.
+                      Questions with choices, true or false, missing words, pairs or short answers.
                     </p>
                   </div>
                 </button>
@@ -795,11 +795,11 @@ export function LessonEditorModal({
                   <div className="space-y-0.5">
                     <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
                       {editingLesson
-                        ? "Create Session Assignment"
-                        : "Save Session & Create Assignment"}
+                        ? "Assignment"
+                        : "Save the lesson and add an assignment"}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Written, practical project, coding, research, file upload, presentation, or group activity with rubric.
+                      Work that students do and send to you.
                     </p>
                   </div>
                 </button>
@@ -808,15 +808,15 @@ export function LessonEditorModal({
 
             <FormField
               id="lesson-practical-activity"
-              label="Inline Practical Exercise / Session Activity (Optional)"
-              hint="Displayed inside the classroom right below the session content"
+              label="Practice task (you can leave this empty)"
+              hint="Students see this under the lesson"
             >
               <Textarea
                 id="lesson-practical-activity"
                 rows={4}
                 value={practicalInstructions}
                 onChange={(e) => setPracticalInstructions(e.target.value)}
-                placeholder="Describe any hands-on exercise, reflection prompt, or practice activity for this session..."
+                placeholder="What should students try or think about?"
               />
             </FormField>
 
@@ -834,7 +834,7 @@ export function LessonEditorModal({
                 className="gap-1.5"
               >
                 <Save className="h-4 w-4" />
-                {saving ? "Saving..." : "Save Session"}
+                {saving ? "Saving..." : "Save the lesson"}
               </PrimaryButton>
             </DialogFooter>
           </div>

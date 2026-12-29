@@ -1295,6 +1295,7 @@ export async function getCoordinatorOverview(
         INNER JOIN cohorts c ON c.id = e.cohort_id
         INNER JOIN program_activities pa ON pa.id = c.activity_id
         WHERE pa.program_id = ANY($1::uuid[])
+          AND e.status <> 'withdrawn'
       `,
       [programIds]
     ),
@@ -2132,7 +2133,11 @@ export async function getCoordinatorWorkspace(
     ),
     query<Record<string, unknown>>(
       `SELECT id, reference, applicant_id, opportunity_id, program_id, status::text AS status,
-              current_step, personal_info, education_info, motivation, experience_info,
+              current_step,
+              -- A form that is not filled in yet still shows whose it is.
+              (SELECT jsonb_build_object('firstName', u.first_name, 'lastName', u.last_name, 'email', u.email)
+                 FROM users u WHERE u.id = applicant_id) || COALESCE(personal_info, '{}'::jsonb) AS personal_info,
+              education_info, motivation, experience_info,
               recommendation::text AS recommendation, declaration_accepted,
               submitted_at, created_at, updated_at
        FROM applications
@@ -2256,6 +2261,8 @@ export async function getCoordinatorWorkspace(
 
   const participantsByCohort = new Map<string, string[]>();
   for (const row of enrollmentsRes.rows) {
+    // Somebody who left the class no longer takes a place in it.
+    if (row.status === "withdrawn") continue;
     const cid = String(row.cohort_id);
     const arr = participantsByCohort.get(cid) ?? [];
     arr.push(String(row.participant_id));
@@ -2880,7 +2887,7 @@ export async function updateCoursePublishStatus(
       .map((c) => c.detail)
       .join(" ");
     throw new ValidationError(
-      `Course is not ready to ${publishStatus === "published" ? "publish" : "submit"}: ${failed}`
+      `This course is not ready yet. ${failed}`
     );
   }
 
@@ -3054,6 +3061,7 @@ export async function getCoordinatorCourseAnalytics(
                e.created_at
         FROM enrollments e
         WHERE e.cohort_id = ANY($1::uuid[])
+          AND e.status <> 'withdrawn'
           AND ($2::timestamptz IS NULL OR e.created_at >= $2::timestamptz)
           AND ($3::timestamptz IS NULL OR e.created_at <= ($3::timestamptz + INTERVAL '1 day'))
       `,
@@ -3081,6 +3089,12 @@ export async function getCoordinatorCourseAnalytics(
         INNER JOIN assignments a ON a.id = s.assignment_id
         WHERE a.cohort_id = ANY($1::uuid[])
           AND s.status IN ('submitted', 'late', 'graded', 'under_review')
+          AND NOT EXISTS (
+            SELECT 1 FROM enrollments e
+            WHERE e.cohort_id = a.cohort_id
+              AND e.participant_id = s.participant_id
+              AND e.status = 'withdrawn'
+          )
           AND ($2::timestamptz IS NULL OR s.submitted_at >= $2::timestamptz)
           AND ($3::timestamptz IS NULL OR s.submitted_at <= ($3::timestamptz + INTERVAL '1 day'))
       `,

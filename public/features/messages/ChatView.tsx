@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  personLine,
   roleName,
   shownSubject,
   toConversations,
@@ -131,7 +132,7 @@ function Chat({
         <div className="min-w-0">
           <h2 className="truncate text-sm font-bold text-[#14265B]">{formatPersonName(person.name)}</h2>
           <p className="truncate text-xs text-[#64748B]">
-            {[roleName(person.role), person.label].filter(Boolean).join(" · ")}
+            {personLine(person.role, person.label)}
           </p>
         </div>
       </div>
@@ -366,7 +367,7 @@ export function ChatView() {
                     <PersonButton
                       key={c.id}
                       name={formatPersonName(c.name)}
-                      line={[roleName(c.role), c.label].filter(Boolean).join(" · ")}
+                      line={personLine(c.role, c.label)}
                       active={c.id === open?.id}
                       onClick={() => choose(c.id)}
                     />

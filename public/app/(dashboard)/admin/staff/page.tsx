@@ -198,7 +198,7 @@ export default function AdminStaffPage() {
             />
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={staffUsers}
             columns={columns}
             compact={state.compactTables}

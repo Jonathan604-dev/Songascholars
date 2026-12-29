@@ -248,7 +248,7 @@ export function rowsToPermissionMatrix(
 }
 
 /** Flattens a matrix into the entries the PUT /admin/roles/matrix endpoint expects. */
-export function permissionMatrixToEntries(matrix: PermissionMatrix) {
+export function permissionMatrixToEntries(matrix: Partial<PermissionMatrix>) {
   const entries: Array<{ role: string; module: string; actions: string[]; scope: string }> = [];
   for (const [role, modules] of Object.entries(matrix)) {
     for (const [module, rule] of Object.entries(modules ?? {})) {

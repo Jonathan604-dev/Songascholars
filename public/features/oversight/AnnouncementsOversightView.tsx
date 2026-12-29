@@ -58,10 +58,10 @@ function AnnouncementsContent() {
 
   const receiver = (to: string) =>
     to === EVERYONE
-      ? "all learners"
+      ? "all students"
       : to === STAFF
         ? "all teachers"
-        : `learners of ${programs.find((p) => p.id === to)?.name ?? "this program"}`;
+        : `students of ${programs.find((p) => p.id === to)?.name ?? "this program"}`;
 
   const change = (patch: Partial<Draft>) => {
     const next = { ...form, ...patch };
@@ -112,7 +112,7 @@ function AnnouncementsContent() {
         ? String(row.program_name)
         : row.audience === "staff"
           ? "All teachers"
-          : "All learners",
+          : "All students",
     wide: !row.program_id && !row.cohort_id,
   }));
   const q = search.trim().toLowerCase();
@@ -144,7 +144,7 @@ function AnnouncementsContent() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <CountCard label="All announcements" value={items.length} icon={Megaphone} />
         <CountCard
-          label="To all learners"
+          label="To all students"
           value={items.filter((a) => a.wide && !a.staff).length}
           tone="green"
           icon={Globe}
@@ -176,10 +176,10 @@ function AnnouncementsContent() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={EVERYONE}>All learners</SelectItem>
+                    <SelectItem value={EVERYONE}>All students</SelectItem>
                     {programs.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
-                        Learners of {p.name}
+                        Students of {p.name}
                       </SelectItem>
                     ))}
                     <SelectItem value={STAFF}>Teachers only</SelectItem>

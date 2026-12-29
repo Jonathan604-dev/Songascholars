@@ -92,7 +92,7 @@ export function StudentProfileView({ studentId }: { studentId: string }) {
       className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#14265B] hover:underline dark:text-slate-100"
     >
       <ArrowLeft className="h-4 w-4" />
-      All participants
+      All students
     </Link>
   );
 

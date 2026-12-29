@@ -26,12 +26,12 @@ export function newQuestionId(): string {
 }
 
 export const QUESTION_TYPE_LABELS: Record<QuizQuestionType, string> = {
-  multiple_choice: "Multiple Choice",
-  multi_select: "Multiple Select",
+  multiple_choice: "One right answer",
+  multi_select: "Several right answers",
   true_false: "True / False",
-  short_answer: "Short Answer",
-  fill_blank: "Fill in the Blanks",
-  matching: "Matching Pairs",
+  short_answer: "Short answer",
+  fill_blank: "Missing word",
+  matching: "Pairs that go together",
 };
 
 export function makeEmptyQuestion(type: QuizQuestionType = "multiple_choice"): QuizQuestionDraft {

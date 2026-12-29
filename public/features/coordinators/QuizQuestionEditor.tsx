@@ -133,7 +133,7 @@ export function QuizQuestionEditor({
         onChange={(e) =>
           update({ prompt: e.target.value })
         }
-        placeholder="Enter your question prompt..."
+        placeholder="Write the question"
         className="bg-white dark:bg-slate-900 text-xs"
       />
 
@@ -141,7 +141,7 @@ export function QuizQuestionEditor({
       {(q.type === "multiple_choice" || q.type === "true_false") && (
         <div className="space-y-2">
           <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-            Select the single correct answer:
+            Tick the right answer:
           </p>
           {q.options.map((opt, oIdx) => (
             <div key={oIdx} className="flex items-center gap-2">
@@ -173,7 +173,7 @@ export function QuizQuestionEditor({
       {q.type === "multi_select" && (
         <div className="space-y-2">
           <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-            Check all correct answers:
+            Tick every right answer:
           </p>
           {q.options.map((opt, oIdx) => {
             const checked = q.correctIndices.includes(oIdx);
@@ -210,8 +210,8 @@ export function QuizQuestionEditor({
         <div className="space-y-1.5">
           <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             {q.type === "fill_blank"
-              ? "Accepted Answers (comma-separated, case-insensitive auto-graded):"
-              : "Accepted Keywords (optional — leave empty for manual grading):"}
+              ? "Right answers (put a comma between them):"
+              : "Words a right answer must have (leave empty to mark it yourself):"}
           </p>
           <AcceptedAnswersInput
             key={q.id}
@@ -219,8 +219,8 @@ export function QuizQuestionEditor({
             onChange={(acceptedAnswers) => update({ acceptedAnswers })}
             placeholder={
               q.type === "fill_blank"
-                ? "e.g. HTML, HyperText Markup Language"
-                : "Leave blank to grade manually in Results tab"
+                ? "for example: HTML, HyperText Markup Language"
+                : "Leave empty to mark it yourself"
             }
           />
         </div>
@@ -230,7 +230,7 @@ export function QuizQuestionEditor({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Matching Pairs (Left Term → Right Match):
+              Pairs (left goes with right):
             </p>
             <Button
               type="button"
@@ -290,7 +290,7 @@ export function QuizQuestionEditor({
           onChange={(e) =>
             update({ imageUrl: e.target.value })
           }
-          placeholder="Question image URL (optional)"
+          placeholder="Link to a picture (you can leave this empty)"
           className="h-8 text-xs bg-white dark:bg-slate-900"
         />
       </div>

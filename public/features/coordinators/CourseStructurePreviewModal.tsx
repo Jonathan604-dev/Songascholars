@@ -113,11 +113,11 @@ interface CourseStructurePreviewModalProps {
 }
 
 const STATUS_BADGE_MAP: Record<string, { label: string; cls: string }> = {
-  published: { label: "Published", cls: "bg-emerald-700 text-white" },
-  draft: { label: "Draft", cls: "bg-slate-600 text-white" },
-  under_review: { label: "Under Review", cls: "bg-amber-600 text-white" },
-  unpublished: { label: "Unpublished", cls: "bg-slate-700 text-white" },
-  archived: { label: "Archived", cls: "bg-red-700 text-white" },
+  published: { label: "Open to students", cls: "bg-emerald-700 text-white" },
+  draft: { label: "Not finished yet", cls: "bg-slate-600 text-white" },
+  under_review: { label: "Being checked", cls: "bg-amber-600 text-white" },
+  unpublished: { label: "Hidden", cls: "bg-slate-700 text-white" },
+  archived: { label: "Closed", cls: "bg-red-700 text-white" },
 };
 
 export function CourseStructurePreviewModal({
@@ -172,12 +172,12 @@ export function CourseStructurePreviewModal({
       await onStatusChanged();
       toast.success(
         nextStatus === "under_review"
-          ? "Course submitted for review."
+          ? "The course is sent to be checked."
           : `Course is now ${(STATUS_BADGE_MAP[nextStatus]?.label ?? nextStatus).toLowerCase()}.`
       );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not update publish status."
+        err instanceof Error ? err.message : "Could not save. Please try again."
       );
     } finally {
       setTransitioning(null);
@@ -268,7 +268,7 @@ export function CourseStructurePreviewModal({
                     className="gap-1.5"
                   >
                     <Layers className="h-4 w-4 text-[#EF863E]" />
-                    Edit Curriculum
+                    Change chapters and lessons
                   </SecondaryButton>
                 )}
               </div>
@@ -331,7 +331,7 @@ export function CourseStructurePreviewModal({
                 { label: "Lessons", value: data.totals.lessons },
                 { label: "Quizzes", value: data.totals.quizzes },
                 { label: "Assignments", value: data.totals.assignments },
-                { label: "Enrolled", value: data.totals.enrolledLearners },
+                { label: "Students", value: data.totals.enrolledLearners },
               ].map((s) => (
                 <div
                   key={s.label}
@@ -352,7 +352,7 @@ export function CourseStructurePreviewModal({
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100 flex items-center gap-1.5">
                   <ShieldCheck className="h-4 w-4 text-[#EF863E]" />
-                  Ready to publish?
+                  Ready for students?
                 </p>
                 <Badge
                   className={
@@ -363,7 +363,7 @@ export function CourseStructurePreviewModal({
                 >
                   {data.validation.readyToPublish
                     ? "Ready"
-                    : "Action Needed"}
+                    : "Something is missing"}
                 </Badge>
               </div>
               <div className="space-y-1.5">
@@ -393,7 +393,7 @@ export function CourseStructurePreviewModal({
             {/* Hierarchical Course Structure Tree */}
             <div className="space-y-3">
               <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                Complete Course Curriculum Tree
+                Everything in this course
               </p>
 
               {data.chapters.length === 0 &&
@@ -412,7 +412,7 @@ export function CourseStructurePreviewModal({
                     >
                       <div className="bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800">
                         <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                          MODULE {ch.order}: {ch.title}
+                          CHAPTER {ch.order}: {ch.title}
                         </p>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
                           {ch.lessons.length} lessons · {ch.quizzes.length} quizzes ·{" "}
@@ -465,7 +465,7 @@ export function CourseStructurePreviewModal({
                               Quiz: {q.title}
                             </span>
                             <span className="text-[11px] text-slate-500">
-                              {q.questionCount} Qs · {q.totalMarks} pts · Pass{" "}
+                              {q.questionCount} questions · {q.totalMarks} marks · pass mark{" "}
                               {q.passingScore}%
                             </span>
                           </li>
@@ -480,7 +480,7 @@ export function CourseStructurePreviewModal({
                               Assignment: {a.title}
                             </span>
                             <span className="text-[11px] text-slate-500">
-                              Due {formatDate(a.dueDate)} · {a.maxScore} pts
+                              Due {formatDate(a.dueDate)} · {a.maxScore} marks
                             </span>
                           </li>
                         ))}
@@ -494,7 +494,7 @@ export function CourseStructurePreviewModal({
                     <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
                       <div className="bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
                         <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                          GENERAL COURSE ITEMS
+                          FOR THE WHOLE COURSE
                         </p>
                       </div>
                       <ul className="divide-y divide-slate-100 dark:divide-slate-800 px-4 py-1 text-xs">
@@ -596,7 +596,7 @@ function CourseStatusActions({
             onClick={() => onChange("published")}
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
-            {reviewing ? "Approve and publish" : "Publish"}
+            {reviewing ? "Accept and open to students" : "Open to students"}
           </PrimaryButton>
         )}
         {!canPublish && status !== "published" && status !== "under_review" && (
@@ -608,7 +608,7 @@ function CourseStatusActions({
             onClick={() => onChange("under_review")}
           >
             <Send className="h-3.5 w-3.5" />
-            Submit for review
+            Send to be checked
           </PrimaryButton>
         )}
         {status === "under_review" && (
@@ -619,7 +619,7 @@ function CourseStatusActions({
             disabled={isBusy || (reviewing && note.trim().length < 5)}
             onClick={() => onChange("draft")}
           >
-            {reviewing ? "Request changes" : "Withdraw from review"}
+            {reviewing ? "Ask for changes" : "Take it back"}
           </Button>
         )}
         {status === "published" && (
@@ -631,7 +631,7 @@ function CourseStatusActions({
             onClick={() => onChange("unpublished")}
           >
             <EyeOff className="h-3.5 w-3.5" />
-            Unpublish
+            Hide from students
           </Button>
         )}
         {status !== "archived" && status !== "under_review" && (
@@ -644,7 +644,7 @@ function CourseStatusActions({
             className="border-red-200 text-red-700 hover:bg-red-50"
           >
             <Archive className="h-3.5 w-3.5" />
-            Archive
+            Close for good
           </Button>
         )}
       </div>
@@ -652,10 +652,10 @@ function CourseStatusActions({
         {!ready && status !== "published"
           ? "Finish the items marked above before this course can go further."
           : status === "under_review" && !canPublish
-            ? "A manager or administrator is reviewing this course. You will be notified of the decision."
+            ? "A manager is checking this course. You get a message when they decide."
             : status === "published" && !canPublish
-              ? "If you unpublish this course, it needs approval again before students can see it."
-              : "Only published courses are visible to students. Student progress is always kept."}
+              ? "If you hide this course, someone must accept it again before students see it."
+              : "Students see only courses that are open to them. Their progress is always kept."}
       </p>
     </div>
   );

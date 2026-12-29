@@ -22,6 +22,7 @@ import {
 } from "@/lib/realtime/socket-client";
 import { syncMentorWorkspace } from "@/lib/api/mentor-sync";
 import {
+  STAFF_SOURCES,
   STAFF_SYNC_ROLES,
   ownedByStaff,
   registerWorkspaceRefresher,
@@ -385,7 +386,8 @@ export function RealtimeSyncProvider() {
             attendanceRecords: Array.isArray(ws.attendanceRecords)
               ? (ws.attendanceRecords as typeof prev.attendanceRecords)
               : prev.attendanceRecords,
-            events: Array.isArray(ws.events)
+            // Admins load every event from the staff list; this copy has only program events.
+            events: Array.isArray(ws.events) && !STAFF_SOURCES[session.role]?.includes("events")
               ? (ws.events as typeof prev.events)
               : prev.events,
             eventRegistrations: Array.isArray(ws.eventRegistrations)

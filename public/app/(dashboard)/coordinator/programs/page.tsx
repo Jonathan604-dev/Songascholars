@@ -371,7 +371,7 @@ export default function CoordinatorCoursesPage() {
   const handleSubmitForReview = (course: ManagedCourseRecord) =>
     runCourseAction(course, async () => {
       await liveCoordinatorApi.updateCoursePublishStatus(course.id, "under_review");
-      return `"${course.title}" was submitted for review.`;
+      return `"${course.title}" is sent to be checked.`;
     });
 
   const handlePublish = (course: ManagedCourseRecord) =>
@@ -438,7 +438,7 @@ export default function CoordinatorCoursesPage() {
   const handleCreateCohort = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cohortActivityId || !cohortName.trim() || !cohortStart || !cohortEnd) {
-      toast.error("Please fill in activity, cohort name, start date, and end date.");
+      toast.error("Please fill in the course type, class name, start date and end date.");
       return;
     }
     setSavingCohort(true);
@@ -454,10 +454,10 @@ export default function CoordinatorCoursesPage() {
       });
       await invalidateEntityCache("programs");
       await syncAll(true);
-      toast.success(`Cohort "${cohortName.trim()}" saved.`);
+      toast.success(`Class "${cohortName.trim()}" saved.`);
       setCohortModalOpen(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not create cohort.");
+      toast.error(err instanceof Error ? err.message : "Could not create class.");
     } finally {
       setSavingCohort(false);
     }
@@ -495,11 +495,11 @@ export default function CoordinatorCoursesPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-serif text-xl font-bold text-[#14265B]">
-                  {scope.programs.length === 1 ? scope.programs[0].name : "All Programs"}
+                  {scope.programs.length === 1 ? scope.programs[0].name : "All programs"}
                 </h2>
                 <p className="text-xs text-[#64748B]">
                   {isAdmin
-                    ? "Build courses with chapters and lessons, then publish them. A course can go live once it has a class and at least one lesson."
+                    ? "Build courses with chapters and lessons, then open them to students. Each course first needs a class and at least one lesson."
                     : "Build courses with chapters and lessons, then submit them. A manager or administrator approves each one before students see it."}
                 </p>
               </div>
@@ -528,7 +528,7 @@ export default function CoordinatorCoursesPage() {
                       disabled={scope.activities.length === 0}
                     >
                       <Plus className="h-4 w-4" />
-                      <span>New Cohort</span>
+                      <span>New class</span>
                     </SecondaryButton>
                     <PrimaryButton
                       type="button"
@@ -537,7 +537,7 @@ export default function CoordinatorCoursesPage() {
                       disabled={scope.activities.length === 0}
                     >
                       <Plus className="h-4 w-4" />
-                      <span>Create New Course</span>
+                      <span>Create a course</span>
                     </PrimaryButton>
                   </>
                 )}
@@ -550,7 +550,7 @@ export default function CoordinatorCoursesPage() {
                 <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Total Courses
+                      All courses
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#14265B]">
                       {summaryStats?.totalCourses ?? 0}
@@ -566,7 +566,7 @@ export default function CoordinatorCoursesPage() {
                 <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Published Courses
+                      Open courses
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#047857]">
                       {summaryStats?.publishedCourses ?? 0}
@@ -582,7 +582,7 @@ export default function CoordinatorCoursesPage() {
                 <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Draft Courses
+                      Not finished yet
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#C26227]">
                       {summaryStats?.draftCourses ?? 0}
@@ -598,7 +598,7 @@ export default function CoordinatorCoursesPage() {
                 <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Under Review
+                      Being checked
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#1D4ED8]">
                       {summaryStats?.underReviewCourses ?? 0}
@@ -614,7 +614,7 @@ export default function CoordinatorCoursesPage() {
                 <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Archived / Unpub
+                      Closed
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#64748B]">
                       {summaryStats?.archivedCourses ?? 0}
@@ -630,7 +630,7 @@ export default function CoordinatorCoursesPage() {
                 <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Enrolled Learners
+                      Students
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#14265B]">
                       {summaryStats?.totalEnrolledLearners ?? 0}
@@ -646,7 +646,7 @@ export default function CoordinatorCoursesPage() {
                 <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Avg Completion
+                      Average progress
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#047857]">
                       {summaryStats?.averageCompletionPercent ?? 0}%
@@ -662,7 +662,7 @@ export default function CoordinatorCoursesPage() {
                 <CardContent className="p-4 flex items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Total Assessments
+                      Quizzes and assignments
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#C26227]">
                       {summaryStats?.totalAssessments ?? 0}
@@ -681,10 +681,10 @@ export default function CoordinatorCoursesPage() {
                 {(
                   [
                     { key: "all", label: "All Courses" },
-                    { key: "published", label: "Published" },
-                    { key: "draft", label: "Drafts" },
-                    { key: "under_review", label: "Under Review" },
-                    { key: "archived", label: "Archived" },
+                    { key: "published", label: "Open to students" },
+                    { key: "draft", label: "Not finished yet" },
+                    { key: "under_review", label: "Being checked" },
+                    { key: "archived", label: "Closed" },
                   ] as const
                 ).map((t) => (
                   <button
@@ -722,8 +722,7 @@ export default function CoordinatorCoursesPage() {
                     No courses in this view
                   </h3>
                   <p className="mt-1 text-sm text-[#64748B]">
-                    Click Create New Course to build your first course with
-                    chapters and video lessons.
+                    Press Create a course to make your first one.
                   </p>
                   {primaryProgram && (
                     <div className="mt-4">
@@ -732,7 +731,7 @@ export default function CoordinatorCoursesPage() {
                         onClick={() => startAdding("course")}
                       >
                         <Plus className="h-4 w-4" />
-                        <span>Create New Course</span>
+                        <span>Create a course</span>
                       </PrimaryButton>
                     </div>
                   )}
@@ -794,14 +793,14 @@ export default function CoordinatorCoursesPage() {
                           </p>
                           {courseReviewState(course) && (
                             <p className="rounded-lg border border-[#EF863E] px-3 py-2 text-xs text-[#C26227]">
-                              <span className="font-bold">Reviewer comment: </span>
+                              <span className="font-bold">What to change: </span>
                               {readCourseReview(course.courseMeta)?.note}
                             </p>
                           )}
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-[#475569]">
                             <span className="inline-flex items-center gap-1">
                               <Users className="h-3.5 w-3.5 text-[#14265B]" />
-                              {course.enrolledLearners} enrolled
+                              {course.enrolledLearners} {course.enrolledLearners === 1 ? "student" : "students"}
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <PlayCircle className="h-3.5 w-3.5 text-[#EF863E]" />
@@ -813,7 +812,7 @@ export default function CoordinatorCoursesPage() {
                                 {estHours}h
                               </span>
                             )}
-                            <span>{course.averageCompletionPercent}% avg</span>
+                            <span>{course.averageCompletionPercent}% done</span>
                           </div>
                         </div>
 
@@ -826,7 +825,7 @@ export default function CoordinatorCoursesPage() {
                               className="h-7 px-2.5 text-[11px]"
                             >
                               <Edit3 className="h-3 w-3" />
-                              <span>Edit</span>
+                              <span>Change</span>
                             </SecondaryButton>
                             <SecondaryButton
                               type="button"
@@ -835,7 +834,7 @@ export default function CoordinatorCoursesPage() {
                               className="h-7 px-2.5 text-[11px]"
                             >
                               <Eye className="h-3 w-3" />
-                              <span>Preview</span>
+                              <span>See it</span>
                             </SecondaryButton>
                             <SecondaryButton
                               type="button"
@@ -845,7 +844,7 @@ export default function CoordinatorCoursesPage() {
                               className="h-7 px-2.5 text-[11px]"
                             >
                               <Copy className="h-3 w-3" />
-                              <span>Duplicate</span>
+                              <span>Copy</span>
                             </SecondaryButton>
                             {course.publishStatus === "draft" && (
                               <SecondaryButton
@@ -886,7 +885,7 @@ export default function CoordinatorCoursesPage() {
                               onClick={() => void handleUnpublish(course)}
                               className="h-7 px-2.5 text-[11px]"
                             >
-                              Unpublish
+                              Hide from students
                             </Button>
                           ) : isAdmin ? (
                             <PrimaryButton
@@ -896,7 +895,7 @@ export default function CoordinatorCoursesPage() {
                               onClick={() => void handlePublish(course)}
                               className="h-7 px-2.5 text-[11px]"
                             >
-                              {course.publishStatus === "under_review" ? "Approve" : "Publish"}
+                              {course.publishStatus === "under_review" ? "Approve" : "Open to students"}
                             </PrimaryButton>
                           ) : course.publishStatus !== "under_review" ? (
                             <PrimaryButton
@@ -906,7 +905,7 @@ export default function CoordinatorCoursesPage() {
                               onClick={() => void handleSubmitForReview(course)}
                               className="h-7 px-2.5 text-[11px]"
                             >
-                              Submit for review
+                              Send to be checked
                             </PrimaryButton>
                           ) : null}
                         </div>
@@ -922,11 +921,10 @@ export default function CoordinatorCoursesPage() {
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle className="text-lg text-[#14265B]">
-                    Active Cohorts &amp; Course Chapters ({scope.cohorts.length})
+                    Classes and their lessons ({scope.cohorts.length})
                   </CardTitle>
                   <p className="text-xs text-[#64748B]">
-                    Open any cohort to add unlimited chapters, video lessons,
-                    PDFs, and slides.
+                    Open a class to add chapters, videos, files and slides.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -934,14 +932,14 @@ export default function CoordinatorCoursesPage() {
                     <Link href={`${portalBase}/applications`}>Applications</Link>
                   </SecondaryButton>
                   <SecondaryButton size="sm" asChild>
-                    <Link href={`${portalBase}/participants`}>Participants</Link>
+                    <Link href={`${portalBase}/participants`}>Students</Link>
                   </SecondaryButton>
                 </div>
               </CardHeader>
               <CardContent>
                 {scope.cohorts.length === 0 ? (
                   <p className="rounded-[8px] border border-dashed border-[#CBD5E1] py-8 text-center text-xs text-[#64748B]">
-                    No cohorts yet. Click New Cohort to create one.
+                    No classes yet. Press New class to make one.
                   </p>
                 ) : (
                   <div className="grid gap-4 md:grid-cols-2">
@@ -980,8 +978,7 @@ export default function CoordinatorCoursesPage() {
                           <div className="space-y-1">
                             <p className="flex items-center justify-between text-[#475569]">
                               <span>
-                                {c.participantIds.length} / {c.capacity} enrolled
-                                ({pct}%)
+                                {c.participantIds.length} / {c.capacity} students ({pct}%)
                               </span>
                               <span>{c.mentorIds.length} {c.mentorIds.length === 1 ? "mentor" : "mentors"}</span>
                             </p>
@@ -1006,7 +1003,7 @@ export default function CoordinatorCoursesPage() {
                               className="h-7 px-2.5 text-[11px]"
                             >
                               <Video className="h-3.5 w-3.5" />
-                              <span>Manage Chapters &amp; Videos</span>
+                              <span>Chapters and videos</span>
                             </PrimaryButton>
                           </div>
                         </div>
@@ -1057,7 +1054,7 @@ export default function CoordinatorCoursesPage() {
                   >
                     <span>{p.name}</span>
                     {!ready && (
-                      <span className="text-xs font-normal">Add an activity to this program first.</span>
+                      <span className="text-xs font-normal">No course type in this program yet. A manager or super admin can add one.</span>
                     )}
                   </Button>
                 );
@@ -1071,21 +1068,21 @@ export default function CoordinatorCoursesPage() {
           <DialogContent className="sm:max-w-[480px]">
             <DialogHeader>
               <DialogTitle className="text-[#14265B]">
-                Create New Cohort
+                New class
               </DialogTitle>
               <DialogDescription>
-                The cohort is added to{" "}
+                The class is added to{" "}
                 <strong>{targetProgram?.name}</strong>.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleCreateCohort} className="space-y-4">
-              <FormField id="coh-act" label="Program Activity" required>
+              <FormField id="coh-act" label="Course type" required>
                 <Select
                   value={cohortActivityId}
                   onValueChange={setCohortActivityId}
                 >
                   <SelectTrigger id="coh-act">
-                    <SelectValue placeholder="Select activity" />
+                    <SelectValue placeholder="Choose" />
                   </SelectTrigger>
                   <SelectContent>
                     {targetActivities.map((a) => (
@@ -1096,17 +1093,17 @@ export default function CoordinatorCoursesPage() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField id="coh-name" label="Cohort Name" required>
+              <FormField id="coh-name" label="Class name" required>
                 <Input
                   id="coh-name"
-                  placeholder="e.g. Tech Sisters Web Dev Cohort 2026"
+                  placeholder="for example: Tech Sisters Web Dev Class 2026"
                   value={cohortName}
                   onChange={(e) => setCohortName(e.target.value)}
                   required
                 />
               </FormField>
               <div className="grid grid-cols-2 gap-3">
-                <FormField id="coh-start" label="Start Date" required>
+                <FormField id="coh-start" label="Start date" required>
                   <Input
                     id="coh-start"
                     type="date"
@@ -1115,7 +1112,7 @@ export default function CoordinatorCoursesPage() {
                     required
                   />
                 </FormField>
-                <FormField id="coh-end" label="End Date" required>
+                <FormField id="coh-end" label="End date" required>
                   <Input
                     id="coh-end"
                     type="date"
@@ -1134,7 +1131,7 @@ export default function CoordinatorCoursesPage() {
                     required
                   />
                 </FormField>
-                <FormField id="coh-cap" label="Capacity" required>
+                <FormField id="coh-cap" label="How many students can join?" required>
                   <Input
                     id="coh-cap"
                     type="number"
@@ -1155,7 +1152,7 @@ export default function CoordinatorCoursesPage() {
                   Cancel
                 </Button>
                 <PrimaryButton type="submit" loading={savingCohort}>
-                  Create Cohort
+                  Make the class
                 </PrimaryButton>
               </DialogFooter>
             </form>

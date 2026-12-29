@@ -98,7 +98,7 @@ export function CourseReviewsView({ role }: { role: "manager" | "admin" | "super
             {[
               { label: "Waiting for review", value: groups.waiting.length, icon: ClipboardCheck },
               { label: "Changes requested", value: groups.changes.length, icon: MessageSquare },
-              { label: "Published", value: published, icon: CheckCircle2 },
+              { label: "Open to students", value: published, icon: CheckCircle2 },
             ].map((stat) => (
               <Card key={stat.label}>
                 <CardContent className="flex items-center justify-between gap-2 p-4">
@@ -210,7 +210,7 @@ export function CourseReviewsView({ role }: { role: "manager" | "admin" | "super
                         onClick={() => setOpenCourseId(course.id)}
                       >
                         <Eye className="h-4 w-4" />
-                        <span>{isWaiting ? "Review" : "Open"}</span>
+                        <span>{isWaiting ? "Being checked" : "Open"}</span>
                       </ActionButton>
                     </CardContent>
                   </Card>

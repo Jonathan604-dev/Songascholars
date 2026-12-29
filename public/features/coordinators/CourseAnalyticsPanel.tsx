@@ -80,7 +80,7 @@ export function CourseAnalyticsPanel() {
       setData(res);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not load course analytics."
+        err instanceof Error ? err.message : "Could not load the numbers."
       );
     } finally {
       setLoading(false);
@@ -93,21 +93,21 @@ export function CourseAnalyticsPanel() {
 
   const handleExportCsv = () => {
     if (!data || data.cohorts.length === 0) {
-      toast.info("No course analytics rows to export.");
+      toast.info("There is nothing to download yet.");
       return;
     }
     const headers = [
-      "Course / Cohort",
+      "Course and class",
       "Program",
       "Lessons",
-      "Enrolled",
+      "Students",
       "Active",
       "Completed",
       "Not Started",
-      "Avg Completion (%)",
-      "Avg Quiz Score (%)",
-      "Assignment Rate (%)",
-      "Certificates Issued",
+      "Average progress (%)",
+      "Average quiz mark (%)",
+      "Assignments sent (%)",
+      "Certificates given",
     ];
     const rows = data.cohorts.map((c) => [
       `"${c.cohortName.replace(/"/g, '""')}"`,
@@ -130,25 +130,25 @@ export function CourseAnalyticsPanel() {
     a.download = `songa-course-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("Course analytics CSV exported.");
+    toast.success("The list is downloaded. You can open it in Excel.");
   };
 
   const kpis = data?.kpis;
   const kpiCards = [
     {
-      label: "Total Enrolled",
+      label: "Students in total",
       value: kpis?.totalEnrolled ?? 0,
       icon: Users,
       accent: "text-[#14265B] dark:text-slate-100",
     },
     {
-      label: "Active Learners",
+      label: "Students learning now",
       value: kpis?.activeLearners ?? 0,
       icon: TrendingUp,
       accent: "text-[#EF863E]",
     },
     {
-      label: "Completed Learners",
+      label: "Students who finished",
       value: kpis?.completedLearners ?? 0,
       icon: CheckCircle2,
       accent: "text-emerald-700 dark:text-emerald-400",
@@ -160,19 +160,19 @@ export function CourseAnalyticsPanel() {
       accent: "text-slate-600 dark:text-slate-300",
     },
     {
-      label: "Avg Completion",
+      label: "Average progress",
       value: `${kpis?.averageCompletionPercent ?? 0}%`,
       icon: BookOpen,
       accent: "text-[#14265B] dark:text-slate-100",
     },
     {
-      label: "Avg Quiz Score",
+      label: "Average quiz mark",
       value: `${kpis?.averageQuizScorePercent ?? 0}%`,
       icon: ClipboardCheck,
       accent: "text-[#EF863E]",
     },
     {
-      label: "Assignment Rate",
+      label: "Assignments sent",
       value: `${kpis?.assignmentSubmissionRatePercent ?? 0}%`,
       icon: FileCheck2,
       accent: "text-emerald-700 dark:text-emerald-400",
@@ -185,7 +185,7 @@ export function CourseAnalyticsPanel() {
         <div>
           <CardTitle className="text-lg text-[#14265B] dark:text-slate-100 flex items-center gap-2">
             <BarChart3 className="h-5 w-5 text-[#EF863E]" />
-            Course Analytics &amp; Learner Engagement
+            How courses are going
           </CardTitle>
           <p className="text-xs text-[#64748B] dark:text-slate-400">
             Students, completion, quiz results and assignments for each course.
@@ -229,7 +229,7 @@ export function CourseAnalyticsPanel() {
             className="h-8 text-xs gap-1"
           >
             <Download className="h-3.5 w-3.5" />
-            CSV
+            Download list
           </SecondaryButton>
           <SecondaryButton
             type="button"
@@ -238,7 +238,7 @@ export function CourseAnalyticsPanel() {
             className="h-8 text-xs gap-1"
           >
             <Printer className="h-3.5 w-3.5" />
-            Print / PDF
+            Print
           </SecondaryButton>
         </div>
       </CardHeader>
@@ -278,21 +278,21 @@ export function CourseAnalyticsPanel() {
             {/* Per-Course Performance Breakdown Table */}
             {(data?.cohorts ?? []).length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                No course analytics data available for the selected filters.
+                Nothing to show for these choices.
               </p>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
                     <tr>
-                      <th className="px-4 py-2.5">Course / Cohort</th>
-                      <th className="px-3 py-2.5 text-center">Enrolled</th>
+                      <th className="px-4 py-2.5">Course and class</th>
+                      <th className="px-3 py-2.5 text-center">Students</th>
                       <th className="px-3 py-2.5 text-center">Active</th>
                       <th className="px-3 py-2.5 text-center">Completed</th>
                       <th className="px-3 py-2.5 text-center">Not Started</th>
-                      <th className="px-3 py-2.5 text-center">Completion %</th>
-                      <th className="px-3 py-2.5 text-center">Quiz Avg %</th>
-                      <th className="px-3 py-2.5 text-center">Assignments %</th>
+                      <th className="px-3 py-2.5 text-center">Progress</th>
+                      <th className="px-3 py-2.5 text-center">Quiz mark</th>
+                      <th className="px-3 py-2.5 text-center">Assignments sent</th>
                       <th className="px-3 py-2.5 text-center">Certificates</th>
                     </tr>
                   </thead>

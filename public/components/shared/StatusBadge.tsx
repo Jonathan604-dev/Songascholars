@@ -14,10 +14,10 @@ const STATUS_STYLE_MAP: Record<
   draft: { label: "Draft", variant: "neutral" },
   submitted: { label: "Submitted", variant: "info" },
   under_review: { label: "Under Review", variant: "info" },
-  information_required: { label: "Information Required", variant: "warning" },
+  information_required: { label: "More info needed", variant: "warning" },
   accepted: { label: "Accepted", variant: "success" },
   rejected: { label: "Rejected", variant: "danger" },
-  waitlisted: { label: "Waitlisted", variant: "warning" },
+  waitlisted: { label: "Waiting list", variant: "warning" },
   withdrawn: { label: "Withdrawn", variant: "neutral" },
   enrolled: { label: "Enrolled", variant: "enrolled" },
 
@@ -25,8 +25,8 @@ const STATUS_STYLE_MAP: Record<
   open: { label: "Open", variant: "success" },
   closing_soon: { label: "Closing Soon", variant: "warning" },
   closed: { label: "Closed", variant: "neutral" },
-  coming_soon: { label: "Coming in 2027", variant: "orange" },
-  planned: { label: "Planned for 2027", variant: "orange" },
+  coming_soon: { label: "Coming soon", variant: "orange" },
+  planned: { label: "Planned", variant: "orange" },
 
   // Content / Article
   scheduled: { label: "Scheduled", variant: "info" },
@@ -51,12 +51,12 @@ const STATUS_STYLE_MAP: Record<
 
   // Certificates & accounts & finance
   pending: { label: "Pending", variant: "warning" },
-  pending_verification: { label: "Pending Verification", variant: "warning" },
+  pending_verification: { label: "Email not confirmed", variant: "warning" },
   approved: { label: "Approved", variant: "success" },
   issued: { label: "Issued", variant: "success" },
   active: { label: "Active", variant: "success" },
   paused: { label: "Paused", variant: "warning" },
-  deactivated: { label: "Deactivated", variant: "danger" },
+  deactivated: { label: "Closed", variant: "danger" },
   available: { label: "Available", variant: "success" },
   out_of_stock: { label: "Out of Stock", variant: "danger" },
   graded: { label: "Graded", variant: "success" },

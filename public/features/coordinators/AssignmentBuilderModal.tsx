@@ -113,13 +113,13 @@ interface AssignmentBuilderModalProps {
 }
 
 const ASSIGNMENT_TYPES = [
-  { value: "written", label: "Written Assignment" },
-  { value: "practical", label: "Practical Project" },
-  { value: "coding", label: "Coding Exercise" },
-  { value: "research", label: "Research Task" },
-  { value: "file_upload", label: "File Upload Assignment" },
-  { value: "presentation", label: "Presentation Assignment" },
-  { value: "group", label: "Group Activity" },
+  { value: "written", label: "Written work" },
+  { value: "practical", label: "Practical task" },
+  { value: "coding", label: "Computer coding task" },
+  { value: "research", label: "Find-out task" },
+  { value: "file_upload", label: "Send a file" },
+  { value: "presentation", label: "Presentation" },
+  { value: "group", label: "Group work" },
 ] as const;
 
 function toDateTimeLocal(iso?: string): string {
@@ -392,10 +392,10 @@ export function AssignmentBuilderModal({
       });
       setFeedbackDocId(presigned.recordId);
       setFeedbackDocName(file.name);
-      toast.success(`Feedback document "${file.name}" uploaded.`);
+      toast.success(`"${file.name}" is added.`);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not upload feedback document."
+        err instanceof Error ? err.message : "Could not add the file."
       );
     } finally {
       setUploadingFeedbackDoc(false);
@@ -409,7 +409,7 @@ export function AssignmentBuilderModal({
   ) => {
     const scoreNum = Number(gradeScore);
     if (!Number.isFinite(scoreNum) || scoreNum < 0 || scoreNum > sub.maxScore) {
-      toast.error(`Score must be between 0 and ${sub.maxScore}.`);
+      toast.error(`The marks must be between 0 and ${sub.maxScore}.`);
       return;
     }
     setSavingGrade(true);
@@ -425,8 +425,8 @@ export function AssignmentBuilderModal({
       });
       toast.success(
         status === "graded"
-          ? `Approved & graded ${sub.learnerName}'s submission.`
-          : `Returned ${sub.learnerName}'s submission for revision.`
+          ? `The marks for ${sub.learnerName} are saved.`
+          : `${sub.learnerName} is asked to do it again.`
       );
       setActiveSubId(null);
       await invalidateEntityCache("learning");
@@ -434,7 +434,7 @@ export function AssignmentBuilderModal({
       await loadAssignments();
       if (onChanged) await onChanged();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save grade.");
+      toast.error(err instanceof Error ? err.message : "Could not save the marks.");
     } finally {
       setSavingGrade(false);
     }
@@ -449,19 +449,19 @@ export function AssignmentBuilderModal({
               <DialogTitle className="flex items-center gap-2 text-[#14265B] dark:text-slate-100">
                 <FileCheck2 className="h-5 w-5 text-[#EF863E]" />
                 {view === "list"
-                  ? `Assignments & Grading — ${cohort?.name ?? "Course"}`
+                  ? `Assignments: ${cohort?.name ?? "Course"}`
                   : view === "editor"
                   ? editingId
-                    ? "Edit Assignment"
-                    : "Create New Assignment"
-                  : `Grading Queue — ${gradingAssignment?.title ?? ""}`}
+                    ? "Change assignment"
+                    : "New assignment"
+                  : `Work to mark: ${gradingAssignment?.title ?? ""}`}
               </DialogTitle>
               <DialogDescription>
                 {view === "list"
-                  ? "Create chapter assignments with rubrics & late policies, and grade learner submissions."
+                  ? "Make assignments and mark the work students send."
                   : view === "editor"
-                  ? "Configure assignment type, due date, allowed file types, late policy, and grading rubric."
-                  : "Review submitted files, apply rubric marks, attach feedback documents, approve, or request resubmission."}
+                  ? "Say what students must do, the last day, and how you will mark it."
+                  : "Read the work, give marks and write a comment."}
               </DialogDescription>
             </div>
             {view === "list" ? (
@@ -504,7 +504,7 @@ export function AssignmentBuilderModal({
                     No assignments created yet
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Create written, practical, coding, research, presentation, or group assignments with rubrics.
+                    Make the first one for your students.
                   </p>
                 </div>
                 <PrimaryButton
@@ -514,7 +514,7 @@ export function AssignmentBuilderModal({
                   className="gap-1.5"
                 >
                   <Plus className="h-4 w-4" />
-                  Create First Assignment
+                  Make the first assignment
                 </PrimaryButton>
               </div>
             ) : (
@@ -549,11 +549,11 @@ export function AssignmentBuilderModal({
                             Due {formatDate(a.dueDate)}
                           </span>
                           <span>
-                            Max {a.maxScore} pts (Pass {a.passingScore})
+                            Out of {a.maxScore} marks (pass mark {a.passingScore})
                           </span>
                           <span className="inline-flex items-center gap-1">
                             <Users className="h-3 w-3" />
-                            {a.submissionCount} submitted ({a.gradedCount} graded)
+                            {a.submissionCount} sent ({a.gradedCount} marked)
                           </span>
                           {a.lateCount > 0 && (
                             <span className="text-amber-700 dark:text-amber-400 font-medium">
@@ -572,7 +572,7 @@ export function AssignmentBuilderModal({
                           className="h-8 text-xs gap-1"
                         >
                           <FileText className="h-3.5 w-3.5 text-[#EF863E]" />
-                          Grade ({a.submissionCount})
+                          Mark work ({a.submissionCount})
                         </Button>
                         <Button
                           type="button"
@@ -582,7 +582,7 @@ export function AssignmentBuilderModal({
                           className="h-8 text-xs gap-1"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
-                          Edit
+                          Change
                         </Button>
                         <Button
                           type="button"
@@ -612,13 +612,13 @@ export function AssignmentBuilderModal({
                 id="asg-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Module 2 Practical Web Page Project"
+                placeholder="For example: Write a one-page speech"
                 required
               />
             </FormField>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <FormField id="asg-type" label="Assignment Type">
+              <FormField id="asg-type" label="Kind of assignment">
                 <Select value={assignmentType} onValueChange={setAssignmentType}>
                   <SelectTrigger id="asg-type">
                     <SelectValue />
@@ -633,7 +633,7 @@ export function AssignmentBuilderModal({
                 </Select>
               </FormField>
 
-              <FormField id="asg-chapter" label="Related Unit / Chapter">
+              <FormField id="asg-chapter" label="Chapter">
                 <Select
                   value={chapterId}
                   onValueChange={(v) => {
@@ -645,7 +645,7 @@ export function AssignmentBuilderModal({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">General Course Assignment</SelectItem>
+                    <SelectItem value="none">For the whole course</SelectItem>
                     {chapters.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
                         {c.title}
@@ -655,27 +655,27 @@ export function AssignmentBuilderModal({
                 </Select>
               </FormField>
 
-              <FormField id="asg-lesson" label="Related Session (optional)">
+              <FormField id="asg-lesson" label="Lesson (you can leave this empty)">
                 <Select value={lessonId} onValueChange={setLessonId}>
                   <SelectTrigger id="asg-lesson">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">All Sessions in Unit</SelectItem>
+                    <SelectItem value="none">The whole chapter</SelectItem>
                     {lessons
                       .filter(
                         (l) => chapterId === "none" || l.chapterId === chapterId
                       )
                       .map((l, idx) => (
                         <SelectItem key={l.id} value={l.id}>
-                          Session {idx + 1}: {l.title}
+                          Lesson {idx + 1}: {l.title}
                         </SelectItem>
                       ))}
                   </SelectContent>
                 </Select>
               </FormField>
 
-              <FormField id="asg-due" label="Due Date & Time" required>
+              <FormField id="asg-due" label="Last day and time" required>
                 <Input
                   id="asg-due"
                   type="datetime-local"
@@ -686,29 +686,29 @@ export function AssignmentBuilderModal({
               </FormField>
             </div>
 
-            <FormField id="asg-desc" label="Summary / Description" required>
+            <FormField id="asg-desc" label="Short description" required>
               <Textarea
                 id="asg-desc"
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Describe what learners need to build or write..."
+                placeholder="What do students have to do?"
                 required
               />
             </FormField>
 
-            <FormField id="asg-inst" label="Detailed Step-by-Step Instructions">
+            <FormField id="asg-inst" label="Steps to follow">
               <Textarea
                 id="asg-inst"
                 rows={3}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
-                placeholder="Provide submission guidelines, formatting expectations, and checklist..."
+                placeholder="Write the steps one by one"
               />
             </FormField>
 
             <div className="grid gap-3 sm:grid-cols-4">
-              <FormField id="asg-max" label="Max Marks" required>
+              <FormField id="asg-max" label="Total marks" required>
                 <Input
                   id="asg-max"
                   type="number"
@@ -719,7 +719,7 @@ export function AssignmentBuilderModal({
                   required
                 />
               </FormField>
-              <FormField id="asg-pass" label="Passing Marks">
+              <FormField id="asg-pass" label="Pass mark">
                 <Input
                   id="asg-pass"
                   type="number"
@@ -729,7 +729,7 @@ export function AssignmentBuilderModal({
                   onChange={(e) => setPassingScore(e.target.value)}
                 />
               </FormField>
-              <FormField id="asg-attempts" label="Max Attempts">
+              <FormField id="asg-attempts" label="How many tries?">
                 <Input
                   id="asg-attempts"
                   type="number"
@@ -739,7 +739,7 @@ export function AssignmentBuilderModal({
                   onChange={(e) => setMaxAttempts(e.target.value)}
                 />
               </FormField>
-              <FormField id="asg-size" label="Max File (MB)">
+              <FormField id="asg-size" label="Largest file (MB)">
                 <Input
                   id="asg-size"
                   type="number"
@@ -752,7 +752,7 @@ export function AssignmentBuilderModal({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <FormField id="asg-format" label="Submission Format">
+              <FormField id="asg-format" label="How do students send it?">
                 <Select
                   value={submissionFormat}
                   onValueChange={setSubmissionFormat}
@@ -761,28 +761,28 @@ export function AssignmentBuilderModal({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="text_or_file">Text &amp; File Upload</SelectItem>
-                    <SelectItem value="file_only">File Upload Only</SelectItem>
-                    <SelectItem value="text_only">Written Text Only</SelectItem>
-                    <SelectItem value="url_or_file">Project URL / File</SelectItem>
+                    <SelectItem value="text_or_file">Text and files</SelectItem>
+                    <SelectItem value="file_only">Only files</SelectItem>
+                    <SelectItem value="text_only">Only text</SelectItem>
+                    <SelectItem value="url_or_file">Link or file</SelectItem>
                   </SelectContent>
                 </Select>
               </FormField>
 
-              <FormField id="asg-late" label="Late Submission Policy">
+              <FormField id="asg-late" label="Work sent late">
                 <Select value={latePolicy} onValueChange={setLatePolicy}>
                   <SelectTrigger id="asg-late">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="allow_with_flag">Allow &amp; Flag as Late</SelectItem>
-                    <SelectItem value="reject">Reject After Due Date</SelectItem>
-                    <SelectItem value="allow_without_penalty">Allow Without Flag</SelectItem>
+                    <SelectItem value="allow_with_flag">Accept, and mark it as late</SelectItem>
+                    <SelectItem value="reject">Do not accept</SelectItem>
+                    <SelectItem value="allow_without_penalty">Accept as normal</SelectItem>
                   </SelectContent>
                 </Select>
               </FormField>
 
-              <FormField id="asg-types" label="Allowed File Types">
+              <FormField id="asg-types" label="Kinds of files">
                 <Input
                   id="asg-types"
                   value={allowedTypes}
@@ -792,7 +792,7 @@ export function AssignmentBuilderModal({
               </FormField>
             </div>
 
-            <FormField id="asg-res" label="Reference / Template Resource URL (optional)">
+            <FormField id="asg-res" label="Link to an example (you can leave this empty)">
               <Input
                 id="asg-res"
                 type="url"
@@ -825,8 +825,8 @@ export function AssignmentBuilderModal({
                 {savingAssignment
                   ? "Saving..."
                   : editingId
-                  ? "Save Assignment Changes"
-                  : "Publish Assignment"}
+                  ? "Save"
+                  : "Give it to students"}
               </PrimaryButton>
             </DialogFooter>
           </form>
@@ -842,7 +842,7 @@ export function AssignmentBuilderModal({
               </div>
             ) : submissions.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                No learner submissions received for this assignment yet.
+                No student has sent work yet.
               </p>
             ) : (
               <div className="space-y-3">
@@ -862,7 +862,7 @@ export function AssignmentBuilderModal({
                             </span>
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Attempt #{sub.attemptNumber} ·{" "}
+                            Try {sub.attemptNumber} ·{" "}
                             {sub.submittedAt
                               ? `Submitted ${formatDateTime(sub.submittedAt)}`
                               : "Not submitted"}
@@ -912,7 +912,7 @@ export function AssignmentBuilderModal({
                             }}
                             className="h-7 text-xs"
                           >
-                            {isEditingThis ? "Close" : "Assess & Grade"}
+                            {isEditingThis ? "Close" : "Mark it"}
                           </Button>
                         </div>
                       </div>
@@ -994,7 +994,7 @@ export function AssignmentBuilderModal({
                               max={sub.maxScore}
                               value={gradeScore}
                               onChange={(e) => setGradeScore(e.target.value)}
-                              placeholder={`Total Score (0 - ${sub.maxScore})`}
+                              placeholder={`Marks (0 to ${sub.maxScore})`}
                               className="bg-white dark:bg-slate-900"
                             />
                             <div className="sm:col-span-2 flex items-center gap-2">
@@ -1005,7 +1005,7 @@ export function AssignmentBuilderModal({
                                     ? "Uploading..."
                                     : feedbackDocName
                                     ? `Attached: ${feedbackDocName}`
-                                    : "Attach Feedback File"}
+                                    : "Add a file"}
                                 </span>
                                 <input
                                   type="file"
@@ -1022,7 +1022,7 @@ export function AssignmentBuilderModal({
                             rows={2}
                             value={gradeFeedback}
                             onChange={(e) => setGradeFeedback(e.target.value)}
-                            placeholder="Write detailed feedback for the learner..."
+                            placeholder="Say what was good and what to do better"
                             className="bg-white dark:bg-slate-900 text-xs"
                           />
 
@@ -1037,7 +1037,7 @@ export function AssignmentBuilderModal({
                               className="gap-1 text-red-700 border-red-200 hover:bg-red-50"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
-                              Request Resubmission
+                              Ask to do it again
                             </SecondaryButton>
                             <PrimaryButton
                               type="button"
@@ -1047,7 +1047,7 @@ export function AssignmentBuilderModal({
                               className="gap-1"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              {savingGrade ? "Saving..." : "Approve & Grade"}
+                              {savingGrade ? "Saving..." : "Save the marks"}
                             </PrimaryButton>
                           </div>
                         </div>

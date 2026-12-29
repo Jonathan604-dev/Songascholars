@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -96,7 +97,7 @@ export function ParticipantsOversightView({
   const handleExport = () => {
     exportToCsv("participants", filtered, [
       {
-        header: "Participant",
+        header: "Name",
         accessor: (r) => {
           const u = userById.get(r.participantId);
           return u ? `${u.firstName} ${u.lastName}` : r.participantId;
@@ -114,7 +115,7 @@ export function ParticipantsOversightView({
         },
       },
       {
-        header: "Cohort",
+        header: "Class",
         accessor: (r) => cohortById.get(r.cohortId)?.name ?? r.cohortId,
       },
       {
@@ -124,13 +125,13 @@ export function ParticipantsOversightView({
       { header: "Progress %", accessor: (r) => r.progressPercent },
       { header: "Status", accessor: (r) => r.status },
     ]);
-    toast.success("Participants CSV downloaded.");
+    toast.success("The list is downloaded. You can open it in Excel.");
   };
 
   const columns: ColumnDef<Enrollment>[] = [
     {
       id: "participant",
-      header: "Participant",
+      header: "Name",
       accessorFn: (r) => {
         const u = userById.get(r.participantId);
         return u ? `${u.firstName} ${u.lastName}` : r.participantId;
@@ -139,9 +140,12 @@ export function ParticipantsOversightView({
         const u = userById.get(row.original.participantId);
         return (
           <div>
-            <p className="font-semibold text-[#14265B]">
+            <Link
+              href={`/${role === "admin" ? "admin" : "super-admin"}/participants/${row.original.participantId}`}
+              className="font-semibold text-[#2F6FB2] hover:underline"
+            >
               {u ? `${u.firstName} ${u.lastName}` : row.original.participantId}
-            </p>
+            </Link>
             <p className="text-xs text-[#64748B]">{u?.email ?? ""}</p>
           </div>
         );
@@ -149,7 +153,7 @@ export function ParticipantsOversightView({
     },
     {
       id: "program",
-      header: "Program & Cohort",
+      header: "Program and class",
       cell: ({ row }) => {
         const progId = programIdByCohortId.get(row.original.cohortId);
         return (
@@ -177,7 +181,7 @@ export function ParticipantsOversightView({
     },
     {
       id: "cohortStart",
-      header: "Cohort Start",
+      header: "Class started",
       cell: ({ row }) =>
         formatDate(cohortById.get(row.original.cohortId)?.startDate),
     },
@@ -190,14 +194,14 @@ export function ParticipantsOversightView({
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Participants Directory">
+      <DashboardShell role={role} pageTitle="Students">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <SearchInput
                 value={query}
                 onChange={setQuery}
-                placeholder="Search participant name or email..."
+                placeholder="Search a name or email"
               />
               <FilterDropdown
                 label="Program"
@@ -211,9 +215,9 @@ export function ParticipantsOversightView({
               <FilterDropdown
                 label="Status"
                 options={[
-                  { value: "active", label: "Active" },
-                  { value: "completed", label: "Completed" },
-                  { value: "withdrawn", label: "Withdrawn" },
+                  { value: "active", label: "Learning now" },
+                  { value: "completed", label: "Finished" },
+                  { value: "withdrawn", label: "Left" },
                 ]}
                 selected={statusFilter}
                 onChange={setStatusFilter}
@@ -222,16 +226,16 @@ export function ParticipantsOversightView({
 
             <SecondaryButton type="button" onClick={handleExport}>
               <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Export CSV
+              Download list
             </SecondaryButton>
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={filtered}
             columns={columns}
             compact={state.compactTables}
-            emptyTitle="No matching participants"
-            emptyDescription="Clear filters to inspect all enrolled participants across Songa cohorts."
+            emptyTitle="No students found"
+            emptyDescription="Try another word or another filter."
           />
         </div>
       </DashboardShell>

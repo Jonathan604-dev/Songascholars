@@ -74,6 +74,9 @@ export const updateUserBodySchema = z
   .object({
     firstName: z.string().trim().min(2).max(120).optional(),
     lastName: z.string().trim().min(2).max(120).optional(),
+    email: z.string().trim().email().max(255).optional(),
+    phone: z.string().trim().min(7).max(40).optional(),
+    country: z.string().trim().min(2).max(100).optional(),
     status: z.enum(["active", "pending_verification", "deactivated"]).optional(),
     role: roleEnum.optional(),
     assignedProgramIds: z.array(uuidSchema).max(20).optional(),

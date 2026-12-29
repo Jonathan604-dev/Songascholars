@@ -226,7 +226,7 @@ export default function FinanceDocumentsPage() {
             />
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={filtered}
             columns={columns}
             compact={state.compactTables}

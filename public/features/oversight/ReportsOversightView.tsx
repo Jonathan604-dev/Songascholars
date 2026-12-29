@@ -22,10 +22,21 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { StatCardRow } from "@/components/dashboard/DashboardWidgets";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { brandConfig } from "@/lib/config/brand.config";
-import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import { ROLE_NAMES } from "@/lib/config/plain-words";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
 import type { ApplicationStatus, RoleKey } from "@/types";
+
+const STEP_NAMES: Partial<Record<ApplicationStatus, string>> = {
+  draft: "Not sent yet",
+  submitted: "Sent",
+  under_review: "Being checked",
+  accepted: "Accepted",
+  waitlisted: "Waiting list",
+  rejected: "Not accepted",
+  enrolled: "In a class",
+  withdrawn: "Left",
+};
 
 export function ReportsOversightView({
   role,
@@ -39,9 +50,14 @@ export function ReportsOversightView({
     activities,
     cohorts,
     applications,
-    enrollments,
+    enrollments: allEnrollments,
     events,
   } = state.db;
+  // Students who left a class are not counted.
+  const enrollments = React.useMemo(
+    () => allEnrollments.filter((e) => e.status !== "withdrawn"),
+    [allEnrollments]
+  );
 
   const programIdByCohortId = React.useMemo(() => {
     const actMap = new Map(activities.map((a) => [a.id, a.programId]));
@@ -59,10 +75,12 @@ export function ReportsOversightView({
       "waitlisted",
       "rejected",
       "enrolled",
+      "withdrawn",
     ];
     return statuses
       .map((status) => ({
         status,
+        label: STEP_NAMES[status] ?? status,
         count: applications.filter((a) => a.status === status).length,
       }))
       .filter((s) => s.count > 0);
@@ -88,62 +106,61 @@ export function ReportsOversightView({
           applications.filter((a) => a.programId === p.id).length,
       },
       {
-        header: "Enrolled Participants",
+        header: "Students in classes",
         accessor: (p) =>
           enrollments.filter((e) => programIdByCohortId.get(e.cohortId) === p.id)
             .length,
       },
     ]);
-    toast.success("Organization summary CSV downloaded.");
+    toast.success("The list is downloaded. You can open it in Excel.");
   };
 
   const handleExportUsersCsv = () => {
     exportToCsv("platform-users", users, [
       { header: "Name", accessor: (u) => `${u.firstName} ${u.lastName}` },
       { header: "Email", accessor: (u) => u.email },
-      { header: "Role", accessor: (u) => ROLES_CONFIG[u.role].label },
+      { header: "Role", accessor: (u) => ROLE_NAMES[u.role] },
       { header: "Country", accessor: (u) => u.country },
       { header: "Status", accessor: (u) => u.status },
     ]);
-    toast.success("Users roster CSV downloaded.");
+    toast.success("The list is downloaded. You can open it in Excel.");
   };
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Organization Reports & Analytics">
+      <DashboardShell role={role} pageTitle="Reports">
         <div className="space-y-6">
           <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-white p-4">
             <p className="text-sm text-[#64748B]">
-              Cross-program operational metrics, cohort capacity analytics, and
-              CSV exports.
+              Numbers for all programs together. You can print them or download lists for Excel.
             </p>
             <div className="flex flex-wrap gap-2">
               <SecondaryButton type="button" onClick={() => window.print()}>
                 <Printer className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Print Report
+                Print
               </SecondaryButton>
               <SecondaryButton type="button" onClick={handleExportUsersCsv}>
                 <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Export Users CSV
+                Download people
               </SecondaryButton>
               <PrimaryButton type="button" onClick={handleExportOrgSummary}>
                 <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Export Programs CSV
+                Download programs
               </PrimaryButton>
             </div>
           </div>
 
           <StatCardRow>
-            <StatCard label="Total Accounts" value={users.length} />
+            <StatCard label="People" value={users.length} />
             <StatCard label="Applications" value={applications.length} />
-            <StatCard label="Enrollments" value={enrollments.length} />
-            <StatCard label="Public Events" value={events.length} />
+            <StatCard label="Students in classes" value={enrollments.length} />
+            <StatCard label="Events" value={events.length} />
           </StatCardRow>
 
           <div className="grid gap-6 lg:grid-cols-2">
             <ChartCard
-              title="Applications by Status"
-              description="Current intake funnel distribution"
+              title="Applications"
+              description="How many are at each step"
               height={280}
               isEmpty={appsByStatus.length === 0}
             >
@@ -151,11 +168,11 @@ export function ReportsOversightView({
                 <Pie
                   data={appsByStatus}
                   dataKey="count"
-                  nameKey="status"
+                  nameKey="label"
                   cx="50%"
                   cy="50%"
                   outerRadius={95}
-                  label={({ name }) => String(name ?? "")}
+                  label={({ name, value }) => `${name}: ${value}`}
                 >
                   {appsByStatus.map((entry, idx) => (
                     <Cell
@@ -173,8 +190,8 @@ export function ReportsOversightView({
             </ChartCard>
 
             <ChartCard
-              title="Cohort Enrollments vs. Capacity"
-              description="Active training cohorts"
+              title="How full are the classes?"
+              description="Students in each class, and how many places there are"
               height={280}
               isEmpty={cohortEnrollmentVsCap.length === 0}
             >
@@ -186,13 +203,13 @@ export function ReportsOversightView({
                 <Legend />
                 <Bar
                   dataKey="enrolled"
-                  name="Enrolled"
+                  name="Students"
                   fill={brandConfig.colors.brandBlue}
                   radius={[4, 4, 0, 0]}
                 />
                 <Bar
                   dataKey="capacity"
-                  name="Capacity"
+                  name="Places"
                   fill={brandConfig.colors.brandOrange}
                   radius={[4, 4, 0, 0]}
                 />

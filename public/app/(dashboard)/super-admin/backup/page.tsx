@@ -52,7 +52,7 @@ export default function SuperAdminBackupPage() {
       });
     }
     toast.success(
-      "Copy downloaded. This is not a full backup."
+      "The copy is downloaded."
     );
   };
 
@@ -94,19 +94,18 @@ export default function SuperAdminBackupPage() {
         <div className="max-w-3xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/50 bg-[#FDEEE3] p-4 text-xs text-[#14265B]">
             <span>
-              This page is not a full backup. It downloads only the records that this
-              browser has loaded. Full backups and restores are done in the Neon
-              account where the data is kept.
+              This saves a copy of what you can see now on your computer. It is not a complete
+              copy of everything. For that, ask the person who looks after the website.
             </span>
           </div>
 
           <Card>
             <CardHeader>
-              <CardTitle>Download a copy (JSON)</CardTitle>
+              <CardTitle>Download a copy</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm text-[#64748B]">
               <p>
-                The file can contain personal information, so keep it in a safe place.
+                The file has names, phone numbers and other private details, so keep it in a safe place.
               </p>
               <PrimaryButton type="button" onClick={handleExportJson}>
                 <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />

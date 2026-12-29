@@ -313,6 +313,19 @@ async function sendNewVerificationLink(user: DbUserRow): Promise<void> {
   }
 }
 
+/** Sign-in rules the super admin chose on the Settings page. */
+async function signInRules(): Promise<{ maxAttempts: number; sessionDays: number }> {
+  const res = await getDeps().query<{ lockout_attempts?: number; session_length_days?: number }>(
+    "SELECT lockout_attempts, session_length_days FROM platform_settings WHERE id = 'default'"
+  );
+  const row = res.rows[0];
+  return {
+    maxAttempts: Number(row?.lockout_attempts) || Number(process.env.LOGIN_MAX_ATTEMPTS || 5),
+    sessionDays:
+      Number(row?.session_length_days) || Number(process.env.JWT_REFRESH_EXPIRES_DAYS || 30),
+  };
+}
+
 export async function loginWithPassword(input: {
   email: string;
   password: string;
@@ -321,9 +334,7 @@ export async function loginWithPassword(input: {
   userAgent?: string;
 }): Promise<{ user: SafeUserProfile; tokens: SessionTokens }> {
   const normalizedEmail = input.email.trim().toLowerCase();
-  const maxAttempts = Number(process.env.LOGIN_MAX_ATTEMPTS || 5);
   const lockoutMinutes = Number(process.env.LOGIN_LOCKOUT_MINUTES || 15);
-  const refreshDays = Number(process.env.JWT_REFRESH_EXPIRES_DAYS || 30);
   const genericError = new UnauthorizedError("Email or password is incorrect");
 
   const deps = getDeps();
@@ -352,6 +363,7 @@ export async function loginWithPassword(input: {
     // Reaching here with locked_until set means the lockout expired: start a fresh count.
     const previousAttempts = user.locked_until ? 0 : user.failed_login_attempts;
     const nextAttempts = previousAttempts + 1;
+    const { maxAttempts } = await signInRules();
     const shouldLock = nextAttempts >= maxAttempts;
     const lockedUntil = shouldLock
       ? new Date(Date.now() + lockoutMinutes * 60 * 1000).toISOString()
@@ -397,6 +409,7 @@ export async function loginWithPassword(input: {
   const familyId = crypto.randomUUID();
   const rawRefreshToken = generateOpaqueToken(64);
   const refreshTokenHash = hashOpaqueToken(rawRefreshToken);
+  const refreshDays = (await signInRules()).sessionDays;
   const ttlDays = input.rememberMe ? refreshDays : Math.min(refreshDays, 7);
   const refreshExpiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 
@@ -462,7 +475,6 @@ export async function rotateRefreshSession(input: {
   userAgent?: string;
 }): Promise<{ user: SafeUserProfile; tokens: SessionTokens }> {
   const tokenHash = hashOpaqueToken(input.rawRefreshToken.trim());
-  const refreshDays = Number(process.env.JWT_REFRESH_EXPIRES_DAYS || 30);
   const deps = getDeps();
 
   const sessionRes = await deps.query<DbSessionRow>(
@@ -526,6 +538,7 @@ export async function rotateRefreshSession(input: {
 
   const nextRawRefreshToken = generateOpaqueToken(64);
   const nextRefreshHash = hashOpaqueToken(nextRawRefreshToken);
+  const refreshDays = (await signInRules()).sessionDays;
   const ttlDays = session.remember_me ? refreshDays : Math.min(refreshDays, 7);
   const nextExpiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 

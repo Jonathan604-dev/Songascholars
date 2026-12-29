@@ -45,6 +45,8 @@ export interface DataTableProps<TData> {
   data: TData[];
   columns: ColumnDef<TData, unknown>[];
   searchPlaceholder?: string;
+  /** Turn off when the page already has its own search box. */
+  enableSearch?: boolean;
   enableSelection?: boolean;
   enableColumnVisibility?: boolean;
   csvExport?: {
@@ -67,7 +69,8 @@ export interface DataTableProps<TData> {
 export function DataTable<TData>({
   data,
   columns,
-  searchPlaceholder = "Search records...",
+  searchPlaceholder = "Search",
+  enableSearch = true,
   enableSelection = false,
   enableColumnVisibility = true,
   csvExport,
@@ -180,14 +183,16 @@ export function DataTable<TData>({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <SearchInput
-            value={globalFilter}
-            onChange={(v) => {
-              setGlobalFilter(v);
-              table.setPageIndex(0);
-            }}
-            placeholder={searchPlaceholder}
-          />
+          {enableSearch && (
+            <SearchInput
+              value={globalFilter}
+              onChange={(v) => {
+                setGlobalFilter(v);
+                table.setPageIndex(0);
+              }}
+              placeholder={searchPlaceholder}
+            />
+          )}
           {toolbarExtra}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -236,7 +241,7 @@ export function DataTable<TData>({
               }
             >
               <Download className="h-4 w-4" />
-              <span>Export CSV</span>
+              <span>Download list</span>
             </Button>
           )}
         </div>

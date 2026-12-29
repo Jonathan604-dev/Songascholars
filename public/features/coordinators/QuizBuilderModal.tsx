@@ -413,7 +413,7 @@ export function QuizBuilderModal({
     e.preventDefault();
     const numericScore = Number(gradeScore);
     if (!Number.isFinite(numericScore) || numericScore < 0) {
-      toast.error("Please enter a valid numeric score.");
+      toast.error("Please write the marks as a number.");
       return;
     }
     setSavingGrade(true);
@@ -422,11 +422,11 @@ export function QuizBuilderModal({
         score: numericScore,
         ...(gradeFeedback.trim() ? { feedback: gradeFeedback.trim() } : {}),
       });
-      toast.success(`Graded ${attempt.learnerName}'s attempt.`);
+      toast.success(`The marks for ${attempt.learnerName} are saved.`);
       setGradingAttemptId(null);
       if (resultsQuiz) await openQuizResults(resultsQuiz);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save grade.");
+      toast.error(err instanceof Error ? err.message : "Could not save the marks.");
     } finally {
       setSavingGrade(false);
     }
@@ -443,19 +443,19 @@ export function QuizBuilderModal({
               <DialogTitle className="flex items-center gap-2 text-[#14265B] dark:text-slate-100">
                 <ClipboardCheck className="h-5 w-5 text-[#EF863E]" />
                 {view === "list"
-                  ? `Quizzes & Examinations — ${cohort?.name ?? "Course"}`
+                  ? `Quizzes: ${cohort?.name ?? "Course"}`
                   : view === "editor"
                   ? editingQuizId
-                    ? "Edit Quiz / Examination"
-                    : "Create New Quiz / Examination"
-                  : `Quiz Results — ${resultsQuiz?.title ?? ""}`}
+                    ? "Change quiz"
+                    : "New quiz"
+                  : `Quiz results: ${resultsQuiz?.title ?? ""}`}
               </DialogTitle>
               <DialogDescription>
                 {view === "list"
-                  ? "Build auto-graded and manually graded quizzes across 6 question types and review learner attempts."
+                  ? "Make quizzes and see how students did."
                   : view === "editor"
-                  ? "Configure quiz rules, time limit, passing score, and add questions with marks and explanations."
-                  : "Review learner attempts, pass/fail status, and grade short-answer submissions."}
+                  ? "Choose the rules, then write the questions."
+                  : "See who passed, and mark written answers."}
               </DialogDescription>
             </div>
             {view === "list" ? (
@@ -498,7 +498,7 @@ export function QuizBuilderModal({
                     No quizzes created yet
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Create chapter quizzes or final examinations with Multiple Choice, Multi-Select, True/False, Short Answer, Fill in the Blanks, and Matching questions.
+                    Make the first one for your students.
                   </p>
                 </div>
                 <PrimaryButton
@@ -508,7 +508,7 @@ export function QuizBuilderModal({
                   className="gap-1.5"
                 >
                   <Plus className="h-4 w-4" />
-                  Create First Quiz
+                  Make the first quiz
                 </PrimaryButton>
               </div>
             ) : (
@@ -539,16 +539,16 @@ export function QuizBuilderModal({
                         <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
                           <span>{quiz.questionCount} questions</span>
                           <span>{quiz.totalMarks} total marks</span>
-                          <span>Pass: {quiz.passingScore}%</span>
+                          <span>Pass mark: {quiz.passingScore}%</span>
                           {quiz.timeLimitMinutes && (
                             <span className="inline-flex items-center gap-0.5">
                               <Clock className="h-3 w-3" />
-                              {quiz.timeLimitMinutes} min
+                              {quiz.timeLimitMinutes} minutes
                             </span>
                           )}
                           <span className="inline-flex items-center gap-0.5">
                             <Users className="h-3 w-3" />
-                            {quiz.attemptCount} attempts
+                            {quiz.attemptCount} tries
                           </span>
                         </div>
                       </div>
@@ -572,7 +572,7 @@ export function QuizBuilderModal({
                           className="h-8 text-xs gap-1"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
-                          Edit
+                          Change
                         </Button>
                         <Button
                           type="button"
@@ -609,7 +609,7 @@ export function QuizBuilderModal({
                       : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
                   )}
                 >
-                  1. Quiz Settings
+                  1. Rules
                 </button>
                 <button
                   type="button"
@@ -645,13 +645,13 @@ export function QuizBuilderModal({
                     id="quiz-title"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Chapter 1 Mastery Quiz"
+                    placeholder="For example: Chapter 1 quiz"
                     required
                   />
                 </FormField>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <FormField id="quiz-chapter" label="Related Unit / Chapter (optional)">
+                  <FormField id="quiz-chapter" label="Chapter (you can leave this empty)">
                     <Select
                       value={chapterId}
                       onValueChange={(v) => {
@@ -663,7 +663,7 @@ export function QuizBuilderModal({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="none">General Course Quiz</SelectItem>
+                        <SelectItem value="none">For the whole course</SelectItem>
                         {chapters.map((ch) => (
                           <SelectItem key={ch.id} value={ch.id}>
                             {ch.title}
@@ -673,20 +673,20 @@ export function QuizBuilderModal({
                     </Select>
                   </FormField>
 
-                  <FormField id="quiz-lesson" label="Related Session (optional)">
+                  <FormField id="quiz-lesson" label="Lesson (you can leave this empty)">
                     <Select value={lessonId} onValueChange={setLessonId}>
                       <SelectTrigger id="quiz-lesson">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="none">All Sessions in Unit</SelectItem>
+                        <SelectItem value="none">The whole chapter</SelectItem>
                         {lessons
                           .filter(
                             (l) => chapterId === "none" || l.chapterId === chapterId
                           )
                           .map((l, idx) => (
                             <SelectItem key={l.id} value={l.id}>
-                              Session {idx + 1}: {l.title}
+                              Lesson {idx + 1}: {l.title}
                             </SelectItem>
                           ))}
                       </SelectContent>
@@ -696,7 +696,7 @@ export function QuizBuilderModal({
 
                 <div className="grid gap-3 sm:grid-cols-2">
 
-                  <FormField id="quiz-time" label="Time Limit (minutes, optional)">
+                  <FormField id="quiz-time" label="Minutes to finish (empty = no limit)">
                     <Input
                       id="quiz-time"
                       type="number"
@@ -709,7 +709,7 @@ export function QuizBuilderModal({
                   </FormField>
                   <FormField
                     id="quiz-last-day"
-                    label="Last day to take the quiz (optional)"
+                    label="Last day to take the quiz (you can leave this empty)"
                     hint="The quiz closes at the end of this day. Students get a reminder the day before."
                   >
                     <Input
@@ -722,7 +722,7 @@ export function QuizBuilderModal({
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <FormField id="quiz-pass" label="Passing Score (%)" required>
+                  <FormField id="quiz-pass" label="Pass mark (%)" required>
                     <Input
                       id="quiz-pass"
                       type="number"
@@ -734,7 +734,7 @@ export function QuizBuilderModal({
                     />
                   </FormField>
 
-                  <FormField id="quiz-attempts" label="Max Attempts" required>
+                  <FormField id="quiz-attempts" label="How many tries?" required>
                     <Input
                       id="quiz-attempts"
                       type="number"
@@ -753,24 +753,24 @@ export function QuizBuilderModal({
                     rows={2}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="What topics does this assessment cover?"
+                    placeholder="What is this quiz about?"
                   />
                 </FormField>
 
-                <FormField id="quiz-inst" label="Learner Instructions">
+                <FormField id="quiz-inst" label="Message before the quiz">
                   <Textarea
                     id="quiz-inst"
                     rows={2}
                     value={instructions}
                     onChange={(e) => setInstructions(e.target.value)}
-                    placeholder="Instructions displayed before the learner starts..."
+                    placeholder="Students read this before they start"
                   />
                 </FormField>
 
                 <div className="grid gap-2.5 sm:grid-cols-3">
                   <div className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2">
                     <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Randomize Questions
+                      Mix the order of questions
                     </span>
                     <Switch
                       checked={randomizeQuestions}
@@ -851,7 +851,7 @@ export function QuizBuilderModal({
                           size="sm"
                           onClick={() => duplicateQuestion(qIdx)}
                           className="h-7 w-7 p-0"
-                          title="Duplicate question"
+                          title="Copy question"
                         >
                           <Copy className="h-3.5 w-3.5" />
                         </Button>
@@ -924,8 +924,8 @@ export function QuizBuilderModal({
                 {savingQuiz
                   ? "Saving..."
                   : editingQuizId
-                  ? "Save Quiz Changes"
-                  : "Publish Quiz"}
+                  ? "Save"
+                  : "Give it to students"}
               </PrimaryButton>
             </DialogFooter>
           </form>
@@ -941,7 +941,7 @@ export function QuizBuilderModal({
               </div>
             ) : results.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                No learners have attempted this quiz yet.
+                No student has taken this quiz yet.
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -959,7 +959,7 @@ export function QuizBuilderModal({
                           </span>
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Attempt #{att.attemptNumber} · Submitted{" "}
+                          Try {att.attemptNumber} · Submitted{" "}
                           {formatDateTime(att.submittedAt)}
                         </p>
                       </div>
@@ -970,7 +970,7 @@ export function QuizBuilderModal({
                         </span>
                         {att.gradingStatus === "pending_manual" ? (
                           <Badge className="bg-amber-600 text-white">
-                            Needs Manual Grading
+                            To mark
                           </Badge>
                         ) : att.passed ? (
                           <Badge className="bg-emerald-700 text-white gap-1">
@@ -980,7 +980,7 @@ export function QuizBuilderModal({
                         ) : (
                           <Badge className="bg-red-700 text-white gap-1">
                             <XCircle className="h-3 w-3" />
-                            Failed
+                            Not passed
                           </Badge>
                         )}
                         <Button
@@ -996,14 +996,14 @@ export function QuizBuilderModal({
                           }}
                           className="h-7 text-xs"
                         >
-                          Grade / Feedback
+                          Marks and comment
                         </Button>
                       </div>
                     </div>
 
                     {att.feedback && gradingAttemptId !== att.id && (
                       <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 rounded-md px-2.5 py-1.5">
-                        Feedback: {att.feedback}
+                        Comment: {att.feedback}
                       </p>
                     )}
 
@@ -1025,13 +1025,13 @@ export function QuizBuilderModal({
                             max={att.maxScore}
                             value={gradeScore}
                             onChange={(e) => setGradeScore(e.target.value)}
-                            placeholder={`Score (0 - ${att.maxScore})`}
+                            placeholder={`Marks (0 to ${att.maxScore})`}
                             required
                           />
                           <Input
                             value={gradeFeedback}
                             onChange={(e) => setGradeFeedback(e.target.value)}
-                            placeholder="Assessor feedback for learner..."
+                            placeholder="Comment for the student"
                             className="sm:col-span-2"
                           />
                         </div>
@@ -1048,7 +1048,7 @@ export function QuizBuilderModal({
                             size="sm"
                             disabled={savingGrade}
                           >
-                            {savingGrade ? "Saving..." : "Save Grade"}
+                            {savingGrade ? "Saving..." : "Save the marks"}
                           </PrimaryButton>
                         </div>
                       </form>

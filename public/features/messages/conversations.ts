@@ -30,8 +30,8 @@ export interface Conversation {
 }
 
 const ROLE_NAMES: Record<string, string> = {
-  applicant: "Learner",
-  participant: "Learner",
+  applicant: "Student",
+  participant: "Student",
   mentor: "Teacher",
   coordinator: "Program team",
   manager: "Program team",
@@ -43,6 +43,12 @@ const ROLE_NAMES: Record<string, string> = {
 
 export function roleName(role: string): string {
   return ROLE_NAMES[role] ?? "Songa team";
+}
+
+/** "Student · Career Compass". A label that is only the role again is left out. */
+export function personLine(role: string, label?: string | null): string {
+  const extra = label && !(label in ROLE_NAMES) ? label : "";
+  return [roleName(role), extra].filter(Boolean).join(" · ");
 }
 
 /** One conversation per person, the newest first. */

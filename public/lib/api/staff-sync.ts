@@ -70,8 +70,8 @@ export const STAFF_SOURCES: Partial<Record<RoleKey, Source[]>> = {
   content_editor: [...CMS, "events", "products"],
   finance: FINANCE,
   manager: ["budgets", "evaluations", "staff"],
-  admin: [...CMS, ...FINANCE, ...GOVERNANCE],
-  super_admin: [...CMS, ...FINANCE, ...GOVERNANCE],
+  admin: [...CMS, ...FINANCE, ...GOVERNANCE, "events"],
+  super_admin: [...CMS, ...FINANCE, ...GOVERNANCE, "events"],
 };
 
 const rows = (res: unknown): Row[] => extractItems(res) ?? [];
@@ -183,6 +183,24 @@ export function ownedByStaff(
 
 let inflight: Promise<void> | null = null;
 
+// Without this, a page whose data did not arrive looks the same as an empty one.
+let loadFailed = false;
+const loadListeners = new Set<() => void>();
+
+function setLoadFailed(next: boolean): void {
+  if (next === loadFailed) return;
+  loadFailed = next;
+  loadListeners.forEach((tell) => tell());
+}
+
+export const staffLoadStatus = {
+  subscribe(tell: () => void) {
+    loadListeners.add(tell);
+    return () => void loadListeners.delete(tell);
+  },
+  failed: () => loadFailed,
+};
+
 export function syncStaffWorkspace(role: RoleKey, userId: string): Promise<void> {
   const sources = STAFF_SOURCES[role];
   if (!sources) return Promise.resolve();
@@ -190,6 +208,7 @@ export function syncStaffWorkspace(role: RoleKey, userId: string): Promise<void>
   inflight = Promise.allSettled(sources.map((s) => fetchSource(s, userId)))
     .then((results) => {
       const data: Partial<Record<Source, unknown>> = {};
+      setLoadFailed(results.some((r) => r.status === "rejected"));
       results.forEach((r, i) => {
         if (r.status === "fulfilled" && r.value !== undefined) data[sources[i]] = r.value;
       });

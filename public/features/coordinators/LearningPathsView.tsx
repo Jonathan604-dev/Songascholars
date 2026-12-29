@@ -52,7 +52,7 @@ export function LearningPathsView() {
     try {
       const { id, ...path } = draft;
       await guidanceApi.savePath(id, { ...path, status });
-      toast.success(status === "published" ? "Path is visible to students." : "Path saved as a draft.");
+      toast.success(status === "published" ? "Path is visible to students." : "Saved. Students do not see it yet.");
       setDraft(null);
       await reload();
     } catch (err) {
@@ -131,7 +131,7 @@ export function LearningPathsView() {
                     <div className="flex gap-2">
                       <SecondaryButton type="button" size="sm" onClick={() => setDraft(path)}>
                         <Edit3 className="h-3.5 w-3.5" />
-                        <span>Edit</span>
+                        <span>Change</span>
                       </SecondaryButton>
                       <SecondaryButton type="button" size="sm" onClick={() => setDeleting(path)}>
                         <Trash2 className="h-3.5 w-3.5" />
@@ -148,7 +148,7 @@ export function LearningPathsView() {
                           {course && course.publishStatus !== "published" && (
                             <span className="text-[#C26227] dark:text-orange-300">
                               {" "}
-                              (not published, hidden from students)
+                              (students do not see it)
                             </span>
                           )}
                         </li>
@@ -165,7 +165,7 @@ export function LearningPathsView() {
       <Dialog open={Boolean(draft)} onOpenChange={(open) => !open && setDraft(null)}>
         <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{draft?.id ? "Edit learning path" : "New learning path"}</DialogTitle>
+            <DialogTitle>{draft?.id ? "Change learning path" : "New learning path"}</DialogTitle>
             <DialogDescription>
               Put the courses in the order students should take them.
             </DialogDescription>
@@ -181,7 +181,7 @@ export function LearningPathsView() {
                   placeholder="For example: Start your own business"
                 />
               </FormField>
-              <FormField id="path-description" label="Description (optional)">
+              <FormField id="path-description" label="Description (you can leave this empty)">
                 <Textarea
                   id="path-description"
                   rows={2}
@@ -255,7 +255,7 @@ export function LearningPathsView() {
                   .map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.title} ({LEVEL_LABEL[c.level]}
-                      {c.publishStatus === "published" ? "" : ", not published"})
+                      {c.publishStatus === "published" ? "" : ", hidden from students"})
                     </option>
                   ))}
               </select>
@@ -267,7 +267,7 @@ export function LearningPathsView() {
               disabled={saving !== null}
               onClick={() => void save("draft")}
             >
-              {draft?.status === "published" ? "Hide from students" : "Save as draft"}
+              {draft?.status === "published" ? "Hide from students" : "Save and finish later"}
             </SecondaryButton>
             <PrimaryButton
               type="button"
@@ -275,7 +275,7 @@ export function LearningPathsView() {
               disabled={saving !== null || (draft?.courseIds.length ?? 0) < 2}
               onClick={() => void save("published")}
             >
-              {draft?.status === "published" ? "Save changes" : "Show to students"}
+              {draft?.status === "published" ? "Save" : "Show to students"}
             </PrimaryButton>
           </DialogFooter>
         </DialogContent>

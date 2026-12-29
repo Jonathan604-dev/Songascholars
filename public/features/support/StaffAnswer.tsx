@@ -49,7 +49,7 @@ export function StaffAnswer({
       draft.write(null);
       await reload(true);
       onAnswered();
-      toast.success("Answer sent. The learner sees it now.");
+      toast.success("Answer sent. The student sees it now.");
     } catch (err) {
       toast.error(
         err instanceof Error && err.message ? err.message : "Could not send. Please try again."
@@ -75,7 +75,7 @@ export function StaffAnswer({
               draft.write(e.target.value || null);
             }}
             aria-label="Your answer"
-            placeholder="Write your answer to the learner..."
+            placeholder="Write your answer to the student..."
           />
           <PrimaryButton type="submit" size="sm" loading={sending} disabled={!text.trim()}>
             <Send className="h-4 w-4" />

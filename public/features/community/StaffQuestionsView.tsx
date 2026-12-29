@@ -88,7 +88,7 @@ export function StaffQuestionsView({ canHideReviews = true }: { canHideReviews?:
         hidden: !r.hidden,
       });
       await reviews.reload();
-      toast.success(r.hidden ? "Learners can see it again." : "Learners do not see it any more.");
+      toast.success(r.hidden ? "Students can see it again." : "Students do not see it any more.");
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Please try again.");
     } finally {
@@ -120,8 +120,8 @@ export function StaffQuestionsView({ canHideReviews = true }: { canHideReviews?:
       <Input
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search by learner, course or words"
-        aria-label="Search by learner, course or words"
+        placeholder="Search by student, course or words"
+        aria-label="Search by student, course or words"
         className="max-w-sm"
       />
 
@@ -145,7 +145,7 @@ export function StaffQuestionsView({ canHideReviews = true }: { canHideReviews?:
             <Empty
               text={
                 allQuestions.length === 0
-                  ? "No questions yet. Learners can ask under each lesson."
+                  ? "No questions yet. Students can ask under each lesson."
                   : "Nothing matches."
               }
             />
@@ -171,7 +171,7 @@ export function StaffQuestionsView({ canHideReviews = true }: { canHideReviews?:
             <Empty
               text={
                 allReviews.length === 0
-                  ? "No reviews yet. Learners can review a course when they finish it."
+                  ? "No reviews yet. Students can review a course when they finish it."
                   : "Nothing matches."
               }
             />
@@ -201,7 +201,7 @@ export function StaffQuestionsView({ canHideReviews = true }: { canHideReviews?:
                       disabled={busy === r.courseId + r.participantId}
                       onClick={() => void toggleReview(r)}
                     >
-                      {r.hidden ? "Show to learners" : "Hide from learners"}
+                      {r.hidden ? "Show to students" : "Hide from students"}
                     </Button>
                   )}
                 </CardContent>

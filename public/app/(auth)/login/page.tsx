@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ApiClientError } from "@/lib/api/client";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -101,7 +102,11 @@ function LoginPageContent() {
       router.push(safeNext);
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : "Email or password is incorrect"
+        err instanceof ApiClientError && err.status === 401
+          ? `${err.message}. After several wrong tries the account closes for 15 minutes. You can wait, or choose “Forgot password?”.`
+          : err instanceof Error
+            ? err.message
+            : "Email or password is incorrect"
       );
     }
   };

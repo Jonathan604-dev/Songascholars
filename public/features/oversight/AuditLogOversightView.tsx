@@ -9,9 +9,12 @@ import { DashboardShell } from "@/components/layout/DashboardShell";
 import { DataTable } from "@/components/shared/DataTable";
 import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { SearchInput } from "@/components/shared/SearchInput";
-import { StatusBadge } from "@/components/shared/StatusBadge";
 import { SecondaryButton } from "@/components/shared/ActionButtons";
 import { Badge } from "@/components/ui/badge";
+import { liveStaffApi } from "@/lib/api/staff-api";
+import { normalizeAuditLog } from "@/lib/api/staff-normalizers";
+import { IS_LIVE } from "@/lib/services/live-helpers";
+import { activityText, placeName } from "@/lib/config/plain-words";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
 import { formatDateTime } from "@/lib/utils/formatters";
@@ -19,13 +22,42 @@ import type { AuditLog, RoleKey } from "@/types";
 
 export function AuditLogOversightView({
   role,
-  pageTitle = "System Activity & Audit Logs",
+  pageTitle = "Activity history",
 }: {
   role: Extract<RoleKey, "admin" | "super_admin">;
   pageTitle?: string;
 }) {
   const state = useDemoStore();
-  const { auditLogs, users } = state.db;
+  const { auditLogs: latest, users } = state.db;
+
+  // The newest 100 are kept up to date; older ones are added when asked for.
+  const [older, setOlder] = React.useState<AuditLog[]>([]);
+  const [nextPage, setNextPage] = React.useState(2);
+  const [loadingOlder, setLoadingOlder] = React.useState(false);
+  const [noMore, setNoMore] = React.useState(false);
+  const auditLogs = React.useMemo(() => {
+    const known = new Set(latest.map((l) => l.id));
+    return [...latest, ...older.filter((l) => !known.has(l.id))];
+  }, [latest, older]);
+
+  const loadOlder = async () => {
+    const userId = state.session?.userId;
+    if (!userId) return;
+    setLoadingOlder(true);
+    try {
+      const rows = (await liveStaffApi.listAuditLogs(userId, nextPage)).items.map(normalizeAuditLog);
+      setOlder((prev) => [
+        ...prev,
+        ...rows.filter((r) => !prev.some((p) => p.id === r.id)),
+      ]);
+      setNextPage((p) => p + 1);
+      if (rows.length < 100) setNoMore(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not load. Please try again.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   const [query, setQuery] = React.useState("");
   const [moduleFilter, setModuleFilter] = React.useState<string[]>([]);
@@ -39,7 +71,7 @@ export function AuditLogOversightView({
 
   const moduleOptions = React.useMemo(() => {
     const mods = Array.from(new Set(auditLogs.map((l) => l.module))).sort();
-    return mods.map((m) => ({ value: m, label: m }));
+    return mods.map((m) => ({ value: m, label: placeName(m) }));
   }, [auditLogs]);
 
   const filtered = React.useMemo(() => {
@@ -53,69 +85,58 @@ export function AuditLogOversightView({
       )
       .filter((l) => {
         if (!q) return true;
-        const actor = userNameById.get(l.userId) ?? l.userId;
+        const actor = userNameById.get(l.userId) ?? "";
         return (
           actor.toLowerCase().includes(q) ||
-          l.description.toLowerCase().includes(q) ||
-          l.module.toLowerCase().includes(q) ||
-          l.action.toLowerCase().includes(q)
+          activityText(l).toLowerCase().includes(q) ||
+          placeName(l.module).toLowerCase().includes(q)
         );
       });
   }, [auditLogs, moduleFilter, query, statusFilter, userNameById]);
 
   const handleExport = () => {
     exportToCsv("audit-logs", filtered, [
-      { header: "Timestamp", accessor: (r) => r.timestamp },
+      { header: "When", accessor: (r) => formatDateTime(r.timestamp) },
       {
-        header: "User",
-        accessor: (r) => userNameById.get(r.userId) ?? r.userId,
+        header: "Who",
+        accessor: (r) => userNameById.get(r.userId) ?? "The website",
       },
-      { header: "Action", accessor: (r) => r.action },
-      { header: "Module", accessor: (r) => r.module },
-      { header: "Description", accessor: (r) => r.description },
-      { header: "Status", accessor: (r) => r.status },
+      { header: "What", accessor: (r) => activityText(r) },
+      { header: "Where", accessor: (r) => placeName(r.module) },
+      { header: "Worked", accessor: (r) => (r.status === "failed" ? "No" : "Yes") },
     ]);
-    toast.success("Audit log CSV downloaded.");
+    toast.success("The list is downloaded. You can open it in Excel.");
   };
 
   const columns: ColumnDef<AuditLog>[] = [
     {
       accessorKey: "timestamp",
-      header: "Timestamp",
+      header: "When",
       cell: ({ row }) => formatDateTime(row.original.timestamp),
     },
     {
       id: "actor",
-      header: "User",
-      accessorFn: (r) => userNameById.get(r.userId) ?? r.userId,
+      header: "Who",
+      accessorFn: (r) => userNameById.get(r.userId) ?? "The website",
     },
     {
-      accessorKey: "module",
-      header: "Module",
-      cell: ({ row }) => <Badge variant="info">{row.original.module}</Badge>,
-    },
-    {
-      accessorKey: "action",
-      header: "Action",
+      id: "what",
+      header: "What",
+      accessorFn: (r) => activityText(r),
       cell: ({ row }) => (
-        <span className="capitalize font-medium text-[#14265B]">
-          {row.original.action}
+        <span className="font-medium text-[#14265B]">
+          {activityText(row.original)}
+          {row.original.status === "failed" && (
+            <span className="ml-2 text-xs font-semibold text-[#B91C1C]">Did not work</span>
+          )}
         </span>
       ),
     },
     {
-      accessorKey: "description",
-      header: "Description",
-      cell: ({ row }) => (
-        <span className="text-xs text-[#1E293B]">
-          {row.original.description}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "status",
-      header: "Status",
-      cell: ({ row }) => <StatusBadge status={row.original.status} />,
+      id: "where",
+      header: "Where",
+      accessorFn: (r) => placeName(r.module),
+      cell: ({ row }) => <Badge variant="info">{placeName(row.original.module)}</Badge>,
     },
   ];
 
@@ -128,19 +149,19 @@ export function AuditLogOversightView({
               <SearchInput
                 value={query}
                 onChange={setQuery}
-                placeholder="Search user, description, action..."
+                placeholder="Search a name or what happened"
               />
               <FilterDropdown
-                label="Module"
+                label="Where"
                 options={moduleOptions}
                 selected={moduleFilter}
                 onChange={setModuleFilter}
               />
               <FilterDropdown
-                label="Status"
+                label="Worked?"
                 options={[
-                  { value: "success", label: "Success" },
-                  { value: "failed", label: "Failed" },
+                  { value: "success", label: "Worked" },
+                  { value: "failed", label: "Did not work" },
                 ]}
                 selected={statusFilter}
                 onChange={setStatusFilter}
@@ -149,17 +170,23 @@ export function AuditLogOversightView({
 
             <SecondaryButton type="button" onClick={handleExport}>
               <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Export CSV
+              Download list
             </SecondaryButton>
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={filtered}
             columns={columns}
             compact={state.compactTables}
-            emptyTitle="No activity records match"
-            emptyDescription="Audit events from across all portals appear here."
+            emptyTitle="Nothing found"
+            emptyDescription="What people do on the website shows here."
           />
+
+          {IS_LIVE && latest.length >= 100 && !noMore && (
+            <SecondaryButton type="button" disabled={loadingOlder} onClick={() => void loadOlder()}>
+              {loadingOlder ? "Loading..." : "Show older activity"}
+            </SecondaryButton>
+          )}
         </div>
       </DashboardShell>
     </DashboardRouteGuard>

@@ -50,14 +50,14 @@ describe("CourseStructurePreviewModal", () => {
 
   it("offers a coordinator review, never publishing", async () => {
     await open(false, "draft");
-    expect(screen.getByRole("button", { name: "Submit for review" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /publish/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send to be checked" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /open to students/i })).toBeNull();
   });
 
   it("lets a reviewer request changes only with a comment", async () => {
     await open(true, "under_review");
-    expect(screen.getByRole("button", { name: "Approve and publish" })).toBeTruthy();
-    const request = screen.getByRole("button", { name: "Request changes" }) as HTMLButtonElement;
+    expect(screen.getByRole("button", { name: "Accept and open to students" })).toBeTruthy();
+    const request = screen.getByRole("button", { name: "Ask for changes" }) as HTMLButtonElement;
     expect(request.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Comment for the coordinator/), {
       target: { value: "Add a video" },

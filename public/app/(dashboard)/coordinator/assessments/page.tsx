@@ -194,25 +194,25 @@ function formatSubmissionStatus(status: string) {
   switch (status) {
     case "graded":
       return {
-        label: "Graded",
+        label: "Marked",
         className:
           "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800",
       };
     case "returned_for_revision":
       return {
-        label: "Revision Requested",
+        label: "Asked to do it again",
         className:
           "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800",
       };
     case "late":
       return {
-        label: "Submitted Late",
+        label: "Sent late",
         className:
           "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800",
       };
     case "under_review":
       return {
-        label: "Under Review",
+        label: "Being checked",
         className:
           "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800",
       };
@@ -304,7 +304,7 @@ export default function CoordinatorAssessmentsPage() {
         toast.error(
           err instanceof Error
             ? err.message
-            : "Could not load assessments and grading queue."
+            : "Could not load the work to mark."
         );
       } finally {
         setLoading(false);
@@ -468,12 +468,12 @@ export default function CoordinatorAssessmentsPage() {
       });
       setFeedbackDocId(presigned.recordId);
       setFeedbackDocName(file.name);
-      toast.success(`Feedback document "${file.name}" attached.`);
+      toast.success(`"${file.name}" is added.`);
     } catch (err) {
       toast.error(
         err instanceof Error
           ? err.message
-          : "Could not upload feedback document."
+          : "Could not add the file."
       );
     } finally {
       setUploadingFeedbackDoc(false);
@@ -491,7 +491,7 @@ export default function CoordinatorAssessmentsPage() {
       scoreNum < 0 ||
       scoreNum > gradingSub.maxScore
     ) {
-      toast.error(`Score must be between 0 and ${gradingSub.maxScore}.`);
+      toast.error(`The marks must be between 0 and ${gradingSub.maxScore}.`);
       return;
     }
     setSavingSubGrade(true);
@@ -507,14 +507,14 @@ export default function CoordinatorAssessmentsPage() {
       });
       toast.success(
         status === "graded"
-          ? `Approved and graded ${gradingSub.learnerName}'s submission.`
-          : `Returned ${gradingSub.learnerName}'s submission for revision.`
+          ? `The marks for ${gradingSub.learnerName} are saved.`
+          : `${gradingSub.learnerName} is asked to do it again.`
       );
       setGradingSub(null);
       await invalidateEntityCache("learning");
       await loadHub(true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save grade.");
+      toast.error(err instanceof Error ? err.message : "Could not save the marks.");
     } finally {
       setSavingSubGrade(false);
     }
@@ -534,7 +534,7 @@ export default function CoordinatorAssessmentsPage() {
       scoreNum < 0 ||
       scoreNum > gradingAttempt.maxScore
     ) {
-      toast.error(`Score must be between 0 and ${gradingAttempt.maxScore}.`);
+      toast.error(`The marks must be between 0 and ${gradingAttempt.maxScore}.`);
       return;
     }
     setSavingAttemptGrade(true);
@@ -544,14 +544,14 @@ export default function CoordinatorAssessmentsPage() {
         ...(attemptFeedback.trim() ? { feedback: attemptFeedback.trim() } : {}),
       });
       toast.success(
-        `Saved quiz grade for ${gradingAttempt.learnerName}.`
+        `The marks for ${gradingAttempt.learnerName} are saved.`
       );
       setGradingAttempt(null);
       await invalidateEntityCache("learning");
       await loadHub(true);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not save quiz grade."
+        err instanceof Error ? err.message : "Could not save the marks."
       );
     } finally {
       setSavingAttemptGrade(false);
@@ -600,7 +600,7 @@ export default function CoordinatorAssessmentsPage() {
       ? cohorts.find((c) => c.id === cohortId) ?? null
       : selectedCohortObj;
     if (!target) {
-      toast.error("Create a course cohort first before adding assessments.");
+      toast.error("Make a class first, then add quizzes and assignments.");
       return;
     }
     if (type === "quiz") {
@@ -620,16 +620,16 @@ export default function CoordinatorAssessmentsPage() {
   };
 
   return (
-    <StaffPage title="Assessments & Grading">
+    <StaffPage title="Quizzes and marking">
         <div className="space-y-6">
           {/* Page Header */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h1 className="text-2xl font-bold text-[#14265B] dark:text-slate-100">
-                Assessments &amp; Grading
+                Quizzes and marking
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Grade pending learner assignment submissions and short-answer quizzes, and control all course assessments in one place.
+                Mark the work students sent, and change quizzes and assignments.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -641,7 +641,7 @@ export default function CoordinatorAssessmentsPage() {
                 className="gap-1.5"
               >
                 <Plus className="h-4 w-4" />
-                Manage Quizzes
+                Make or change quizzes
               </SecondaryButton>
               <PrimaryButton
                 type="button"
@@ -651,7 +651,7 @@ export default function CoordinatorAssessmentsPage() {
                 className="gap-1.5"
               >
                 <Plus className="h-4 w-4" />
-                Manage Assignments
+                Make or change assignments
               </PrimaryButton>
             </div>
           </div>
@@ -673,44 +673,44 @@ export default function CoordinatorAssessmentsPage() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-6">
               {[
                 {
-                  label: "Pending Assignments",
+                  label: "Assignments to mark",
                   value: stats.pendingAssignmentGrades,
-                  helper: "Awaiting grading",
+                  helper: "Waiting for marks",
                   icon: Clock,
                   accent: "text-[#EF863E]",
                 },
                 {
-                  label: "Pending Quiz Grading",
+                  label: "Quizzes to mark",
                   value: stats.pendingQuizGrades,
-                  helper: "Short-answer reviews",
+                  helper: "Written answers",
                   icon: HelpCircle,
                   accent: "text-amber-600 dark:text-amber-400",
                 },
                 {
-                  label: "Total Quizzes",
+                  label: "Quizzes",
                   value: stats.totalQuizzes,
-                  helper: "Across all courses",
+                  helper: "In all courses",
                   icon: ClipboardCheck,
                   accent: "text-[#14265B] dark:text-blue-300",
                 },
                 {
-                  label: "Total Assignments",
+                  label: "Assignments",
                   value: stats.totalAssignments,
-                  helper: "Across all courses",
+                  helper: "In all courses",
                   icon: FileCheck2,
                   accent: "text-[#14265B] dark:text-blue-300",
                 },
                 {
-                  label: "Total Graded",
+                  label: "Marked",
                   value: stats.totalGraded,
-                  helper: "Completed reviews",
+                  helper: "Work already marked",
                   icon: CheckCircle2,
                   accent: "text-emerald-600 dark:text-emerald-400",
                 },
                 {
-                  label: "Late Submissions",
+                  label: "Sent late",
                   value: stats.lateSubmissions,
-                  helper: "Submitted past due",
+                  helper: "Sent after the last day",
                   icon: AlertTriangle,
                   accent: "text-red-600 dark:text-red-400",
                 },
@@ -749,12 +749,12 @@ export default function CoordinatorAssessmentsPage() {
               [
                 {
                   key: "submissions",
-                  label: "Assignment Grading",
+                  label: "Assignments to mark",
                   count: stats.pendingAssignmentGrades,
                 },
                 {
                   key: "quiz_attempts",
-                  label: "Quiz Attempts",
+                  label: "Quiz answers",
                   count: stats.pendingQuizGrades,
                 },
                 {
@@ -802,10 +802,10 @@ export default function CoordinatorAssessmentsPage() {
             <div className="w-full sm:w-56">
               <Select value={cohortFilter} onValueChange={setCohortFilter}>
                 <SelectTrigger className="bg-white dark:bg-slate-950">
-                  <SelectValue placeholder="All Courses / Cohorts" />
+                  <SelectValue placeholder="All courses and classes" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Courses / Cohorts</SelectItem>
+                  <SelectItem value="all">All courses and classes</SelectItem>
                   {cohorts.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
                       {c.name}
@@ -819,7 +819,7 @@ export default function CoordinatorAssessmentsPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search learner, course, title..."
+                placeholder="Search by student or course"
                 className="pl-9 bg-white dark:bg-slate-950"
               />
             </div>
@@ -852,11 +852,11 @@ export default function CoordinatorAssessmentsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 {(
                   [
-                    { key: "pending", label: "Needs Grading" },
-                    { key: "all", label: "All Submissions" },
+                    { key: "pending", label: "To mark" },
+                    { key: "all", label: "All work" },
                     { key: "late", label: "Late" },
-                    { key: "returned", label: "Revision Requested" },
-                    { key: "graded", label: "Graded" },
+                    { key: "returned", label: "Asked to do it again" },
+                    { key: "graded", label: "Marked" },
                   ] as const
                 ).map((f) => (
                   <button
@@ -875,7 +875,7 @@ export default function CoordinatorAssessmentsPage() {
                 ))}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Showing {filteredSubmissions.length} submission
+                Showing {filteredSubmissions.length} piece of work
                 {filteredSubmissions.length === 1 ? "" : "s"}
               </p>
             </div>
@@ -884,12 +884,12 @@ export default function CoordinatorAssessmentsPage() {
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-12 px-4 text-center">
                 <FileCheck2 className="h-10 w-10 text-slate-300 dark:text-slate-600 mb-3" />
                 <p className="font-semibold text-[#14265B] dark:text-slate-100">
-                  No assignment submissions match this filter
+                  Nothing here
                 </p>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md">
                   {submissionFilter === "pending"
-                    ? "All learner assignment submissions have been graded."
-                    : "When learners submit assignments, they will appear here for grading."}
+                    ? "You marked everything."
+                    : "Work that students send shows here."}
                 </p>
               </div>
             ) : (
@@ -933,7 +933,7 @@ export default function CoordinatorAssessmentsPage() {
                             <BookOpen className="h-3.5 w-3.5 text-slate-400" />
                             {sub.cohortName}
                           </span>
-                          <span>Attempt #{sub.attemptNumber}</span>
+                          <span>Try {sub.attemptNumber}</span>
                           {sub.submittedAt && (
                             <span>
                               Submitted {formatDateTime(sub.submittedAt)}
@@ -967,8 +967,8 @@ export default function CoordinatorAssessmentsPage() {
                         >
                           <ClipboardCheck className="h-4 w-4" />
                           {sub.status === "graded"
-                            ? "Update Grade"
-                            : "Assess & Grade"}
+                            ? "Change the mark"
+                            : "Mark it"}
                         </PrimaryButton>
                       </div>
                     </div>
@@ -985,10 +985,10 @@ export default function CoordinatorAssessmentsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 {(
                   [
-                    { key: "pending", label: "Needs Manual Grading" },
-                    { key: "all", label: "All Attempts" },
+                    { key: "pending", label: "To mark" },
+                    { key: "all", label: "All answers" },
                     { key: "passed", label: "Passed" },
-                    { key: "failed", label: "Failed" },
+                    { key: "failed", label: "Not passed" },
                   ] as const
                 ).map((f) => (
                   <button
@@ -1007,7 +1007,7 @@ export default function CoordinatorAssessmentsPage() {
                 ))}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Showing {filteredQuizAttempts.length} attempt
+                Showing {filteredQuizAttempts.length} try
                 {filteredQuizAttempts.length === 1 ? "" : "s"}
               </p>
             </div>
@@ -1016,12 +1016,12 @@ export default function CoordinatorAssessmentsPage() {
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-12 px-4 text-center">
                 <Award className="h-10 w-10 text-slate-300 dark:text-slate-600 mb-3" />
                 <p className="font-semibold text-[#14265B] dark:text-slate-100">
-                  No quiz attempts match this filter
+                  Nothing here
                 </p>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md">
                   {quizAttemptFilter === "pending"
-                    ? "There are no short-answer quiz attempts awaiting manual grading."
-                    : "Learner quiz attempts across your courses will appear here."}
+                    ? "No written answers are waiting for marks."
+                    : "Quiz answers from students show here."}
                 </p>
               </div>
             ) : (
@@ -1046,7 +1046,7 @@ export default function CoordinatorAssessmentsPage() {
                               variant="outline"
                               className="bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
                             >
-                              Needs Manual Grading
+                              To mark
                             </Badge>
                           ) : att.passed ? (
                             <Badge
@@ -1062,7 +1062,7 @@ export default function CoordinatorAssessmentsPage() {
                               className="bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800"
                             >
                               <XCircle className="mr-1 h-3 w-3" />
-                              Failed
+                              Not passed
                             </Badge>
                           )}
                         </div>
@@ -1075,7 +1075,7 @@ export default function CoordinatorAssessmentsPage() {
                             <BookOpen className="h-3.5 w-3.5 text-slate-400" />
                             {att.cohortName}
                           </span>
-                          <span>Attempt #{att.attemptNumber}</span>
+                          <span>Try {att.attemptNumber}</span>
                           <span>Submitted {formatDateTime(att.submittedAt)}</span>
                         </div>
                       </div>
@@ -1096,7 +1096,7 @@ export default function CoordinatorAssessmentsPage() {
                           className="gap-1.5"
                         >
                           <Award className="h-4 w-4" />
-                          {isPending ? "Grade Attempt" : "Review / Edit"}
+                          {isPending ? "Mark it" : "Look or change"}
                         </PrimaryButton>
                       </div>
                     </div>
@@ -1116,7 +1116,7 @@ export default function CoordinatorAssessmentsPage() {
                   No quizzes found
                 </p>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md">
-                  Create your first quiz using the Manage Quizzes button above.
+                  Press Make or change quizzes to make the first one.
                 </p>
                 {cohorts.length > 0 && (
                   <PrimaryButton
@@ -1167,15 +1167,15 @@ export default function CoordinatorAssessmentsPage() {
                           {quiz.questionCount} questions
                         </span>
                         <span>{quiz.totalMarks} marks</span>
-                        <span>Pass: {quiz.passingScore}%</span>
+                        <span>Pass mark: {quiz.passingScore}%</span>
                         <span className="inline-flex items-center gap-1">
                           <Users className="h-3.5 w-3.5 text-slate-400" />
-                          {quiz.attemptCount} attempts
+                          {quiz.attemptCount} tries
                         </span>
                         {quiz.timeLimitMinutes && (
                           <span className="inline-flex items-center gap-1">
                             <Clock className="h-3.5 w-3.5 text-slate-400" />
-                            {quiz.timeLimitMinutes} min
+                            {quiz.timeLimitMinutes} minutes
                           </span>
                         )}
                       </div>
@@ -1187,7 +1187,7 @@ export default function CoordinatorAssessmentsPage() {
                         size="sm"
                         onClick={() => openBuilderForCohort("quiz", quiz.cohortId)}
                       >
-                        Open Quiz Builder
+                        Change this quiz
                       </SecondaryButton>
                       <Button
                         type="button"
@@ -1215,7 +1215,7 @@ export default function CoordinatorAssessmentsPage() {
                   No assignments found
                 </p>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md">
-                  Create your first course assignment using the Manage Assignments button above.
+                  Press Make or change assignments to make the first one.
                 </p>
                 {cohorts.length > 0 && (
                   <PrimaryButton
@@ -1253,7 +1253,7 @@ export default function CoordinatorAssessmentsPage() {
                             variant="outline"
                             className="bg-orange-50 text-[#C26227] border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800 shrink-0"
                           >
-                            {assign.pendingGradeCount} to grade
+                            {assign.pendingGradeCount} to mark
                           </Badge>
                         )}
                       </div>
@@ -1266,11 +1266,11 @@ export default function CoordinatorAssessmentsPage() {
                         <span className="capitalize">
                           {(assign.assignmentType || "written").replace(/_/g, " ")}
                         </span>
-                        <span>Max: {assign.maxScore} pts</span>
+                        <span>Out of {assign.maxScore} marks</span>
                         <span className="inline-flex items-center gap-1">
                           <Users className="h-3.5 w-3.5 text-slate-400" />
-                          {assign.submissionCount} submitted ({assign.gradedCount}{" "}
-                          graded)
+                          {assign.submissionCount} sent ({assign.gradedCount}{" "}
+                          marked)
                         </span>
                         {assign.dueDate && (
                           <span className="inline-flex items-center gap-1">
@@ -1289,7 +1289,7 @@ export default function CoordinatorAssessmentsPage() {
                           openBuilderForCohort("assignment", assign.cohortId)
                         }
                       >
-                        Open Assignment Builder
+                        Change this assignment
                       </SecondaryButton>
                       <Button
                         type="button"
@@ -1319,7 +1319,7 @@ export default function CoordinatorAssessmentsPage() {
         <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-[#14265B] dark:text-slate-100">
-              Grade Assignment Submission
+              Mark this assignment
             </DialogTitle>
             <DialogDescription>
               {gradingSub
@@ -1333,7 +1333,7 @@ export default function CoordinatorAssessmentsPage() {
               {/* Learner Submission Content */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 p-4 space-y-3">
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>Attempt #{gradingSub.attemptNumber}</span>
+                  <span>Try {gradingSub.attemptNumber}</span>
                   {gradingSub.submittedAt && (
                     <span>Submitted {formatDateTime(gradingSub.submittedAt)}</span>
                   )}
@@ -1341,7 +1341,7 @@ export default function CoordinatorAssessmentsPage() {
                 {gradingSub.textResponse ? (
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1">
-                      Learner Response
+                      The student&apos;s answer
                     </p>
                     <p className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
                       {gradingSub.textResponse}
@@ -1349,14 +1349,14 @@ export default function CoordinatorAssessmentsPage() {
                   </div>
                 ) : (
                   <p className="text-xs italic text-slate-500 dark:text-slate-400">
-                    No written text response provided.
+                    The student wrote no text.
                   </p>
                 )}
 
                 {gradingSub.documents.length > 0 && (
                   <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      Attached Files
+                      Files the student sent
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {gradingSub.documents.map((doc) => (
@@ -1381,7 +1381,7 @@ export default function CoordinatorAssessmentsPage() {
               {gradingSub.rubric.length > 0 && (
                 <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#14265B] dark:text-slate-200">
-                    Grading Rubric
+                    Marking guide
                   </p>
                   <div className="space-y-2">
                     {gradingSub.rubric.map((r, idx) => (
@@ -1424,7 +1424,7 @@ export default function CoordinatorAssessmentsPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
                   id="hub-sub-score"
-                  label={`Total Score (0 - ${gradingSub.maxScore})`}
+                  label={`Marks (0 to ${gradingSub.maxScore})`}
                 >
                   <Input
                     id="hub-sub-score"
@@ -1438,7 +1438,7 @@ export default function CoordinatorAssessmentsPage() {
 
                 <FormField
                   id="hub-sub-feedback-doc"
-                  label="Feedback Document (Optional)"
+                  label="File for the student (you can leave this empty)"
                 >
                   <div className="flex items-center gap-2">
                     <label
@@ -1446,7 +1446,7 @@ export default function CoordinatorAssessmentsPage() {
                       className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                     >
                       <Upload className="h-3.5 w-3.5 text-[#EF863E]" />
-                      {uploadingFeedbackDoc ? "Uploading..." : "Attach File"}
+                      {uploadingFeedbackDoc ? "Uploading..." : "Add a file"}
                     </label>
                     <input
                       id="hub-sub-feedback-doc"
@@ -1464,13 +1464,13 @@ export default function CoordinatorAssessmentsPage() {
                 </FormField>
               </div>
 
-              <FormField id="hub-sub-feedback" label="Assessor Feedback">
+              <FormField id="hub-sub-feedback" label="Your comment">
                 <Textarea
                   id="hub-sub-feedback"
                   rows={3}
                   value={gradeFeedback}
                   onChange={(e) => setGradeFeedback(e.target.value)}
-                  placeholder="Provide clear, constructive feedback for the learner..."
+                  placeholder="Say what was good and what to do better"
                 />
               </FormField>
             </div>
@@ -1484,7 +1484,7 @@ export default function CoordinatorAssessmentsPage() {
               className="gap-1.5"
             >
               <RotateCcw className="h-4 w-4" />
-              Request Resubmission
+              Ask to do it again
             </SecondaryButton>
             <PrimaryButton
               type="button"
@@ -1493,7 +1493,7 @@ export default function CoordinatorAssessmentsPage() {
               className="gap-1.5"
             >
               <Save className="h-4 w-4" />
-              {savingSubGrade ? "Saving..." : "Approve & Grade"}
+              {savingSubGrade ? "Saving..." : "Save the marks"}
             </PrimaryButton>
           </DialogFooter>
         </DialogContent>
@@ -1509,7 +1509,7 @@ export default function CoordinatorAssessmentsPage() {
         <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-[#14265B] dark:text-slate-100">
-              Grade Quiz Attempt
+              Mark this quiz
             </DialogTitle>
             <DialogDescription>
               {gradingAttempt
@@ -1531,7 +1531,7 @@ export default function CoordinatorAssessmentsPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
                   id="hub-quiz-score"
-                  label={`Total Score (0 - ${gradingAttempt.maxScore})`}
+                  label={`Marks (0 to ${gradingAttempt.maxScore})`}
                 >
                   <Input
                     id="hub-quiz-score"
@@ -1556,7 +1556,7 @@ export default function CoordinatorAssessmentsPage() {
                     return (
                       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs">
                         <span className="text-slate-500 dark:text-slate-400">
-                          Result Preview:{" "}
+                          Result:{" "}
                         </span>
                         <span
                           className={cn(
@@ -1566,7 +1566,7 @@ export default function CoordinatorAssessmentsPage() {
                               : "text-red-600 dark:text-red-400"
                           )}
                         >
-                          {pct}% ({willPass ? "Pass" : "Fail"} · requires{" "}
+                          {pct}% ({willPass ? "Pass" : "Not passed"} · needs{" "}
                           {gradingAttempt.passingScore}%)
                         </span>
                       </div>
@@ -1575,13 +1575,13 @@ export default function CoordinatorAssessmentsPage() {
                 </div>
               </div>
 
-              <FormField id="hub-quiz-feedback" label="Feedback for Learner">
+              <FormField id="hub-quiz-feedback" label="Comment for the student">
                 <Textarea
                   id="hub-quiz-feedback"
                   rows={3}
                   value={attemptFeedback}
                   onChange={(e) => setAttemptFeedback(e.target.value)}
-                  placeholder="Optional feedback on quiz performance..."
+                  placeholder="You can leave this empty"
                 />
               </FormField>
             </div>
@@ -1601,7 +1601,7 @@ export default function CoordinatorAssessmentsPage() {
               className="gap-1.5"
             >
               <Save className="h-4 w-4" />
-              {savingAttemptGrade ? "Saving..." : "Save Quiz Grade"}
+              {savingAttemptGrade ? "Saving..." : "Save the marks"}
             </PrimaryButton>
           </DialogFooter>
         </DialogContent>
@@ -1658,7 +1658,7 @@ export default function CoordinatorAssessmentsPage() {
               Delete Quiz
             </DialogTitle>
             <DialogDescription>
-              Are you sure you want to permanently delete &ldquo;{deleteQuizTarget?.title ?? ""}&rdquo; and all learner attempts?
+              Delete &ldquo;{deleteQuizTarget?.title ?? ""}&rdquo; and all the answers students gave? This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1693,7 +1693,7 @@ export default function CoordinatorAssessmentsPage() {
               Delete Assignment
             </DialogTitle>
             <DialogDescription>
-              Are you sure you want to permanently delete &ldquo;{deleteAssignmentTarget?.title ?? ""}&rdquo; and all learner submissions?
+              Delete &ldquo;{deleteAssignmentTarget?.title ?? ""}&rdquo; and all the work students sent? This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

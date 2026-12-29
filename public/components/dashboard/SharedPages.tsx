@@ -740,6 +740,8 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
             </CardContent>
           </Card>
 
+          {/* A super admin has nobody above them to ask. Another super admin closes the account. */}
+          {role !== "super_admin" && (
           <Card className="border-[#B91C1C]/30">
             <CardHeader>
               <CardTitle className="text-[#B91C1C]">
@@ -764,6 +766,7 @@ export function SharedProfilePage({ role }: { role: RoleKey }) {
               </Button>
             </CardContent>
           </Card>
+          )}
         </div>
         )}
 

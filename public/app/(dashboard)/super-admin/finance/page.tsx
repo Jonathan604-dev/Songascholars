@@ -49,38 +49,38 @@ export default function SuperAdminFinancePage() {
     <DashboardRouteGuard allowedRole="super_admin">
       <DashboardShell
         role="super_admin"
-        pageTitle="Financial Overview (Executive)"
+        pageTitle="Money"
       >
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/40 bg-[#FDEEE3]/70 p-4 text-xs text-[#14265B]">
             <span>
-              Organization-wide ledger and program budget visibility across
-              the Finance Officer module.
+              All the money of Songa and the budget of each program. The finance officer writes
+              it down; here you can follow it.
             </span>
           </div>
 
           <StatCardRow>
             <StatCard
-              label="Total Income"
+              label="Money in"
               value={formatRwf(totals.totalIncome)}
             />
             <StatCard
-              label="Total Expenses"
+              label="Money out"
               value={formatRwf(totals.totalExpenses)}
             />
             <StatCard
-              label="Net Balance"
+              label="Money left"
               value={formatRwf(totals.availableBalance)}
             />
             <StatCard
-              label="Pending Approvals"
+              label="Waiting for a yes or no"
               value={totals.pendingExpensesCount}
             />
           </StatCardRow>
 
           <ChartCard
-            title="12-Month Cashflow Overview"
-            description="Amounts in RWF"
+            title="Money in and out each month"
+            description="In Rwandan francs"
             height={280}
           >
             <BarChart data={monthlySeries}>
@@ -111,7 +111,7 @@ export default function SuperAdminFinancePage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Program Budget Health</CardTitle>
+              <CardTitle>Budget of each program</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
               {budgetRows.map((row) => (

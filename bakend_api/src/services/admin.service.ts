@@ -28,8 +28,14 @@ import {
   UnauthorizedError,
   ValidationError,
 } from "../utils/errors.js";
-import { hashPassword, verifyPassword } from "../utils/password.js";
+import {
+  generateOpaqueToken,
+  hashOpaqueToken,
+  hashPassword,
+  verifyPassword,
+} from "../utils/password.js";
 import { cacheService, forgetSignIns, invalidateUserSessionCache } from "./cache.service.js";
+import { frontendUrl, isMailConfigured, sendWelcomeEmail } from "./mail.service.js";
 import { realtimeService } from "./realtime.service.js";
 
 export interface AdminServiceDeps {
@@ -110,6 +116,8 @@ export async function createStaffOrUser(
   }
 
   const passwordHash = await hashPassword(input.password);
+  // The person chooses their own password with this link. It works once, for seven days.
+  const token = generateOpaqueToken(32);
   const created = await transaction(async (tx) => {
     const res = await tx.query<{ id: string }>(
       `
@@ -150,6 +158,14 @@ export async function createStaffOrUser(
       }
     }
 
+    if (user) {
+      await tx.query(
+        `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, NOW() + INTERVAL '7 days')`,
+        [user.id, hashOpaqueToken(token)]
+      );
+    }
+
     await tx.query(
       `
         INSERT INTO audit_logs (user_id, action, module, target_id, description, status)
@@ -161,7 +177,15 @@ export async function createStaffOrUser(
     return user;
   });
 
-  return created;
+  const emailSent = isMailConfigured();
+  if (emailSent) {
+    void sendWelcomeEmail({
+      to: normalizedEmail,
+      name: input.firstName,
+      url: frontendUrl(`/reset-password?token=${encodeURIComponent(token)}`),
+    });
+  }
+  return { ...created, emailSent };
 }
 
 const PROGRAM_ROLES: RoleKey[] = ["manager", "coordinator", "mentor"];
@@ -215,6 +239,9 @@ export async function updateUserByAdmin(
   patch: {
     firstName?: string;
     lastName?: string;
+    email?: string;
+    phone?: string;
+    country?: string;
     status?: "active" | "pending_verification" | "deactivated";
     role?: RoleKey;
     assignedProgramIds?: string[];
@@ -234,7 +261,38 @@ export async function updateUserByAdmin(
     assertNotSuperAdminTarget(actor.role, patch.role);
   }
 
+  const losesAccess =
+    (patch.status !== undefined && patch.status !== "active") ||
+    (patch.role !== undefined && patch.role !== target.role);
+  if (losesAccess && target.id === actor.id) {
+    throw new ConflictError(
+      "You cannot close your own account or change your own role. Ask another super admin to do it."
+    );
+  }
+
+  const newEmail = patch.email?.trim().toLowerCase();
+  if (newEmail) {
+    const taken = await query<{ id: string }>(
+      "SELECT id FROM users WHERE email = $1 AND id <> $2",
+      [newEmail, target.id]
+    );
+    if (taken.rows.length > 0) {
+      throw new ConflictError("Someone else already uses this email.");
+    }
+  }
+
   const updated = await transaction(async (tx) => {
+    if (losesAccess && target.role === "super_admin") {
+      // Lock every super admin so two people cannot remove each other at once.
+      const active = await tx.query<{ id: string }>(
+        "SELECT id FROM users WHERE role = 'super_admin' AND status = 'active' ORDER BY id FOR UPDATE"
+      );
+      if (!active.rows.some((row) => row.id !== target.id)) {
+        throw new ConflictError(
+          "This is the only super admin. Make someone else a super admin first."
+        );
+      }
+    }
     const res = await tx.query(
       `
         UPDATE users
@@ -242,9 +300,12 @@ export async function updateUserByAdmin(
             last_name = COALESCE($2, last_name),
             status = COALESCE($3, status),
             role = COALESCE($4, role),
+            email = COALESCE($6, email),
+            phone = COALESCE($7, phone),
+            country = COALESCE($8, country),
             updated_at = NOW()
         WHERE id = $5
-        RETURNING id, first_name, last_name, email, role, status, updated_at
+        RETURNING id, first_name, last_name, email, phone, country, role, status, updated_at
       `,
       [
         patch.firstName ?? null,
@@ -252,6 +313,9 @@ export async function updateUserByAdmin(
         patch.status ?? null,
         patch.role ?? null,
         target.id,
+        newEmail ?? null,
+        patch.phone ?? null,
+        patch.country ?? null,
       ]
     );
 

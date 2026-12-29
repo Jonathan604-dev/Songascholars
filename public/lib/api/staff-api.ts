@@ -67,8 +67,8 @@ export const liveStaffApi = {
     send("/admin/roles/matrix", "PUT", "permissions", { entries }),
   getSettings: (userId: string) => get<Row | null>("/admin/settings", "settings", userId),
   updateSettings: (body: Body) => send("/admin/settings", "PATCH", "settings", body),
-  listAuditLogs: (userId: string) =>
-    get<{ items: Row[] }>("/admin/audit-logs?pageSize=100", "audit", userId),
+  listAuditLogs: (userId: string, page = 1) =>
+    get<{ items: Row[] }>(`/admin/audit-logs?pageSize=100&page=${page}`, "audit", userId),
 
   // --- Programs (manager / admin) ---
   createProgram: (body: Body) => send("/programs", "POST", "programs", body),

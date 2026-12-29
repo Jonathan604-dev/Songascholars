@@ -47,17 +47,17 @@ export function assertTestimonialSafeguarding(state: {
 
   if (state.isMinor) {
     throw new ValidationError(
-      "Safeguarding violation: testimonials from minors (under 18) can NEVER be approved for public display."
+      "This story is from someone under 18, so it cannot go on the website."
     );
   }
   if (!state.consentRecorded) {
     throw new ValidationError(
-      "Safeguarding violation: explicit consent must be recorded before approving a testimonial."
+      "The person must agree before their story goes on the website."
     );
   }
   if (!state.verified) {
     throw new ValidationError(
-      "Safeguarding violation: testimonial must be verified before approval."
+      "Check that the story is true before it goes on the website."
     );
   }
 }

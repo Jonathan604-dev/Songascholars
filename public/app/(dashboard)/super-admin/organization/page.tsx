@@ -14,14 +14,20 @@ import { brandConfig } from "@/lib/config/brand.config";
 import { cmsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 
-const BRAND_ACCENTS = [
-  { label: "Brand Blue (#14265B)", hex: "#14265B" },
-  { label: "Warm Orange (#EF863E)", hex: "#EF863E" },
-  { label: "Navy 700 (#1F3A7A)", hex: "#1F3A7A" },
-  { label: "Orange 600 (#D9702A)", hex: "#D9702A" },
+const BRAND_COLOURS = [
+  { label: "Dark blue", hex: "#14265B" },
+  { label: "Orange", hex: "#EF863E" },
+  { label: "Blue", hex: "#1F3A7A" },
+  { label: "Dark orange", hex: "#D9702A" },
 ] as const;
 
+/** Starts the form again when the saved text arrives, so old text is never saved over it. */
 export default function SuperAdminOrganizationPage() {
+  const saved = useDemoStore((s) => s.db.publicContent);
+  return <AboutSongaPage key={JSON.stringify(saved)} />;
+}
+
+function AboutSongaPage() {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
   const { publicContent, programs } = state.db;
@@ -34,7 +40,6 @@ export default function SuperAdminOrganizationPage() {
   const [philosophyText, setPhilosophyText] = React.useState(
     publicContent.philosophy.text
   );
-  const [previewAccent, setPreviewAccent] = React.useState<string>("#EF863E");
   const [saving, setSaving] = React.useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -67,23 +72,21 @@ export default function SuperAdminOrganizationPage() {
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
-      <DashboardShell role="super_admin" pageTitle="Organization Management">
+      <DashboardShell role="super_admin" pageTitle="About Songa">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/40 bg-[#FDEEE3]/70 p-4 text-xs text-[#14265B]">
             <span>
-              Govern {brandConfig.organizationName} core statements, programs,
-              official Kigali contact details, social placeholders, and brand
-              token previews.
+              The words visitors read about {brandConfig.organizationName} on the website.
             </span>
           </div>
 
           <form onSubmit={handleSave} className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Vision, Mission & Core Philosophy</CardTitle>
+                <CardTitle>What Songa stands for</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <FormField id="org-vis" label="Vision Statement" required>
+                <FormField id="org-vis" label="Our vision" required>
                   <Textarea
                     id="org-vis"
                     rows={3}
@@ -92,7 +95,7 @@ export default function SuperAdminOrganizationPage() {
                     required
                   />
                 </FormField>
-                <FormField id="org-mis" label="Mission Statement" required>
+                <FormField id="org-mis" label="Our mission" required>
                   <Input
                     id="org-mis"
                     value={mission}
@@ -101,14 +104,14 @@ export default function SuperAdminOrganizationPage() {
                   />
                 </FormField>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField id="org-phi-t" label="Philosophy Headline">
+                  <FormField id="org-phi-t" label="What we believe (title)">
                     <Input
                       id="org-phi-t"
                       value={philosophyTitle}
                       onChange={(e) => setPhilosophyTitle(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="org-phi-p" label="Philosophy Explanation">
+                  <FormField id="org-phi-p" label="What we believe (text)">
                     <Textarea
                       id="org-phi-p"
                       rows={2}
@@ -120,7 +123,7 @@ export default function SuperAdminOrganizationPage() {
 
                 <div className="space-y-2 pt-2">
                   <p className="text-xs font-bold text-[#14265B]">
-                    Core Values (Proposed – Confirm with Songa Leadership)
+                    Our values
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {publicContent.coreValues.map((val) => (
@@ -132,7 +135,7 @@ export default function SuperAdminOrganizationPage() {
                 </div>
 
                 <PrimaryButton type="submit" disabled={saving}>
-                  {saving ? "Saving..." : "Save Core Identity"}
+                  {saving ? "Saving..." : "Save"}
                 </PrimaryButton>
               </CardContent>
             </Card>
@@ -141,7 +144,7 @@ export default function SuperAdminOrganizationPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
               <CardHeader>
-                <CardTitle>Official Branding & Token Preview</CardTitle>
+                <CardTitle>Logo and colours</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4 text-sm">
                 <div className="flex items-center gap-4 rounded-[10px] border border-[#E5E7EB] bg-[#F5F6FA] p-4">
@@ -152,35 +155,28 @@ export default function SuperAdminOrganizationPage() {
                   />
                   <div>
                     <p className="font-bold text-[#14265B]">
-                      Official Foundation PNG Logo
+                      Songa logo
                     </p>
-                    <p className="text-xs text-[#64748B]">Used across the site</p>
+                    <p className="text-xs text-[#64748B]">Shown on every page</p>
                   </div>
                 </div>
 
                 <div>
                   <p className="mb-2 text-xs font-bold text-[#14265B]">
-                    Accent Colour Preview (Strictly Official Brand Tokens)
+                    Songa colours
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {BRAND_ACCENTS.map((c) => (
-                      <button
+                    {BRAND_COLOURS.map((c) => (
+                      <span
                         key={c.hex}
-                        type="button"
-                        onClick={() => setPreviewAccent(c.hex)}
-                        className="flex items-center gap-2 rounded-[8px] border border-[#E5E7EB] px-3 py-1.5 text-xs font-medium text-[#1E293B] cursor-pointer"
-                        style={
-                          previewAccent === c.hex
-                            ? { borderColor: c.hex, backgroundColor: "#F5F6FA" }
-                            : undefined
-                        }
+                        className="flex items-center gap-2 rounded-[8px] border border-[#E5E7EB] px-3 py-1.5 text-xs"
                       >
                         <span
                           className="h-3.5 w-3.5 rounded-full"
                           style={{ backgroundColor: c.hex }}
                         />
                         {c.label}
-                      </button>
+                      </span>
                     ))}
                   </div>
                 </div>
@@ -189,20 +185,20 @@ export default function SuperAdminOrganizationPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Program Structure, Contact & Social Channels</CardTitle>
+                <CardTitle>Contact and programs</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4 text-xs text-[#1E293B]">
                 <div>
-                  <p className="font-bold text-[#14265B]">Official Contact</p>
+                  <p className="font-bold text-[#14265B]">Contact</p>
                   <p className="mt-1 text-[#64748B]">
-                    Location: {brandConfig.location} · Email:{" "}
+                    {brandConfig.location} · Email:{" "}
                     {brandConfig.email}
                   </p>
                 </div>
 
                 <div>
                   <p className="font-bold text-[#14265B]">
-                    Active Sub-Brands ({programs.length} Programs)
+                    Our programs
                   </p>
                   <ul className="mt-1 space-y-1 text-[#64748B]">
                     {programs.map((p) => (
@@ -215,12 +211,12 @@ export default function SuperAdminOrganizationPage() {
 
                 <div>
                   <p className="font-bold text-[#14265B]">
-                    Social Links (LinkedIn & Instagram)
+                    LinkedIn pages
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {brandConfig.socials.linkedin.map((s) => (
                       <Badge key={s.label} variant="neutral">
-                        LinkedIn: {s.label} (Coming Soon)
+                        {s.label} (coming soon)
                       </Badge>
                     ))}
                   </div>

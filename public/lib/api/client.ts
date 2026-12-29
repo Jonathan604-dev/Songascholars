@@ -21,11 +21,26 @@ const CSRF_HEADER_NAME = "x-songa-csrf";
 
 let activeRefreshPromise: Promise<boolean> | null = null;
 let onUnauthorizedCallback: (() => void) | null = null;
+/** True only when the server itself said the sign-in is over (not a dropped connection). */
+let refreshRejected = false;
 const inflightGets = new Map<string, Promise<unknown>>();
 const queuedGets = new Map<string, Promise<unknown>>();
 
 export function setOnUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorizedCallback = handler;
+}
+
+/** Asks the server once more; another open tab may just have renewed the sign-in. */
+export async function isSignedOutOnServer(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/auth/me`, {
+      credentials: "include",
+      cache: "no-store",
+    });
+    return res.status === 401;
+  } catch {
+    return false;
+  }
 }
 
 export class ApiClientError extends Error {
@@ -72,8 +87,10 @@ async function performSingleFlightRefresh(): Promise<boolean> {
         credentials: "include",
         headers,
       });
+      refreshRejected = res.status === 401;
       return res.ok;
     } catch {
+      refreshRejected = false;
       return false;
     } finally {
       activeRefreshPromise = null;
@@ -198,7 +215,7 @@ async function fetchAndCacheNetwork<T>(
       }
 
       await clearPrivateIndexedDbCache();
-      onUnauthorizedCallback?.();
+      if (refreshRejected) onUnauthorizedCallback?.();
       throw new ApiClientError("Session expired. Please sign in again.", 401, "UNAUTHORIZED");
     }
 

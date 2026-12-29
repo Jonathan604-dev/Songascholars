@@ -20,6 +20,12 @@ import { exportToCsv } from "@/lib/utils/csv";
 import { calculateAge, formatDate } from "@/lib/utils/formatters";
 import type { Application, RoleKey } from "@/types";
 
+const DECISION_NAMES: Record<string, string> = {
+  accepted: "accepted",
+  waitlisted: "on the waiting list",
+  rejected: "not accepted",
+};
+
 export function ApplicationsOversightView({
   role,
   detailBasePath,
@@ -68,7 +74,7 @@ export function ApplicationsOversightView({
       await operationsService.bulkDecideApplications({
         applicationIds: bulkAction.ids,
         status: bulkAction.status,
-        note: `Bulk decision by ${role}`,
+        note: undefined,
         actorId: actor.id,
       });
     } catch (err) {
@@ -76,7 +82,7 @@ export function ApplicationsOversightView({
       return;
     }
     toast.success(
-      `Marked ${bulkAction.ids.length} application(s) as ${bulkAction.status}.`
+      `Done: ${bulkAction.ids.length} ${bulkAction.ids.length === 1 ? "person" : "people"}, ${DECISION_NAMES[bulkAction.status] ?? ""}.`
     );
     setBulkAction(null);
     setSelectedApps([]);
@@ -98,7 +104,7 @@ export function ApplicationsOversightView({
       { header: "Status", accessor: (r) => r.status },
       { header: "Submitted", accessor: (r) => r.submittedAt ?? "" },
     ]);
-    toast.success("Applications CSV exported.");
+    toast.success("The list is downloaded. You can open it in Excel.");
   };
 
   const columns: ColumnDef<Application>[] = [
@@ -138,7 +144,7 @@ export function ApplicationsOversightView({
             </div>
             {age !== null && age < 18 && (
               <Badge variant="warning" className="text-[10px]">
-                Minor
+                Under 18
               </Badge>
             )}
           </div>
@@ -153,14 +159,14 @@ export function ApplicationsOversightView({
     },
     {
       accessorKey: "recommendation",
-      header: "Recommendation",
+      header: "Advice",
       cell: ({ row }) =>
         row.original.recommendation ? (
           <Badge variant="orange" className="capitalize">
             {row.original.recommendation}
           </Badge>
         ) : (
-          <span className="text-xs text-[#64748B]">Pending</span>
+          <span className="text-xs text-[#64748B]">None yet</span>
         ),
     },
     {
@@ -177,14 +183,14 @@ export function ApplicationsOversightView({
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Applications Management">
+      <DashboardShell role={role} pageTitle="Applications">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <SearchInput
                 value={query}
                 onChange={setQuery}
-                placeholder="Search reference, name, email..."
+                placeholder="Search a name, email or number"
               />
               <FilterDropdown
                 label="Program"
@@ -198,12 +204,12 @@ export function ApplicationsOversightView({
               <FilterDropdown
                 label="Status"
                 options={[
-                  { value: "submitted", label: "Submitted" },
-                  { value: "under_review", label: "Under Review" },
+                  { value: "submitted", label: "New" },
+                  { value: "under_review", label: "Being read" },
                   { value: "accepted", label: "Accepted" },
-                  { value: "waitlisted", label: "Waitlisted" },
-                  { value: "rejected", label: "Rejected" },
-                  { value: "enrolled", label: "Enrolled" },
+                  { value: "waitlisted", label: "Waiting list" },
+                  { value: "rejected", label: "Not accepted" },
+                  { value: "enrolled", label: "In a class" },
                 ]}
                 selected={statusFilters}
                 onChange={setStatusFilters}
@@ -212,7 +218,7 @@ export function ApplicationsOversightView({
 
             <SecondaryButton type="button" onClick={handleExport}>
               <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Export CSV
+              Download list
             </SecondaryButton>
           </div>
 
@@ -231,7 +237,7 @@ export function ApplicationsOversightView({
                     })
                   }
                 >
-                  Accept Selected
+                  Accept
                 </PrimaryButton>
                 <SecondaryButton
                   size="sm"
@@ -242,7 +248,7 @@ export function ApplicationsOversightView({
                     })
                   }
                 >
-                  Waitlist Selected
+                  Waiting list
                 </SecondaryButton>
                 <SecondaryButton
                   size="sm"
@@ -253,28 +259,28 @@ export function ApplicationsOversightView({
                     })
                   }
                 >
-                  Decline Selected
+                  Do not accept
                 </SecondaryButton>
               </div>
             </div>
           )}
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={filtered}
             columns={columns}
             enableSelection
             onSelectionChange={setSelectedApps}
             compact={state.compactTables}
-            emptyTitle="No matching applications"
-            emptyDescription="Adjust search or status filters to inspect applications."
+            emptyTitle="No applications found"
+            emptyDescription="Try another word or another filter."
           />
 
           <ConfirmationDialog
             open={Boolean(bulkAction)}
             onOpenChange={(next) => !next && setBulkAction(null)}
-            title={`Confirm Bulk Decision (${bulkAction?.status ?? ""})`}
-            description={`This will mark ${bulkAction?.ids.length ?? 0} application(s) as ${bulkAction?.status ?? ""} and notify each applicant.`}
-            confirmLabel="Confirm Decision"
+            title="Are you sure?"
+            description={`${bulkAction?.ids.length ?? 0} ${bulkAction?.ids.length === 1 ? "person" : "people"}: ${DECISION_NAMES[bulkAction?.status ?? ""] ?? ""}. Each of them gets a message.`}
+            confirmLabel="Yes, do it"
             variant={
               bulkAction?.status === "rejected" ? "destructive" : "default"
             }

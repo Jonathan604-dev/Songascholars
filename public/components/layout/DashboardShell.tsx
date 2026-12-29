@@ -68,6 +68,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { StaffLoadNotice } from "./StaffLoadNotice";
 import { LearnerBottomNav } from "@/components/layout/LearnerBottomNav";
 import { Logo } from "@/components/shared/Logo";
 import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
@@ -97,6 +98,7 @@ import {
   getCoordinatorPortalBaseRoute,
   ROLES_CONFIG,
 } from "@/lib/config/roles.config";
+import { isSignedOutOnServer, setOnUnauthorizedHandler } from "@/lib/api/client";
 import { liveAuthApi, liveCoordinatorApi, liveLearningApi } from "@/lib/api/live-services";
 import { OfflineSupport } from "@/features/student/OfflineSupport";
 import { useLanguage } from "@/lib/i18n/useLanguage";
@@ -801,6 +803,24 @@ export function DashboardShell({
   const setCollapsed = useDemoStore((s) => s.setSidebarCollapsed);
   const setSession = useDemoStore((s) => s.setSession);
 
+  // When the sign-in has ended, ask the person to sign in again and bring them back here.
+  React.useEffect(() => {
+    if (siteConfig.demoMode) return;
+    let checking = false;
+    setOnUnauthorizedHandler(() => {
+      if (checking) return;
+      checking = true;
+      void isSignedOutOnServer().then((signedOut) => {
+        checking = false;
+        if (!signedOut || !useDemoStore.getState().session) return;
+        useDemoStore.getState().importDatabase(createEmptyLiveDatabase());
+        setSession(null);
+        toast.info("Please sign in again to continue.");
+      });
+    });
+    return () => setOnUnauthorizedHandler(null);
+  }, [setSession]);
+
   const handleLogout = async () => {
     if (!siteConfig.demoMode) {
       try {
@@ -812,7 +832,7 @@ export function DashboardShell({
       useDemoStore.getState().importDatabase(createEmptyLiveDatabase());
     }
     setSession(null);
-    toast.success("Logged out of session.");
+    toast.success("You are signed out.");
     router.push("/login");
   };
 
@@ -868,6 +888,7 @@ export function DashboardShell({
               {t(pageTitle)}
             </h1>
           )}
+          <StaffLoadNotice />
           {children}
         </main>
       </div>

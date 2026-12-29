@@ -47,7 +47,7 @@ interface LessonResourcesManagerProps {
 }
 
 function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return "External";
+  if (!bytes || bytes <= 0) return "Link";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
@@ -107,7 +107,7 @@ export function LessonResourcesManager({
       setResources(res?.items ?? []);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not load lesson resources."
+        err instanceof Error ? err.message : "Could not load the files."
       );
     } finally {
       setLoading(false);
@@ -146,9 +146,9 @@ export function LessonResourcesManager({
         };
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) resolve();
-          else reject(new Error(`Storage upload failed (${xhr.status})`));
+          else reject(new Error(`The file did not upload. Please try again. (${xhr.status})`));
         };
-        xhr.onerror = () => reject(new Error("Network error uploading file"));
+        xhr.onerror = () => reject(new Error("The internet connection stopped. Please try again."));
         xhr.send(file);
       });
 
@@ -176,7 +176,7 @@ export function LessonResourcesManager({
       toast.error(
         err instanceof Error
           ? err.message
-          : "File upload failed. Supported: PDF, DOCX, PPTX, PNG, JPG, ZIP, TXT, CSV, JSON."
+          : "The file did not upload. You can add PDF, Word, PowerPoint, picture, ZIP or text files."
       );
     } finally {
       setUploading(false);
@@ -188,13 +188,13 @@ export function LessonResourcesManager({
   const handleAddLinkResource = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!linkName.trim() || !linkUrl.trim()) {
-      toast.error("Please provide both resource name and URL.");
+      toast.error("Please write a name and paste a link.");
       return;
     }
     try {
       new URL(linkUrl.trim());
     } catch {
-      toast.error("Please enter a valid URL starting with https://");
+      toast.error("Please paste a full link. It starts with https://");
       return;
     }
 
@@ -214,10 +214,10 @@ export function LessonResourcesManager({
       await invalidateEntityCache("learning");
       await loadResources();
       if (onChanged) await onChanged();
-      toast.success("Resource link attached.");
+      toast.success("The link is added.");
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not attach resource link."
+        err instanceof Error ? err.message : "Could not add the link."
       );
     } finally {
       setSavingLink(false);
@@ -235,11 +235,11 @@ export function LessonResourcesManager({
       );
       await invalidateEntityCache("learning");
       toast.success(
-        next ? "Downloads enabled for learners." : "Downloads restricted to view-only."
+        next ? "Students can download this now." : "Students can only read this now."
       );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not update download permission."
+        err instanceof Error ? err.message : "Could not save. Please try again."
       );
     } finally {
       setBusyId(null);
@@ -260,7 +260,7 @@ export function LessonResourcesManager({
         window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Could not generate download link."
+          err instanceof Error ? err.message : "Could not open the file."
         );
       } finally {
         setBusyId(null);
@@ -278,7 +278,7 @@ export function LessonResourcesManager({
       toast.success(`Removed "${resource.fileName}".`);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not remove resource."
+        err instanceof Error ? err.message : "Could not remove the file."
       );
     } finally {
       setBusyId(null);
@@ -296,7 +296,7 @@ export function LessonResourcesManager({
               Upload a file students can download
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Supports PDF, DOCX, PPTX, Images, Code/Text, CSV, JSON, and ZIP archives.
+              PDF, Word, PowerPoint, pictures, text or ZIP files.
             </p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#EF863E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C26227]">
@@ -316,12 +316,12 @@ export function LessonResourcesManager({
           <Input
             value={fileDescription}
             onChange={(e) => setFileDescription(e.target.value)}
-            placeholder="Optional file description (e.g. Starter workbook PDF)"
+            placeholder="Optional file description (for example: Starter workbook PDF)"
             className="bg-white dark:bg-slate-900 text-xs"
           />
           <div className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5">
             <span className="text-xs text-slate-700 dark:text-slate-300">
-              Allow learners to download
+              Allow students to download
             </span>
             <Switch
               checked={allowDownloadNew}
@@ -346,13 +346,13 @@ export function LessonResourcesManager({
         className="rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-2.5"
       >
         <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-          Or Attach External Resource Link (Google Drive, GitHub, Docs, PDF URL)
+          Or add a link (Google Drive or another website)
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <Input
             value={linkName}
             onChange={(e) => setLinkName(e.target.value)}
-            placeholder="Resource name (e.g. Slide Deck.pdf)"
+            placeholder="Name, for example: Slides"
             required
           />
           <Input
@@ -367,7 +367,7 @@ export function LessonResourcesManager({
           <Input
             value={linkDesc}
             onChange={(e) => setLinkDesc(e.target.value)}
-            placeholder="Short description (optional)"
+            placeholder="Short description (you can leave this empty)"
             className="flex-1 min-w-[200px]"
           />
           <PrimaryButton
@@ -377,7 +377,7 @@ export function LessonResourcesManager({
             className="gap-1"
           >
             <Plus className="h-3.5 w-3.5" />
-            {savingLink ? "Attaching..." : "Attach Link"}
+            {savingLink ? "Adding..." : "Add the link"}
           </PrimaryButton>
         </div>
       </form>
@@ -385,7 +385,7 @@ export function LessonResourcesManager({
       {/* Attached Resources List */}
       <div className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          Attached Resources ({resources.length})
+          Files and links ({resources.length})
         </p>
         {loading ? (
           <div className="space-y-2">
@@ -394,7 +394,7 @@ export function LessonResourcesManager({
           </div>
         ) : resources.length === 0 ? (
           <p className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-            No downloadable resources attached to this lesson yet.
+            No files yet.
           </p>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
@@ -461,7 +461,7 @@ export function LessonResourcesManager({
                     disabled={busyId === res.id}
                     onClick={() => void handleDelete(res)}
                     className="h-7 w-7 p-0 text-red-600"
-                    title="Delete resource"
+                    title="Delete"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>

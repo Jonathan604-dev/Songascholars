@@ -360,7 +360,7 @@ export default function AdminUsersPage() {
             />
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={filtered}
             columns={columns}
             compact={state.compactTables}

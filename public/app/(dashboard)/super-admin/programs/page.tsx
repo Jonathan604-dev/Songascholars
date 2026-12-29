@@ -37,6 +37,35 @@ export default function SuperAdminProgramsPage() {
   const [description, setDescription] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
+  // A program needs at least one course type before it can have classes and courses.
+  const [typeFor, setTypeFor] = React.useState<Program | null>(null);
+  const [typeName, setTypeName] = React.useState("");
+  const [typeAbout, setTypeAbout] = React.useState("");
+
+  const saveCourseType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actor || !typeFor) return;
+    setSaving(true);
+    try {
+      await operationsService.createActivity(
+        {
+          programId: typeFor.id,
+          name: typeName.trim(),
+          description: typeAbout.trim(),
+          type: "course",
+          status: "active",
+        },
+        actor.id
+      );
+      toast.success("Added. You can now make a class for it under Courses.");
+      setTypeFor(null);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const openNew = () => {
     setEditing(null);
     setName("");
@@ -58,7 +87,7 @@ export default function SuperAdminProgramsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actor || !name.trim() || !mission.trim()) {
-      toast.error("Program name and mission are required.");
+      toast.error("Please write the name and the mission of the program.");
       return;
     }
     setSaving(true);
@@ -73,7 +102,7 @@ export default function SuperAdminProgramsPage() {
         },
         actor.id
       );
-      toast.success(editing ? "Program updated." : "Program created.");
+      toast.success(editing ? "Saved." : "The program is added.");
       setOpen(false);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
@@ -89,7 +118,7 @@ export default function SuperAdminProgramsPage() {
           <div className="flex justify-end">
             <PrimaryButton type="button" onClick={openNew}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Create Program
+              Add a program
             </PrimaryButton>
           </div>
 
@@ -108,7 +137,15 @@ export default function SuperAdminProgramsPage() {
                   <CardContent className="space-y-4 text-sm">
                     <p className="font-medium text-[#14265B]">{prog.mission}</p>
                     <p className="text-xs text-[#64748B]">{prog.description}</p>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-semibold text-[#14265B]">
+                        Course types:
+                      </span>
+                      {acts.length === 0 && (
+                        <span className="text-xs text-[#64748B]">
+                          None yet. Add one before you make a class.
+                        </span>
+                      )}
                       {acts.map((act) => (
                         <Badge
                           key={act.id}
@@ -120,14 +157,28 @@ export default function SuperAdminProgramsPage() {
                         </Badge>
                       ))}
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => openEdit(prog)}
-                    >
-                      Edit Program
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => openEdit(prog)}
+                      >
+                        Change
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setTypeName("");
+                          setTypeAbout("");
+                          setTypeFor(prog);
+                        }}
+                      >
+                        Add a course type
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               );
@@ -138,10 +189,10 @@ export default function SuperAdminProgramsPage() {
             <DialogContent className="max-w-lg">
               <DialogHeader>
                 <DialogTitle>
-                  {editing ? "Edit Program" : "Create Program"}
+                  {editing ? "Change this program" : "Add a program"}
                 </DialogTitle>
                 <DialogDescription>
-                  Updates immediately reflect across public and staff portals.
+                  Visitors and the team see the changes at once.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleSave} className="space-y-4">
@@ -153,7 +204,7 @@ export default function SuperAdminProgramsPage() {
                     required
                   />
                 </FormField>
-                <FormField id="sa-prg-aud" label="Audience" required>
+                <FormField id="sa-prg-aud" label="Who is it for?" required>
                   <Input
                     id="sa-prg-aud"
                     value={audience}
@@ -161,7 +212,7 @@ export default function SuperAdminProgramsPage() {
                     required
                   />
                 </FormField>
-                <FormField id="sa-prg-mis" label="Mission" required>
+                <FormField id="sa-prg-mis" label="Mission in one sentence" required>
                   <Input
                     id="sa-prg-mis"
                     value={mission}
@@ -186,7 +237,50 @@ export default function SuperAdminProgramsPage() {
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Saving..." : "Save Program"}
+                    {saving ? "Saving..." : "Save"}
+                  </PrimaryButton>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
+            open={typeFor !== null}
+            onOpenChange={(next) => !next && setTypeFor(null)}
+          >
+            <DialogContent className="max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Add a course type</DialogTitle>
+                <DialogDescription>
+                  For {typeFor?.name}. After this you can make classes and courses for it.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={saveCourseType} className="space-y-4">
+                <FormField id="sa-type-name" label="Name" required hint="For example: Computer course">
+                  <Input
+                    id="sa-type-name"
+                    value={typeName}
+                    onChange={(e) => setTypeName(e.target.value)}
+                    minLength={3}
+                    required
+                  />
+                </FormField>
+                <FormField id="sa-type-about" label="What do students learn?" required>
+                  <Textarea
+                    id="sa-type-about"
+                    rows={3}
+                    value={typeAbout}
+                    onChange={(e) => setTypeAbout(e.target.value)}
+                    minLength={10}
+                    required
+                  />
+                </FormField>
+                <div className="flex justify-end gap-3 pt-2">
+                  <SecondaryButton type="button" onClick={() => setTypeFor(null)}>
+                    Cancel
+                  </SecondaryButton>
+                  <PrimaryButton type="submit" disabled={saving}>
+                    {saving ? "Saving..." : "Add"}
                   </PrimaryButton>
                 </div>
               </form>

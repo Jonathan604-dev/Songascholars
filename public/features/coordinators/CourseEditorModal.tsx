@@ -1049,7 +1049,7 @@ export function CourseEditorModal({
       toast.success(`Image "${file.name}" uploaded.`);
     } catch (err) {
       patchLesson(tempId, { uploadingImage: false });
-      toast.error(err instanceof Error && err.message ? err.message : "Image upload failed. You can also paste an image URL.");
+      toast.error(err instanceof Error && err.message ? err.message : "The picture did not upload. You can also paste a link to it.");
     }
   };
 
@@ -1832,7 +1832,7 @@ export function CourseEditorModal({
           const createdCohort = (await liveCoordinatorApi.createCohort({
             ...(courseId ? { opportunityId: courseId } : {}),
             activityId: resolvedActivityId,
-            name: `${title.trim()} Cohort`,
+            name: `${title.trim()} Class`,
             startDate: startDate ? safeIsoDate(startDate, 0) : nowIso,
             endDate: safeIsoDate(endDate, 90),
             location: location.trim() || "Kigali, Rwanda",
@@ -2361,7 +2361,7 @@ export function CourseEditorModal({
       <DialogContent className="sm:max-w-[840px] max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-[#14265B] dark:text-slate-100">
-            {editingCourse ? `Edit Course — ${editingCourse.title}` : "Create New Course"}
+            {editingCourse ? `Change course: ${editingCourse.title}` : "Create a course"}
           </DialogTitle>
           <DialogDescription>
             Program: <strong>{program?.name}</strong>. Complete each step below to build your course.
@@ -2405,12 +2405,12 @@ export function CourseEditorModal({
               {/* 1-Click Auto-Fill with AI Bar (uses Title + Subtitle or Syllabus) */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#EF863E]/30 bg-[#FFF7ED] dark:border-[#EF863E]/25 dark:bg-slate-900 px-3 py-2">
                 <p className="text-xs text-[#475569] dark:text-slate-300">
-                  Type your <strong>Course Title</strong> &amp; <strong>Subtitle</strong> below (or upload a syllabus), then click <strong>Auto-Fill with AI</strong>.
+                  Type your <strong>Course Title</strong> &amp; <strong>Subtitle</strong> below, or add a course plan, then press <strong>Fill in with AI</strong>.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
                     <Upload className="h-3.5 w-3.5 text-[#EF863E]" />
-                    <span>Upload Syllabus</span>
+                    <span>Add a course plan</span>
                     <input
                       type="file"
                       accept=".pdf,.docx,.txt,.md,.csv"
@@ -2427,7 +2427,7 @@ export function CourseEditorModal({
                           toast.error(
                             err instanceof Error && err.message
                               ? err.message
-                              : "Could not read the syllabus file."
+                              : "Could not read the course plan."
                           );
                           return;
                         }
@@ -2450,17 +2450,17 @@ export function CourseEditorModal({
                     <span>
                       {aiBusyKey === "full"
                         ? "Generating Course..."
-                        : "Auto-Fill with AI"}
+                        : "Fill in with AI"}
                     </span>
                   </PrimaryButton>
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="c-act" label="Program Activity" required>
+                <FormField id="c-act" label="Course type" required>
                   <Select value={activityId} onValueChange={setActivityId}>
                     <SelectTrigger id="c-act">
-                      <SelectValue placeholder="Select activity" />
+                      <SelectValue placeholder="Choose" />
                     </SelectTrigger>
                     <SelectContent>
                       {activities.map((a) => (
@@ -2472,12 +2472,12 @@ export function CourseEditorModal({
                   </Select>
                 </FormField>
 
-                <FormField id="c-cat" label="Course Category" required>
+                <FormField id="c-cat" label="Topic" required>
                   <Input
                     id="c-cat"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    placeholder="e.g. Technology, Leadership, Entrepreneurship"
+                    placeholder="For example: Leadership"
                   />
                 </FormField>
               </div>
@@ -2488,7 +2488,7 @@ export function CourseEditorModal({
                     id="c-title"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Frontend Web Development Bootcamp"
+                    placeholder="for example: Frontend Web Development Bootcamp"
                   />
                 </FormField>
                 <FormField id="c-lvl" label="Level">
@@ -2510,16 +2510,16 @@ export function CourseEditorModal({
                 </FormField>
               </div>
 
-              <FormField id="c-sub" label="Course Subtitle">
+              <FormField id="c-sub" label="Short title">
                 <Input
                   id="c-sub"
                   value={subtitle}
                   onChange={(e) => setSubtitle(e.target.value)}
-                  placeholder="Short tagline summarizing the course outcome"
+                  placeholder="One short sentence about the course"
                 />
               </FormField>
 
-              <FormField id="c-desc" label="Course Description & Summary" required>
+              <FormField id="c-desc" label="About the course" required>
                 <Textarea
                   id="c-desc"
                   rows={3}
@@ -2528,36 +2528,36 @@ export function CourseEditorModal({
                     setDescription(e.target.value);
                     setSummary(e.target.value.slice(0, 240));
                   }}
-                  placeholder="Write a clear overview of what learners will learn and achieve..."
+                  placeholder="What will students learn?"
                 />
               </FormField>
 
               <CoverFlyerPicker
                 id="c-cover"
-                label="Course Thumbnail / Cover Flyer"
+                label="Course picture"
                 value={coverImage}
                 onChange={setCoverImage}
                 previewTitle={title || "Course cover preview"}
               />
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="c-inst" label="Instructor">
+                <FormField id="c-inst" label="Teacher">
                   <Input
                     id="c-inst"
                     value={instructorName}
                     onChange={(e) => setInstructorName(e.target.value)}
-                    placeholder="Lead trainer name"
+                    placeholder="Name of the main teacher"
                   />
                 </FormField>
-                <FormField id="c-dur" label="Duration">
+                <FormField id="c-dur" label="How long?">
                   <Input
                     id="c-dur"
                     value={durationLabel}
                     onChange={(e) => setDurationLabel(e.target.value)}
-                    placeholder="e.g. 6 weeks"
+                    placeholder="for example: 6 weeks"
                   />
                 </FormField>
-                <FormField id="c-hrs" label="Learning Hours">
+                <FormField id="c-hrs" label="Hours of learning">
                   <Input
                     id="c-hrs"
                     type="number"
@@ -2571,7 +2571,7 @@ export function CourseEditorModal({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <FormField id="c-obj" label="Learning Objectives (one per line)">
+                <FormField id="c-obj" label="What students will learn (one per line)">
                   <Textarea
                     id="c-obj"
                     rows={2}
@@ -2580,13 +2580,13 @@ export function CourseEditorModal({
                     placeholder="Build responsive websites"
                   />
                 </FormField>
-                <FormField id="c-pre" label="Prerequisites (one per line)">
+                <FormField id="c-pre" label="What students must know before (one per line)">
                   <Textarea
                     id="c-pre"
                     rows={2}
                     value={prerequisitesText}
                     onChange={(e) => setPrerequisitesText(e.target.value)}
-                    placeholder="Basic computer literacy"
+                    placeholder="Can use a computer"
                   />
                 </FormField>
               </div>
@@ -2603,7 +2603,7 @@ export function CourseEditorModal({
                   onClick={() => setShowOptionalDetails((v) => !v)}
                   className="flex w-full items-center justify-between bg-[#F8FAFC] dark:bg-slate-900 px-3.5 py-2 text-xs font-bold text-[#14265B] dark:text-slate-100 cursor-pointer"
                 >
-                  <span>More Optional Details (Subtitle, Language, Skills, Tags)</span>
+                  <span>More details (you can skip this)</span>
                   {showOptionalDetails ? (
                     <ChevronDown className="h-4 w-4" />
                   ) : (
@@ -2620,7 +2620,7 @@ export function CourseEditorModal({
                           onChange={(e) => setLanguage(e.target.value)}
                         />
                       </FormField>
-                      <FormField id="c-aud" label="Target Audience">
+                      <FormField id="c-aud" label="Who is it for?">
                         <Input
                           id="c-aud"
                           value={targetAudience}
@@ -2630,7 +2630,7 @@ export function CourseEditorModal({
                       </FormField>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <FormField id="c-tags" label="Tags (comma-separated)">
+                      <FormField id="c-tags" label="Search words (put a comma between them)">
                         <Input
                           id="c-tags"
                           value={tagsText}
@@ -2638,7 +2638,7 @@ export function CourseEditorModal({
                           placeholder="HTML, CSS, Leadership"
                         />
                       </FormField>
-                      <FormField id="c-skills" label="Skills Gained (comma-separated)">
+                      <FormField id="c-skills" label="Skills students get (put a comma between them)">
                         <Input
                           id="c-skills"
                           value={skillsText}
@@ -2665,7 +2665,7 @@ export function CourseEditorModal({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[#64748B] dark:text-slate-400">
-                  Create chapters/modules and organize them in the exact learning order.
+                  Add chapters in the order students learn them.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -2678,7 +2678,7 @@ export function CourseEditorModal({
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>
-                      {aiBusyKey === "chapters" ? "Suggesting..." : "AI Suggest Chapters"}
+                      {aiBusyKey === "chapters" ? "Suggesting..." : "Suggest chapters with AI"}
                     </span>
                   </Button>
                   <SecondaryButton
@@ -2698,7 +2698,7 @@ export function CourseEditorModal({
                     }}
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Add Chapter / Module</span>
+                    <span>Add chapter</span>
                   </SecondaryButton>
                 </div>
               </div>
@@ -2711,7 +2711,7 @@ export function CourseEditorModal({
                       No chapters created yet
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                      Click <strong>Add Chapter / Module</strong> to build your course curriculum order.
+                      Click <strong>Add chapter</strong> to start.
                     </p>
                   </div>
                 ) : (
@@ -2722,7 +2722,7 @@ export function CourseEditorModal({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <Badge variant="outline" className="bg-[#14265B] text-white border-[#14265B]">
-                          Module #{idx + 1}
+                          Chapter {idx + 1}
                         </Badge>
                         <div className="flex items-center gap-1">
                           <Button
@@ -2767,7 +2767,7 @@ export function CourseEditorModal({
                         </div>
                       </div>
                       <Input
-                        placeholder="Chapter title (e.g. Chapter 1: Introduction to Web)"
+                        placeholder="Chapter title (for example: Chapter 1: Introduction to Web)"
                         value={ch.title}
                         onChange={(e) =>
                           setDraftChapters((prev) =>
@@ -2781,7 +2781,7 @@ export function CourseEditorModal({
                         className="h-8 bg-white dark:bg-slate-950 text-xs"
                       />
                       <Input
-                        placeholder="Chapter description (optional)"
+                        placeholder="Chapter description (you can leave this empty)"
                         value={ch.description}
                         onChange={(e) =>
                           setDraftChapters((prev) =>
@@ -2796,7 +2796,7 @@ export function CourseEditorModal({
                       />
                       <Textarea
                         rows={2}
-                        placeholder="Chapter learning objectives (one per line, optional)"
+                        placeholder="What students will learn (one per line, you can leave this empty)"
                         value={ch.objectivesText}
                         onChange={(e) =>
                           setDraftChapters((prev) =>
@@ -2828,7 +2828,7 @@ export function CourseEditorModal({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[#64748B] dark:text-slate-400">
-                  Add multiple lessons to every chapter. Upload videos, write lesson notes, add images, and attach downloadable resources.
+                  Add lessons to every chapter: videos, text, pictures and files.
                 </p>
                 <SecondaryButton
                   type="button"
@@ -2858,7 +2858,7 @@ export function CourseEditorModal({
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Add Lesson / Video</span>
+                  <span>Add lesson</span>
                 </SecondaryButton>
               </div>
 
@@ -2870,7 +2870,7 @@ export function CourseEditorModal({
                       No lessons added yet
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                      Click <strong>Add Lesson / Video</strong> to upload videos, write notes, add images, and attach resources.
+                      Click <strong>Add lesson</strong> to add a video, text, pictures or files.
                     </p>
                   </div>
                 ) : (
@@ -2881,7 +2881,7 @@ export function CourseEditorModal({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                          Lesson #{idx + 1}
+                          Lesson {idx + 1}
                         </span>
                         <div className="flex items-center gap-1">
                           <Button
@@ -2889,13 +2889,13 @@ export function CourseEditorModal({
                             variant="outline"
                             size="sm"
                             disabled={aiBusyKey !== null}
-                            title="Write lesson notes, practical exercise & transcript with AI"
+                            title="Write this lesson with AI"
                             onClick={() => void handleAiWriteLesson(lesson)}
                             className="h-7 px-2 text-xs gap-1 border-[#EF863E]/50 text-[#C26227] hover:bg-[#FFF7ED]"
                           >
                             <Sparkles className="h-3 w-3" />
                             <span>
-                              {aiBusyKey === lesson.tempId ? "Writing..." : "AI Write"}
+                              {aiBusyKey === lesson.tempId ? "Writing..." : "Write with AI"}
                             </span>
                           </Button>
                           <Button
@@ -2924,12 +2924,12 @@ export function CourseEditorModal({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            title="Duplicate Lesson"
+                            title="Copy lesson"
                             onClick={() => duplicateDraftLesson(lesson)}
                             className="h-7 px-2 text-xs gap-1 text-[#14265B] dark:text-slate-200"
                           >
                             <Copy className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Duplicate</span>
+                            <span className="hidden sm:inline">Copy</span>
                           </Button>
                           <Button
                             type="button"
@@ -2940,7 +2940,7 @@ export function CourseEditorModal({
                             className="h-7 px-2 text-xs gap-1 text-[#14265B] dark:text-slate-100"
                           >
                             <Eye className="h-3.5 w-3.5 text-[#EF863E]" />
-                            <span>Preview</span>
+                            <span>See it</span>
                           </Button>
                           <Button
                             type="button"
@@ -2997,7 +2997,7 @@ export function CourseEditorModal({
                           </Select>
                         ) : (
                           <Input
-                            placeholder="Chapter name (e.g. Chapter 1)"
+                            placeholder="Chapter name (for example: Chapter 1)"
                             value={lesson.moduleName}
                             onChange={(e) =>
                               setDraftLessons((prev) =>
@@ -3048,18 +3048,18 @@ export function CourseEditorModal({
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="video">Video Lesson</SelectItem>
-                            <SelectItem value="text">Text / Reading</SelectItem>
-                            <SelectItem value="pdf">PDF / Document</SelectItem>
+                            <SelectItem value="text">Text</SelectItem>
+                            <SelectItem value="pdf">PDF or document</SelectItem>
                             <SelectItem value="slides">Slides</SelectItem>
                             <SelectItem value="practical">Practical Exercise</SelectItem>
-                            <SelectItem value="mixed">Mixed (Video + Text + Image)</SelectItem>
-                            <SelectItem value="link">External Link</SelectItem>
+                            <SelectItem value="mixed">Video, text and picture</SelectItem>
+                            <SelectItem value="link">Link to another website</SelectItem>
                           </SelectContent>
                         </Select>
                         <Input
                           type="number"
                           min={1}
-                          placeholder="Duration (minutes, e.g. 20)"
+                          placeholder="Duration (minutes, for example: 20)"
                           value={lesson.durationMinutes}
                           onChange={(e) =>
                             setDraftLessons((prev) =>
@@ -3079,7 +3079,7 @@ export function CourseEditorModal({
                         <div className="space-y-1">
                           <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-200 flex items-center gap-1">
                             <Upload className="h-3 w-3 text-[#EF863E]" />
-                            Upload Local Video / File
+                            Video or file from this computer
                           </p>
                           <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#14265B]/30 bg-white dark:bg-slate-950 px-2.5 text-xs font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800">
                             <Upload className="h-3.5 w-3.5 text-[#EF863E]" />
@@ -3087,8 +3087,8 @@ export function CourseEditorModal({
                               {lesson.uploading
                                 ? `Uploading ${lesson.uploadPercent ?? 0}%`
                                 : lesson.uploadedFileName
-                                ? "Replace Local File"
-                                : "Choose Local File"}
+                                ? "Choose another file"
+                                : "Choose a file"}
                             </span>
                             <input
                               type="file"
@@ -3143,7 +3143,7 @@ export function CourseEditorModal({
                         <div className="space-y-1">
                           <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-200 flex items-center gap-1">
                             <Link2 className="h-3 w-3 text-[#EF863E]" />
-                            Or Paste Video / Resource Link
+                            Or paste a link
                           </p>
                           <Input
                             placeholder="https://youtube.com/... or https://..."
@@ -3167,7 +3167,7 @@ export function CourseEditorModal({
                         <div className="space-y-1">
                           <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-200 flex items-center gap-1">
                             <ImageIcon className="h-3 w-3 text-[#EF863E]" />
-                            Lesson Image / Visual
+                            Lesson picture
                           </p>
                           <div className="flex gap-1.5">
                             <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#14265B]/30 bg-white dark:bg-slate-950 px-2.5 text-xs font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
@@ -3186,7 +3186,7 @@ export function CourseEditorModal({
                               />
                             </label>
                             <Input
-                              placeholder="Or paste image URL"
+                              placeholder="Or paste a link to a picture"
                               value={lesson.imageUrl}
                               onChange={(e) =>
                                 setDraftLessons((prev) =>
@@ -3205,14 +3205,14 @@ export function CourseEditorModal({
                         <div className="space-y-1">
                           <p className="text-[11px] font-semibold text-[#14265B] dark:text-slate-200 flex items-center gap-1">
                             <Paperclip className="h-3 w-3 text-[#EF863E]" />
-                            Attach Downloadable Resources ({lesson.attachments.length})
+                            Files students can download ({lesson.attachments.length})
                           </p>
                           <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed border-[#14265B]/40 bg-white dark:bg-slate-950 px-2.5 text-xs font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
                             <Paperclip className="h-3.5 w-3.5 text-[#EF863E]" />
                             <span>
                               {lesson.uploadingAttachment
                                 ? `Uploading ${lesson.attachmentProgressText ?? "…"}`
-                                : "Attach PDF / Slides / ZIP"}
+                                : "Add a file"}
                             </span>
                             <input
                               type="file"
@@ -3281,7 +3281,7 @@ export function CourseEditorModal({
 
                       <div className="space-y-2 pt-1">
                         <Input
-                          placeholder="Short explanation / overview of this lesson..."
+                          placeholder="What is this lesson about?"
                           value={lesson.description}
                           onChange={(e) =>
                             setDraftLessons((prev) =>
@@ -3296,7 +3296,7 @@ export function CourseEditorModal({
                         />
                         <Textarea
                           rows={2}
-                          placeholder="Lesson notes & detailed explanation for learners..."
+                          placeholder="Text of the lesson"
                           value={lesson.contentMarkdown}
                           onChange={(e) =>
                             setDraftLessons((prev) =>
@@ -3311,7 +3311,7 @@ export function CourseEditorModal({
                         />
                         <Textarea
                           rows={2}
-                          placeholder="Practical exercise instructions (optional)..."
+                          placeholder="Practice task (you can leave this empty)"
                           value={lesson.practicalInstructions}
                           onChange={(e) =>
                             setDraftLessons((prev) =>
@@ -3330,7 +3330,7 @@ export function CourseEditorModal({
                           <div className="space-y-1">
                             <label className="text-[11px] font-medium text-[#475569] dark:text-slate-300 flex items-center gap-1">
                               <Captions className="h-3 w-3 text-[#EF863E]" />
-                              Captions / Subtitles (.vtt / .srt)
+                              Subtitles
                             </label>
                             <div className="flex items-center gap-1.5">
                               <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-[11px] font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
@@ -3353,7 +3353,7 @@ export function CourseEditorModal({
                                 />
                               </label>
                               <Input
-                                placeholder="Or paste .vtt / .srt URL..."
+                                placeholder="Or paste a link to the subtitles"
                                 value={lesson.videoCaptionsUrl}
                                 onChange={(e) =>
                                   setDraftLessons((prev) =>
@@ -3370,11 +3370,11 @@ export function CourseEditorModal({
                           </div>
                           <div className="space-y-1">
                             <label className="text-[11px] font-medium text-[#475569] dark:text-slate-300">
-                              Video Transcript (optional)
+                              The words said in the video (you can leave this empty)
                             </label>
                             <Textarea
                               rows={2}
-                              placeholder="Paste or type spoken video transcript for accessibility..."
+                              placeholder="Write what is said in the video"
                               value={lesson.videoTranscript}
                               onChange={(e) =>
                                 setDraftLessons((prev) =>
@@ -3409,7 +3409,7 @@ export function CourseEditorModal({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[#64748B] dark:text-slate-400">
-                  Create auto-graded quizzes &amp; exams with questions, answer options, correct answers, marks, time limits, and passing scores.
+                  Add quizzes. The website marks most answers for you.
                 </p>
                 <SecondaryButton
                   type="button"
@@ -3435,7 +3435,7 @@ export function CourseEditorModal({
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Add Quiz / Exam</span>
+                  <span>Add quiz</span>
                 </SecondaryButton>
               </div>
 
@@ -3447,7 +3447,7 @@ export function CourseEditorModal({
                       No quizzes added yet
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                      Click <strong>Add Quiz / Exam</strong> to set questions, options, correct answers, and passing scores.
+                      Click <strong>Add quiz</strong> to write the questions.
                     </p>
                   </div>
                 ) : (
@@ -3458,7 +3458,7 @@ export function CourseEditorModal({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                          Quiz #{qzIdx + 1}
+                          Quiz {qzIdx + 1}
                         </span>
                         <div className="flex items-center gap-2">
                           <Button
@@ -3473,7 +3473,7 @@ export function CourseEditorModal({
                             <span>
                               {aiBusyKey === qz.tempId
                                 ? "Generating..."
-                                : "AI Generate Questions"}
+                                : "Write questions with AI"}
                             </span>
                           </Button>
                           <button
@@ -3525,7 +3525,7 @@ export function CourseEditorModal({
                             }
                           >
                             <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
-                              <SelectValue placeholder="Related Chapter" />
+                              <SelectValue placeholder="Chapter" />
                             </SelectTrigger>
                             <SelectContent>
                               {draftChapters.map((c, idx) => (
@@ -3537,7 +3537,7 @@ export function CourseEditorModal({
                           </Select>
                         ) : (
                           <Input
-                            placeholder="Quiz description (optional)"
+                            placeholder="Quiz description (you can leave this empty)"
                             value={qz.description}
                             onChange={(e) =>
                               setDraftQuizzes((prev) =>
@@ -3556,7 +3556,7 @@ export function CourseEditorModal({
                       {draftLessons.length > 0 && (
                         <div className="grid gap-2 sm:grid-cols-2 items-center">
                           <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
-                            Optional: Link Quiz to Specific Lesson
+                            Lesson (you can leave this empty)
                           </span>
                           <Select
                             value={qz.lessonTempId || "__none__"}
@@ -3571,10 +3571,10 @@ export function CourseEditorModal({
                             }
                           >
                             <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
-                              <SelectValue placeholder="Chapter-wide quiz (no specific lesson)" />
+                              <SelectValue placeholder="For the whole chapter" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="__none__">Chapter-wide quiz</SelectItem>
+                              <SelectItem value="__none__">For the whole chapter</SelectItem>
                               {draftLessons
                                 .filter((l) => !qz.chapterTempId || l.chapterTempId === qz.chapterTempId)
                                 .map((l, idx) => (
@@ -3588,7 +3588,7 @@ export function CourseEditorModal({
                       )}
 
                       <div className="grid gap-2 sm:grid-cols-3">
-                        <FormField id={`qz-time-${qz.tempId}`} label="Time Limit (min)">
+                        <FormField id={`qz-time-${qz.tempId}`} label="Minutes to finish">
                           <Input
                             id={`qz-time-${qz.tempId}`}
                             type="number"
@@ -3606,7 +3606,7 @@ export function CourseEditorModal({
                             className="h-8 bg-white dark:bg-slate-950 text-xs"
                           />
                         </FormField>
-                        <FormField id={`qz-pass-${qz.tempId}`} label="Passing Score (%)">
+                        <FormField id={`qz-pass-${qz.tempId}`} label="Pass mark (%)">
                           <Input
                             id={`qz-pass-${qz.tempId}`}
                             type="number"
@@ -3625,7 +3625,7 @@ export function CourseEditorModal({
                             className="h-8 bg-white dark:bg-slate-950 text-xs"
                           />
                         </FormField>
-                        <FormField id={`qz-att-${qz.tempId}`} label="Max Attempts">
+                        <FormField id={`qz-att-${qz.tempId}`} label="How many tries?">
                           <Input
                             id={`qz-att-${qz.tempId}`}
                             type="number"
@@ -3649,7 +3649,7 @@ export function CourseEditorModal({
                       <div className="grid gap-2 sm:grid-cols-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium text-[#14265B] dark:text-slate-200">
-                            Randomize Questions
+                            Mix the order of questions
                           </span>
                           <Switch
                             checked={qz.randomizeQuestions}
@@ -3776,22 +3776,22 @@ export function CourseEditorModal({
                                   }
                                   className="h-7 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-[11px]"
                                 >
-                                  <option value="multiple_choice">Multiple Choice</option>
-                                  <option value="multi_select">Multiple Select</option>
+                                  <option value="multiple_choice">One right answer</option>
+                                  <option value="multi_select">Several right answers</option>
                                   <option value="true_false">True / False</option>
-                                  <option value="fill_blank">Fill in the Blank</option>
+                                  <option value="fill_blank">Missing word</option>
                                   <option value="short_answer">Short Answer</option>
                                 </select>
                                 <Button
                                   type="button"
                                   variant="ghost"
                                   size="sm"
-                                  title="Duplicate Question"
+                                  title="Copy question"
                                   onClick={() => duplicateQuizQuestion(qz.tempId, qq)}
                                   className="h-7 px-2 text-[11px] gap-1 text-[#14265B] dark:text-slate-200"
                                 >
                                   <Copy className="h-3 w-3" />
-                                  <span className="hidden sm:inline">Duplicate</span>
+                                  <span className="hidden sm:inline">Copy</span>
                                 </Button>
                                 <Input
                                   type="number"
@@ -3826,7 +3826,7 @@ export function CourseEditorModal({
                             </div>
 
                             <Input
-                              placeholder="Enter question text..."
+                              placeholder="Write the question"
                               value={qq.prompt}
                               onChange={(e) =>
                                 setDraftQuizzes((prev) =>
@@ -3889,7 +3889,7 @@ export function CourseEditorModal({
                                         }
                                         title={
                                           qq.type === "multi_select"
-                                            ? "Check all correct answers"
+                                            ? "Tick every right answer"
                                             : "Mark as correct answer"
                                         }
                                       />
@@ -3952,7 +3952,7 @@ export function CourseEditorModal({
                                 />
                               </label>
                               <Input
-                                placeholder="Optional question image URL..."
+                                placeholder="Link to a picture (you can leave this empty)"
                                 value={qq.imageUrl}
                                 onChange={(e) =>
                                   setDraftQuizzes((prev) =>
@@ -3983,7 +3983,7 @@ export function CourseEditorModal({
 
                             {(qq.type === "fill_blank" || qq.type === "short_answer") && (
                               <Input
-                                placeholder="Accepted answer(s), comma-separated (leave empty for manual grading)"
+                                placeholder="Right answers, with a comma between them (leave empty to mark it yourself)"
                                 value={qq.acceptedAnswer}
                                 onChange={(e) =>
                                   setDraftQuizzes((prev) =>
@@ -4060,7 +4060,7 @@ export function CourseEditorModal({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[#64748B] dark:text-slate-400">
-                  Add practical tasks, instructions, submission requirements, deadlines, and grading rubrics.
+                  Add the work students do and send to you.
                 </p>
                 <SecondaryButton
                   type="button"
@@ -4101,7 +4101,7 @@ export function CourseEditorModal({
                       No assignments added yet
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                      Click <strong>Add Assignment</strong> to create practical tasks, deadlines, and grading rubrics.
+                      Click <strong>Add Assignment</strong> to say what students must do.
                     </p>
                   </div>
                 ) : (
@@ -4112,7 +4112,7 @@ export function CourseEditorModal({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                          Assignment #{idx + 1}
+                          Assignment {idx + 1}
                         </span>
                         <div className="flex items-center gap-2">
                           <Button
@@ -4127,7 +4127,7 @@ export function CourseEditorModal({
                             <span>
                               {aiBusyKey === asg.tempId
                                 ? "Generating..."
-                                : "AI Generate Task & Rubric"}
+                                : "Write it with AI"}
                             </span>
                           </Button>
                           <button
@@ -4181,13 +4181,13 @@ export function CourseEditorModal({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="practical">Practical Project</SelectItem>
-                            <SelectItem value="written">Written Assignment</SelectItem>
-                            <SelectItem value="coding">Coding Exercise</SelectItem>
-                            <SelectItem value="research">Research Task</SelectItem>
-                            <SelectItem value="file_upload">File Upload</SelectItem>
+                            <SelectItem value="practical">Practical task</SelectItem>
+                            <SelectItem value="written">Written work</SelectItem>
+                            <SelectItem value="coding">Computer coding task</SelectItem>
+                            <SelectItem value="research">Find-out task</SelectItem>
+                            <SelectItem value="file_upload">Send a file</SelectItem>
                             <SelectItem value="presentation">Presentation</SelectItem>
-                            <SelectItem value="group">Group Activity</SelectItem>
+                            <SelectItem value="group">Group work</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
@@ -4195,7 +4195,7 @@ export function CourseEditorModal({
                       {draftLessons.length > 0 && (
                         <div className="grid gap-2 sm:grid-cols-2 items-center">
                           <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
-                            Optional: Link Assignment to Specific Lesson
+                            Lesson (you can leave this empty)
                           </span>
                           <Select
                             value={asg.lessonTempId || "__none__"}
@@ -4210,10 +4210,10 @@ export function CourseEditorModal({
                             }
                           >
                             <SelectTrigger className="h-8 bg-white dark:bg-slate-950 text-xs">
-                              <SelectValue placeholder="Chapter-wide assignment" />
+                              <SelectValue placeholder="For the whole chapter" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="__none__">Chapter-wide assignment</SelectItem>
+                              <SelectItem value="__none__">For the whole chapter</SelectItem>
                               {draftLessons
                                 .filter((l) => !asg.chapterTempId || l.chapterTempId === asg.chapterTempId)
                                 .map((l, idx) => (
@@ -4227,7 +4227,7 @@ export function CourseEditorModal({
                       )}
 
                       <div className="grid gap-2 sm:grid-cols-4">
-                        <FormField id={`asg-due-${asg.tempId}`} label="Deadline">
+                        <FormField id={`asg-due-${asg.tempId}`} label="Last day">
                           <Input
                             id={`asg-due-${asg.tempId}`}
                             type="date"
@@ -4244,7 +4244,7 @@ export function CourseEditorModal({
                             className="h-8 bg-white dark:bg-slate-950 text-xs"
                           />
                         </FormField>
-                        <FormField id={`asg-max-${asg.tempId}`} label="Max Marks">
+                        <FormField id={`asg-max-${asg.tempId}`} label="Total marks">
                           <Input
                             id={`asg-max-${asg.tempId}`}
                             type="number"
@@ -4262,7 +4262,7 @@ export function CourseEditorModal({
                             className="h-8 bg-white dark:bg-slate-950 text-xs"
                           />
                         </FormField>
-                        <FormField id={`asg-pass-${asg.tempId}`} label="Passing Marks">
+                        <FormField id={`asg-pass-${asg.tempId}`} label="Pass mark">
                           <Input
                             id={`asg-pass-${asg.tempId}`}
                             type="number"
@@ -4280,7 +4280,7 @@ export function CourseEditorModal({
                             className="h-8 bg-white dark:bg-slate-950 text-xs"
                           />
                         </FormField>
-                        <FormField id={`asg-fmt-${asg.tempId}`} label="Submission">
+                        <FormField id={`asg-fmt-${asg.tempId}`} label="How do students send it?">
                           <Select
                             value={asg.submissionFormat}
                             onValueChange={(v) =>
@@ -4297,9 +4297,9 @@ export function CourseEditorModal({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="text_or_file">Text or File</SelectItem>
-                              <SelectItem value="file_only">File Upload Only</SelectItem>
-                              <SelectItem value="text_only">Written Text Only</SelectItem>
+                              <SelectItem value="text_or_file">Text or files</SelectItem>
+                              <SelectItem value="file_only">Only files</SelectItem>
+                              <SelectItem value="text_only">Only text</SelectItem>
                             </SelectContent>
                           </Select>
                         </FormField>
@@ -4307,7 +4307,7 @@ export function CourseEditorModal({
 
                       <Textarea
                         rows={2}
-                        placeholder="Assignment instructions & submission requirements..."
+                        placeholder="What must students do?"
                         value={asg.instructions}
                         onChange={(e) =>
                           setDraftAssignments((prev) =>
@@ -4339,7 +4339,7 @@ export function CourseEditorModal({
                       <div className="grid gap-2 sm:grid-cols-2">
                         <FormField
                           id={`asg-types-${asg.tempId}`}
-                          label="Allowed File Types (comma-separated)"
+                          label="Kinds of files (put a comma between them)"
                         >
                           <Input
                             id={`asg-types-${asg.tempId}`}
@@ -4359,7 +4359,7 @@ export function CourseEditorModal({
                         </FormField>
                         <FormField
                           id={`asg-size-${asg.tempId}`}
-                          label="Max Upload Size (MB)"
+                          label="Largest file (MB)"
                         >
                           <Input
                             id={`asg-size-${asg.tempId}`}
@@ -4385,12 +4385,12 @@ export function CourseEditorModal({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-medium text-[#475569] dark:text-slate-300 flex items-center gap-1">
                             <Paperclip className="h-3 w-3 text-[#EF863E]" />
-                            Starter / Reference Files (PDF, ZIP, DOCX templates)
+                            Files to help students start
                           </span>
                           <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-[11px] font-semibold text-[#14265B] dark:text-slate-100 hover:bg-slate-50">
                             <Upload className="h-3 w-3 text-[#EF863E]" />
                             <span>
-                              {asg.uploadingStarter ? "Uploading..." : "Attach Starter File"}
+                              {asg.uploadingStarter ? "Uploading..." : "Add a file"}
                             </span>
                             <input
                               type="file"
@@ -4456,7 +4456,7 @@ export function CourseEditorModal({
           {step === "certificates" && (
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="s-mode" label="Delivery Mode">
+                <FormField id="s-mode" label="Where do students learn?">
                   <Select
                     value={mode}
                     onValueChange={(v) =>
@@ -4468,19 +4468,19 @@ export function CourseEditorModal({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="online">Online</SelectItem>
-                      <SelectItem value="in_person">In-Person</SelectItem>
-                      <SelectItem value="hybrid">Hybrid</SelectItem>
+                      <SelectItem value="in_person">Face to face</SelectItem>
+                      <SelectItem value="hybrid">Online and face to face</SelectItem>
                     </SelectContent>
                   </Select>
                 </FormField>
-                <FormField id="s-loc" label="Location / Venue">
+                <FormField id="s-loc" label="Place">
                   <Input
                     id="s-loc"
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
                   />
                 </FormField>
-                <FormField id="s-max" label="Max Learners">
+                <FormField id="s-max" label="How many students can join?">
                   <Input
                     id="s-max"
                     type="number"
@@ -4493,7 +4493,7 @@ export function CourseEditorModal({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <FormField id="s-start" label="Course Start Date">
+                <FormField id="s-start" label="First day">
                   <Input
                     id="s-start"
                     type="date"
@@ -4501,7 +4501,7 @@ export function CourseEditorModal({
                     onChange={(e) => setStartDate(e.target.value)}
                   />
                 </FormField>
-                <FormField id="s-end" label="Course End Date">
+                <FormField id="s-end" label="Last day">
                   <Input
                     id="s-end"
                     type="date"
@@ -4509,7 +4509,7 @@ export function CourseEditorModal({
                     onChange={(e) => setEndDate(e.target.value)}
                   />
                 </FormField>
-                <FormField id="s-dead" label="Enrollment Deadline">
+                <FormField id="s-dead" label="Last day to join">
                   <Input
                     id="s-dead"
                     type="date"
@@ -4522,14 +4522,14 @@ export function CourseEditorModal({
               <div className="space-y-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 p-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                    Who Can Join &amp; What Learners Get
+                    Who can join and what they get
                   </p>
                   <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
                     Applicants see this on the course page before they start studying.
                   </p>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-4">
-                  <FormField id="s-gender" label="Open To">
+                  <FormField id="s-gender" label="Who can join?">
                     <Select
                       value={genderFocus}
                       onValueChange={(v) => setGenderFocus(v === "female" ? "female" : "all")}
@@ -4563,7 +4563,7 @@ export function CourseEditorModal({
                       onChange={(e) => setAgeMax(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="s-access" label="Access (days)">
+                  <FormField id="s-access" label="Days the course stays open for a student">
                     <Input
                       id="s-access"
                       type="number"
@@ -4614,7 +4614,7 @@ export function CourseEditorModal({
                   )}
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <FormField id="s-elig" label="Eligibility (one per line)">
+                  <FormField id="s-elig" label="Who can join (one per line)">
                     <Textarea
                       id="s-elig"
                       rows={4}
@@ -4623,7 +4623,7 @@ export function CourseEditorModal({
                       placeholder={"Resident of Rwanda\nAged 15–35"}
                     />
                   </FormField>
-                  <FormField id="s-req" label="Requirements (one per line)">
+                  <FormField id="s-req" label="What students need (one per line)">
                     <Textarea
                       id="s-req"
                       rows={4}
@@ -4632,7 +4632,7 @@ export function CourseEditorModal({
                       placeholder={"Smartphone or laptop\nAttend weekly sessions"}
                     />
                   </FormField>
-                  <FormField id="s-ben" label="Benefits (one per line)">
+                  <FormField id="s-ben" label="What students get (one per line)">
                     <Textarea
                       id="s-ben"
                       rows={4}
@@ -4646,12 +4646,12 @@ export function CourseEditorModal({
 
               <div className="space-y-3 rounded-[10px] border border-[#E5E7EB] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 p-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-[#14265B] dark:text-slate-100">
-                  Certificate &amp; Completion Conditions
+                  How to get the certificate
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-                      Certificate Available
+                      Students can get a certificate
                     </span>
                     <Switch
                       checked={certificateEnabled}
@@ -4660,7 +4660,7 @@ export function CourseEditorModal({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-                      Allow Material Downloads
+                      Students can download files
                     </span>
                     <Switch
                       checked={allowDownloads}
@@ -4669,7 +4669,7 @@ export function CourseEditorModal({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-                      Allow Quiz Retakes
+                      Students can take a quiz again
                     </span>
                     <Switch
                       checked={allowQuizRetakes}
@@ -4678,7 +4678,7 @@ export function CourseEditorModal({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-                      Require All Lessons Completed
+                      All lessons must be finished
                     </span>
                     <Switch
                       checked={requireAllLessons}
@@ -4687,7 +4687,7 @@ export function CourseEditorModal({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-                      Require Passing All Quizzes
+                      All quizzes must be passed
                     </span>
                     <Switch
                       checked={requireQuizzes}
@@ -4696,7 +4696,7 @@ export function CourseEditorModal({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-                      Require Submitting Assignments
+                      All assignments must be sent
                     </span>
                     <Switch
                       checked={requireAssignments}
@@ -4705,7 +4705,7 @@ export function CourseEditorModal({
                   </div>
                   <div className="flex items-center justify-between gap-2 sm:col-span-2">
                     <span className="text-xs font-semibold text-[#14265B] dark:text-slate-200">
-                      Require Module Assessments to Unlock Next Module
+                      The next chapter opens after the quizzes and assignments of this one
                     </span>
                     <Switch
                       checked={requireModuleGate}
@@ -4719,11 +4719,11 @@ export function CourseEditorModal({
                     <div className="flex items-center gap-2">
                       <Users className="h-4 w-4 text-[#EF863E]" />
                       <span className="text-xs font-bold text-[#14265B] dark:text-slate-100">
-                        Assign Mentor(s) / Trainer(s) to This Course Cohort
+                        Choose mentors for this class
                       </span>
                     </div>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                      Selected mentors will immediately receive a notification and see this cohort in their Mentor Portal.
+                      They get a message at once and see this class.
                     </p>
                     <div className="grid gap-2 sm:grid-cols-2 max-h-40 overflow-y-auto pt-1">
                       {availableMentors.map((mentor) => {
@@ -4762,7 +4762,7 @@ export function CourseEditorModal({
 
                 <FormField
                   id="s-min-score"
-                  label="Minimum Overall Passing Score for Certificate (%)"
+                  label="Mark needed for the certificate (%)"
                 >
                   <Input
                     id="s-min-score"
@@ -4779,11 +4779,11 @@ export function CourseEditorModal({
                   <div className="grid gap-3 sm:grid-cols-2">
                     <FormField
                       id="s-sig-name"
-                      label="Certificate Signatory Name"
+                      label="Who signs the certificate?"
                     >
                       <Input
                         id="s-sig-name"
-                        placeholder="e.g. Jeanine Mukamana"
+                        placeholder="for example: Jeanine Mukamana"
                         value={certificateSignatoryName}
                         onChange={(e) => setCertificateSignatoryName(e.target.value)}
                         className="bg-white dark:bg-slate-950"
@@ -4791,11 +4791,11 @@ export function CourseEditorModal({
                     </FormField>
                     <FormField
                       id="s-sig-title"
-                      label="Certificate Signatory Title / Role"
+                      label="Their job"
                     >
                       <Input
                         id="s-sig-title"
-                        placeholder="e.g. Program Director"
+                        placeholder="for example: Program Director"
                         value={certificateSignatoryTitle}
                         onChange={(e) => setCertificateSignatoryTitle(e.target.value)}
                         className="bg-white dark:bg-slate-950"
@@ -4809,10 +4809,10 @@ export function CourseEditorModal({
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-semibold text-[#14265B] dark:text-slate-100">
-                        Schedule Initial Kickoff / Orientation Live Session (Optional)
+                        Plan a first meeting (you can skip this)
                       </p>
                       <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                        Create a live orientation session right now without leaving the wizard.
+                        Students see this meeting on their calendar.
                       </p>
                     </div>
                     <Switch
@@ -4821,7 +4821,7 @@ export function CourseEditorModal({
                         setScheduleKickoffSession(checked);
                         if (checked && !kickoffTitle.trim()) {
                           setKickoffTitle(
-                            `${title.trim() || "Course"} Orientation & Kickoff`
+                            `${title.trim() || "Course"}: first meeting`
                           );
                         }
                       }}
@@ -4831,16 +4831,16 @@ export function CourseEditorModal({
                   {scheduleKickoffSession && (
                     <div className="space-y-2.5 pt-1 border-t border-slate-100 dark:border-slate-800">
                       <div className="grid gap-2.5 sm:grid-cols-2">
-                        <FormField id="ko-title" label="Session Title *">
+                        <FormField id="ko-title" label="Name of the meeting *">
                           <Input
                             id="ko-title"
-                            placeholder="e.g. Cohort Orientation & Kickoff"
+                            placeholder="For example: Welcome meeting"
                             value={kickoffTitle}
                             onChange={(e) => setKickoffTitle(e.target.value)}
                             className="h-8 text-xs"
                           />
                         </FormField>
-                        <FormField id="ko-date" label="Session Date *">
+                        <FormField id="ko-date" label="Day *">
                           <Input
                             id="ko-date"
                             type="date"
@@ -4851,7 +4851,7 @@ export function CourseEditorModal({
                         </FormField>
                       </div>
                       <div className="grid gap-2.5 sm:grid-cols-3">
-                        <FormField id="ko-start" label="Start Time">
+                        <FormField id="ko-start" label="Starts at">
                           <Input
                             id="ko-start"
                             type="time"
@@ -4860,7 +4860,7 @@ export function CourseEditorModal({
                             className="h-8 text-xs"
                           />
                         </FormField>
-                        <FormField id="ko-end" label="End Time">
+                        <FormField id="ko-end" label="Ends at">
                           <Input
                             id="ko-end"
                             type="time"
@@ -4869,7 +4869,7 @@ export function CourseEditorModal({
                             className="h-8 text-xs"
                           />
                         </FormField>
-                        <FormField id="ko-loc" label="Venue / Mode">
+                        <FormField id="ko-loc" label="Place">
                           <Input
                             id="ko-loc"
                             placeholder="Online / Kigali"
@@ -4879,7 +4879,7 @@ export function CourseEditorModal({
                           />
                         </FormField>
                       </div>
-                      <FormField id="ko-link" label="Meeting Link (Zoom / Google Meet URL)">
+                      <FormField id="ko-link" label="Link to join (Zoom or Google Meet)">
                         <Input
                           id="ko-link"
                           placeholder="https://meet.google.com/..."
@@ -4903,8 +4903,8 @@ export function CourseEditorModal({
                 {(
                   [
                     { id: "summary", label: "Course Summary" },
-                    { id: "learner", label: "Preview as Learner" },
-                    { id: "certificate", label: "Preview Certificate" },
+                    { id: "learner", label: "See it as a student" },
+                    { id: "certificate", label: "See the certificate" },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -4944,16 +4944,16 @@ export function CourseEditorModal({
                     </p>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-[#475569] dark:text-slate-400">
                       <span>
-                        <strong>Instructor:</strong> {instructorName.trim() || "Program Team"}
+                        <strong>Teacher:</strong> {instructorName.trim() || "Program Team"}
                       </span>
                       {durationLabel.trim() && (
                         <span>
-                          <strong>Duration:</strong> {durationLabel.trim()}
+                          <strong>How long:</strong> {durationLabel.trim()}
                         </span>
                       )}
                       <span>
                         <strong>Certificate:</strong>{" "}
-                        {certificateEnabled ? `Enabled (min ${minOverallScore}%)` : "Disabled"}
+                        {certificateEnabled ? `Yes (needs ${minOverallScore}%)` : "No"}
                       </span>
                     </div>
                   </div>
@@ -5002,7 +5002,7 @@ export function CourseEditorModal({
                         </span>
                       )}
                       <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                        {mode === "online" ? "E-learning" : mode === "hybrid" ? "Hybrid" : "In-person"}
+                        {mode === "online" ? "Online" : mode === "hybrid" ? "Online and face to face" : "Face to face"}
                       </span>
                     </div>
                     <p className="text-xs text-[#475569] dark:text-slate-300">
@@ -5012,11 +5012,11 @@ export function CourseEditorModal({
 
                   <div className="space-y-2.5">
                     <h5 className="text-sm font-bold text-[#14265B] dark:text-slate-100">
-                      Course curriculum
+                      What is in the course
                     </h5>
                     {draftChapters.filter((c) => c.title.trim()).length === 0 ? (
                       <p className="text-xs text-slate-500">
-                        No chapters added yet. Add chapters in Step 2 to see the learner curriculum.
+                        No chapters yet. Add them in step 2.
                       </p>
                     ) : (
                       draftChapters
@@ -5039,7 +5039,7 @@ export function CourseEditorModal({
                               <p className="text-xs font-bold text-[#14265B] dark:text-slate-100">
                                 {/^module\s+\d+|^chapter\s+\d+/i.test(ch.title)
                                   ? ch.title
-                                  : `Module ${idx + 1}: ${ch.title}`}
+                                  : `Chapter ${idx + 1}: ${ch.title}`}
                               </p>
                               <ul className="list-disc pl-5 space-y-1 text-xs text-[#334155] dark:text-slate-300">
                                 {chLessons.map((l, lIdx) => (
@@ -5080,7 +5080,7 @@ export function CourseEditorModal({
                       This certifies that
                     </p>
                     <p className="font-serif text-lg font-bold text-[#14265B] border-b border-slate-200 pb-1 inline-block px-6">
-                      [Learner Full Name]
+                      [Student Full Name]
                     </p>
                     <p className="text-xs text-[#475569]">
                       has successfully completed the online course
@@ -5105,7 +5105,7 @@ export function CourseEditorModal({
                           Certificate ID: SSF-PREVIEW
                         </p>
                         <p className="text-[10px] text-[#64748B]">
-                          {certificateEnabled ? "Issued upon completion" : "Certificates disabled"}
+                          {certificateEnabled ? "Given when the student finishes" : "No certificate"}
                         </p>
                       </div>
                     </div>
@@ -5144,7 +5144,7 @@ export function CourseEditorModal({
                 disabled={saving}
                 onClick={() => void submitCourse(null)}
               >
-                {editingCourse ? "Save Changes" : "Save as Draft"}
+                {editingCourse ? "Save" : "Save and finish later"}
               </SecondaryButton>
               {currentIdx < stepOrder.length - 1 ? (
                 <PrimaryButton
@@ -5153,7 +5153,7 @@ export function CourseEditorModal({
                   onClick={goNext}
                   className="gap-1.5"
                 >
-                  <span>Next Step</span>
+                  <span>Next</span>
                   <ArrowRight className="h-4 w-4" />
                 </PrimaryButton>
               ) : finalStatus === null ? null : (
@@ -5165,7 +5165,7 @@ export function CourseEditorModal({
                   className="gap-1.5"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>{finalStatus === "published" ? "Save and Publish" : "Submit for Review"}</span>
+                  <span>{finalStatus === "published" ? "Save and open to students" : "Send to be checked"}</span>
                 </PrimaryButton>
               )}
             </div>
@@ -5183,10 +5183,10 @@ export function CourseEditorModal({
             <>
               <DialogHeader>
                 <DialogTitle className="text-[#14265B] dark:text-slate-100">
-                  Lesson Preview — {previewLesson.title || "Untitled Lesson"}
+                  The lesson: {previewLesson.title || "Untitled Lesson"}
                 </DialogTitle>
                 <DialogDescription>
-                  {previewLesson.moduleName || "Course Module"} · {previewLesson.type}
+                  {previewLesson.moduleName || "Chapter"} · {previewLesson.type}
                   {previewLesson.durationMinutes
                     ? ` · ${previewLesson.durationMinutes} min`
                     : ""}
@@ -5254,7 +5254,7 @@ export function CourseEditorModal({
                         className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14265B] underline dark:text-blue-400"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        <span>Open Resource Link</span>
+                        <span>Open the link</span>
                       </a>
                     );
                   })()}
@@ -5293,7 +5293,7 @@ export function CourseEditorModal({
                 {previewLesson.videoTranscript && (
                   <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3.5 space-y-1">
                     <p className="text-xs font-bold uppercase text-[#14265B] dark:text-slate-200">
-                      Video Transcript
+                      The words said in the video
                     </p>
                     <p className="text-xs whitespace-pre-wrap text-slate-600 dark:text-slate-300 max-h-40 overflow-y-auto">
                       {previewLesson.videoTranscript}
@@ -5304,7 +5304,7 @@ export function CourseEditorModal({
                 {previewLesson.attachments.length > 0 && (
                   <div className="space-y-1.5">
                     <p className="text-xs font-bold uppercase text-[#14265B] dark:text-slate-200">
-                      Downloadable Resources
+                      Files to download
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {previewLesson.attachments.map((att) => (
@@ -5326,7 +5326,7 @@ export function CourseEditorModal({
                   variant="outline"
                   onClick={() => setPreviewLesson(null)}
                 >
-                  Close Preview
+                  Close
                 </Button>
               </DialogFooter>
             </>

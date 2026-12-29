@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton } from "@/components/shared/ActionButtons";
+import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { FormField } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
@@ -18,11 +19,17 @@ import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 import type { RoleKey, Testimonial } from "@/types";
 
-export function WebsiteOversightView({
-  role,
-}: {
+type WebsiteViewProps = {
   role: Extract<RoleKey, "admin" | "super_admin">;
-}) {
+};
+
+/** Starts the form again when the saved text arrives, so old text is never saved over it. */
+export function WebsiteOversightView({ role }: WebsiteViewProps) {
+  const saved = useDemoStore((s) => s.db.publicContent);
+  return <WebsiteView key={JSON.stringify(saved)} role={role} />;
+}
+
+function WebsiteView({ role }: WebsiteViewProps) {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
   const { articles, testimonials, publicContent } = state.db;
@@ -67,43 +74,52 @@ export function WebsiteOversightView({
     }
   };
 
+  const [toShow, setToShow] = React.useState<Testimonial | null>(null);
+
   const handleToggleTestimonial = async (
     t: Testimonial,
     nextStatus: Testimonial["status"]
   ) => {
     if (!actor) return;
     try {
-      await cmsService.saveTestimonial({ ...t, status: nextStatus }, actor.id);
-      toast.success(`Testimonial marked as ${nextStatus}.`);
+      await cmsService.saveTestimonial(
+        nextStatus === "approved"
+          ? // The person said yes to both checks in the question on screen.
+            { ...t, status: nextStatus, consentRecorded: true, verified: true }
+          : { ...t, status: nextStatus },
+        actor.id
+      );
+      setToShow(null);
+      toast.success(nextStatus === "approved" ? "The story is now on the website." : "The story is hidden.");
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Safeguarding check blocked update."
+        err instanceof Error ? err.message : "Could not save. Please try again."
       );
     }
   };
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Website Content Oversight">
+      <DashboardShell role={role} pageTitle="Website">
         <Tabs defaultValue="copy" className="space-y-6">
           <TabsList>
-            <TabsTrigger value="copy">Homepage & About Copy</TabsTrigger>
+            <TabsTrigger value="copy">Home page texts</TabsTrigger>
             <TabsTrigger value="articles">
-              News & Articles ({articles.length})
+              News ({articles.length})
             </TabsTrigger>
             <TabsTrigger value="testimonials">
-              Testimonials ({testimonials.length})
+              Stories from people ({testimonials.length})
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="copy">
             <Card>
               <CardHeader>
-                <CardTitle>Hero & About Strip Editor</CardTitle>
+                <CardTitle>Words on the home page</CardTitle>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSaveCopy} className="space-y-4">
-                  <FormField id="web-hl" label="Homepage Hero Headline" required>
+                  <FormField id="web-hl" label="Big title at the top" required>
                     <Input
                       id="web-hl"
                       value={headline}
@@ -111,7 +127,7 @@ export function WebsiteOversightView({
                       required
                     />
                   </FormField>
-                  <FormField id="web-sub" label="Hero Supporting Text" required>
+                  <FormField id="web-sub" label="Text under the title" required>
                     <Textarea
                       id="web-sub"
                       rows={3}
@@ -120,7 +136,7 @@ export function WebsiteOversightView({
                       required
                     />
                   </FormField>
-                  <FormField id="web-abt" label="What We Do Summary" required>
+                  <FormField id="web-abt" label="What we do, in short" required>
                     <Textarea
                       id="web-abt"
                       rows={3}
@@ -130,7 +146,7 @@ export function WebsiteOversightView({
                     />
                   </FormField>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Publishing..." : "Save Public Website Copy"}
+                    {saving ? "Publishing..." : "Save"}
                   </PrimaryButton>
                 </form>
               </CardContent>
@@ -140,6 +156,11 @@ export function WebsiteOversightView({
           <TabsContent value="articles">
             <Card>
               <CardContent className="divide-y divide-[#E5E7EB] pt-4">
+                {articles.length === 0 && (
+                  <p className="py-6 text-center text-sm text-[#64748B]">
+                    No news yet. News written by the website editor shows here.
+                  </p>
+                )}
                 {articles.map((art) => (
                   <div
                     key={art.id}
@@ -153,7 +174,7 @@ export function WebsiteOversightView({
                         {art.category} ·{" "}
                         {art.publishAt
                           ? formatDate(art.publishAt)
-                          : "Unscheduled"}
+                          : "No date yet"}
                       </p>
                     </div>
                     <StatusBadge status={art.status} />
@@ -166,6 +187,11 @@ export function WebsiteOversightView({
           <TabsContent value="testimonials">
             <Card>
               <CardContent className="divide-y divide-[#E5E7EB] pt-4">
+                {testimonials.length === 0 && (
+                  <p className="py-6 text-center text-sm text-[#64748B]">
+                    No stories yet. When someone sends a story, you can accept it here.
+                  </p>
+                )}
                 {testimonials.map((t) => (
                   <div
                     key={t.id}
@@ -182,21 +208,25 @@ export function WebsiteOversightView({
                         <Badge
                           variant={t.consentRecorded ? "success" : "warning"}
                         >
-                          {t.consentRecorded ? "Consent OK" : "No Consent"}
+                          {t.consentRecorded ? "They agreed" : "They did not agree yet"}
                         </Badge>
-                        {t.isMinor && <Badge variant="danger">Minor</Badge>}
+                        {t.isMinor && <Badge variant="danger">Under 18</Badge>}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <StatusBadge status={t.status} />
-                      {t.status !== "approved" ? (
+                      {t.isMinor && t.status !== "approved" ? (
+                        <span className="text-xs text-[#64748B]">
+                          Cannot go on the website
+                        </span>
+                      ) : t.status !== "approved" ? (
                         <Button
                           type="button"
                           size="sm"
                           variant="secondary"
-                          onClick={() => handleToggleTestimonial(t, "approved")}
+                          onClick={() => setToShow(t)}
                         >
-                          Approve
+                          Show on the website
                         </Button>
                       ) : (
                         <Button
@@ -215,6 +245,16 @@ export function WebsiteOversightView({
             </Card>
           </TabsContent>
         </Tabs>
+        <ConfirmationDialog
+          open={toShow !== null}
+          onOpenChange={(open) => !open && setToShow(null)}
+          title="Show this story on the website?"
+          description={`Say yes only if the story is true and ${toShow?.personName ?? "this person"} agreed that everyone can read it.`}
+          confirmLabel="Yes, show it"
+          onConfirm={() => {
+            if (toShow) void handleToggleTestimonial(toShow, "approved");
+          }}
+        />
       </DashboardShell>
     </DashboardRouteGuard>
   );

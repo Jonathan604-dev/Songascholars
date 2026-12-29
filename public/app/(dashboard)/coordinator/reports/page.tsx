@@ -72,6 +72,11 @@ export default function CoordinatorReportsPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const scope = useStaffScope();
+  // Students who left a class are not counted.
+  const inClass = React.useMemo(
+    () => scope.enrollments.filter((e) => e.status !== "withdrawn"),
+    [scope.enrollments]
+  );
 
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -129,7 +134,7 @@ export default function CoordinatorReportsPage() {
       } catch (err) {
         if (skipCache) {
           toast.error(
-            err instanceof Error ? err.message : "Failed to refresh report data."
+            err instanceof Error ? err.message : "Could not load the newest numbers."
           );
         }
       } finally {
@@ -171,22 +176,22 @@ export default function CoordinatorReportsPage() {
     const appAccepted = apps.filter((a) => a.status === "accepted").length;
     const appRejected = apps.filter((a) => a.status === "rejected").length;
 
-    const activeEnrollments = scope.enrollments.filter(
+    const activeEnrollments = inClass.filter(
       (e) => e.status === "active"
     ).length;
-    const completedEnrollments = scope.enrollments.filter(
+    const completedEnrollments = inClass.filter(
       (e) => e.status === "completed"
     ).length;
     const avgProgress =
-      scope.enrollments.length > 0
+      inClass.length > 0
         ? Math.round(
-            scope.enrollments.reduce((s, e) => s + e.progressPercent, 0) /
-              scope.enrollments.length
+            inClass.reduce((s, e) => s + e.progressPercent, 0) /
+              inClass.length
           )
         : 0;
 
     const totalCapacity = scope.cohorts.reduce((s, c) => s + c.capacity, 0);
-    const totalEnrolled = scope.enrollments.length;
+    const totalEnrolled = inClass.length;
     const utilization =
       totalCapacity > 0 ? Math.round((totalEnrolled / totalCapacity) * 100) : 0;
 
@@ -232,7 +237,7 @@ export default function CoordinatorReportsPage() {
       appWaitlisted,
       appAccepted,
       appRejected,
-      totalEnrollments: scope.enrollments.length,
+      totalEnrollments: inClass.length,
       activeEnrollments,
       completedEnrollments,
       avgProgress,
@@ -256,11 +261,11 @@ export default function CoordinatorReportsPage() {
       openOpportunities,
       announcementsCount,
     };
-  }, [scope, scopedAttendance, state.db.announcements]);
+  }, [scope, inClass, scopedAttendance, state.db.announcements]);
 
   const cohortRows: CohortSummaryRow[] = React.useMemo(() => {
     return scope.cohorts.map((c) => {
-      const enrs = scope.enrollments.filter((e) => e.cohortId === c.id);
+      const enrs = inClass.filter((e) => e.cohortId === c.id);
       const avgProgress =
         enrs.length > 0
           ? Math.round(
@@ -295,10 +300,10 @@ export default function CoordinatorReportsPage() {
         avgProgress,
       };
     });
-  }, [scope.cohorts, scope.enrollments, scope.sessions, scopedAttendance]);
+  }, [scope.cohorts, inClass, scope.sessions, scopedAttendance]);
 
   const columns: ColumnDef<CohortSummaryRow, unknown>[] = [
-    { accessorKey: "cohort", header: "Cohort" },
+    { accessorKey: "cohort", header: "Class" },
     {
       accessorKey: "status",
       header: "Status",
@@ -306,32 +311,32 @@ export default function CoordinatorReportsPage() {
     },
     {
       accessorKey: "enrolled",
-      header: "Enrolled / Capacity",
-      cell: ({ row }) => `${row.original.enrolled} / ${row.original.capacity}`,
+      header: "Students and places",
+      cell: ({ row }) => `${row.original.enrolled} of ${row.original.capacity}`,
     },
     {
       accessorKey: "utilization",
-      header: "Utilization",
+      header: "How full",
       cell: ({ row }) => `${row.original.utilization}%`,
     },
-    { accessorKey: "sessionsCount", header: "Sessions" },
+    { accessorKey: "sessionsCount", header: "Classes held" },
     {
       accessorKey: "attendanceRate",
-      header: "Attendance Rate",
+      header: "Attendance",
       cell: ({ row }) => `${row.original.attendanceRate}%`,
     },
     {
       accessorKey: "avgProgress",
-      header: "Avg Progress",
+      header: "Average progress",
       cell: ({ row }) => `${row.original.avgProgress}%`,
     },
   ];
 
   const programTitle =
-    scope.programs.map((p) => p.name).join(", ") || "Assigned Program";
+    scope.programs.map((p) => p.name).join(", ") || "Program";
 
   return (
-    <StaffPage title="Program Reports">
+    <StaffPage title="Learning reports">
         {loading && scope.programs.length === 0 ? (
           <ReportsSkeleton />
         ) : (
@@ -347,7 +352,7 @@ export default function CoordinatorReportsPage() {
                 onClick={() => window.print()}
               >
                 <Printer className="h-4 w-4" />
-                <span>Print Report</span>
+                <span>Print</span>
               </PrimaryButton>
             </div>
 
@@ -357,13 +362,13 @@ export default function CoordinatorReportsPage() {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Total Applications
+                      Applications
                     </p>
                     <p className="mt-1 font-serif text-3xl font-bold text-[#14265B]">
                       {stats.totalApps}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      {stats.appAccepted} accepted · {stats.appSubmitted} pending
+                      {stats.appAccepted} accepted · {stats.appSubmitted} waiting
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EEF2FF] text-[#14265B]">
@@ -376,13 +381,13 @@ export default function CoordinatorReportsPage() {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Enrolled Participants
+                      Students in classes
                     </p>
                     <p className="mt-1 font-serif text-3xl font-bold text-[#047857]">
                       {stats.totalEnrollments}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      {stats.activeEnrollments} active · {stats.avgProgress}% avg progress
+                      {stats.activeEnrollments} learning now · {stats.avgProgress}% average progress
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#ECFDF5] text-[#047857]">
@@ -395,13 +400,13 @@ export default function CoordinatorReportsPage() {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Cohorts &amp; Capacity
+                      Classes and places
                     </p>
                     <p className="mt-1 font-serif text-3xl font-bold text-[#C26227]">
                       {stats.totalCohorts}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      {stats.totalCapacity} total seats · {stats.utilization}% filled
+                      {stats.totalCapacity} places · {stats.utilization}% full
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FFF3EB] text-[#C26227]">
@@ -414,13 +419,13 @@ export default function CoordinatorReportsPage() {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Training Sessions
+                      Lessons in class
                     </p>
                     <p className="mt-1 font-serif text-3xl font-bold text-[#1D4ED8]">
                       {stats.totalSessions}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      {stats.sessionsScheduled} scheduled · {stats.sessionsCompleted} completed
+                      {stats.sessionsScheduled} planned · {stats.sessionsCompleted} finished
                     </p>
                   </div>
                   <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#EFF6FF] text-[#1D4ED8]">
@@ -436,13 +441,13 @@ export default function CoordinatorReportsPage() {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Attendance Records
+                      Attendance marks
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#14265B]">
                       {stats.totalAttendance}
                     </p>
                     <p className="mt-1 text-xs text-[#047857] font-semibold">
-                      {stats.attRate}% overall rate
+                      {stats.attRate}% came
                     </p>
                   </div>
                   <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#ECFDF5] text-[#047857]">
@@ -455,13 +460,13 @@ export default function CoordinatorReportsPage() {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Program Events
+                      Events
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#14265B]">
                       {stats.totalEvents}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      {stats.upcomingEvents} upcoming · {stats.totalRsvps} RSVPs
+                      {stats.upcomingEvents} upcoming · {stats.totalRsvps} people coming
                     </p>
                   </div>
                   <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#FFF7ED] text-[#C26227]">
@@ -474,13 +479,13 @@ export default function CoordinatorReportsPage() {
                 <CardContent className="flex items-start justify-between p-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                      Courses &amp; Opportunities
+                      Courses
                     </p>
                     <p className="mt-1 font-serif text-2xl font-bold text-[#14265B]">
                       {stats.totalOpportunities}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      {stats.openOpportunities} open for intake
+                      {stats.openOpportunities} open to join
                     </p>
                   </div>
                   <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#EEF2FF] text-[#14265B]">
@@ -499,7 +504,7 @@ export default function CoordinatorReportsPage() {
                       {stats.announcementsCount}
                     </p>
                     <p className="mt-1 text-xs text-[#64748B]">
-                      Published program updates
+                      Sent to students
                     </p>
                   </div>
                   <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#FEF3C7] text-[#B45309]">
@@ -514,19 +519,19 @@ export default function CoordinatorReportsPage() {
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base text-[#14265B]">
-                    Application Pipeline Counts
+                    Applications step by step
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {[
                       { label: "Submitted", count: stats.appSubmitted, color: "text-[#1D4ED8]" },
-                      { label: "Review", count: stats.appReview, color: "text-[#B45309]" },
-                      { label: "Info needed", count: stats.appInfo, color: "text-[#B45309]" },
-                      { label: "Waitlisted", count: stats.appWaitlisted, color: "text-[#C26227]" },
+                      { label: "Being checked", count: stats.appReview, color: "text-[#B45309]" },
+                      { label: "More info needed", count: stats.appInfo, color: "text-[#B45309]" },
+                      { label: "Waiting list", count: stats.appWaitlisted, color: "text-[#C26227]" },
                       { label: "Accepted", count: stats.appAccepted, color: "text-[#047857]" },
-                      { label: "Enrolled", count: stats.appEnrolled, color: "text-[#047857]" },
-                      { label: "Rejected", count: stats.appRejected, color: "text-[#B91C1C]" },
+                      { label: "In a class", count: stats.appEnrolled, color: "text-[#047857]" },
+                      { label: "Not accepted", count: stats.appRejected, color: "text-[#B91C1C]" },
                     ].map((item) => (
                       <div
                         key={item.label}
@@ -547,7 +552,7 @@ export default function CoordinatorReportsPage() {
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base text-[#14265B]">
-                    Attendance Status Counts
+                    Attendance
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
@@ -578,28 +583,28 @@ export default function CoordinatorReportsPage() {
             {/* Cohort Operational Table */}
             <Card>
               <CardHeader>
-                <CardTitle>Cohort Operational Breakdown</CardTitle>
+                <CardTitle>Each class</CardTitle>
               </CardHeader>
               <CardContent>
                 <DataTable
                   data={cohortRows}
                   columns={columns}
                   compact={state.compactTables}
-                  searchPlaceholder="Search cohorts..."
+                  searchPlaceholder="Search classes"
                   csvExport={{
                     moduleName: "coordinator-program-report",
                     columns: [
-                      { header: "Cohort", accessor: (r) => r.cohort },
+                      { header: "Class", accessor: (r) => r.cohort },
                       { header: "Status", accessor: (r) => r.status },
-                      { header: "Enrolled", accessor: (r) => r.enrolled },
-                      { header: "Capacity", accessor: (r) => r.capacity },
-                      { header: "Utilization %", accessor: (r) => r.utilization },
-                      { header: "Sessions", accessor: (r) => r.sessionsCount },
+                      { header: "Students", accessor: (r) => r.enrolled },
+                      { header: "Places", accessor: (r) => r.capacity },
+                      { header: "How full (%)", accessor: (r) => r.utilization },
+                      { header: "Classes held", accessor: (r) => r.sessionsCount },
                       {
-                        header: "Attendance Rate %",
+                        header: "Attendance (%)",
                         accessor: (r) => r.attendanceRate,
                       },
-                      { header: "Avg Progress %", accessor: (r) => r.avgProgress },
+                      { header: "Average progress (%)", accessor: (r) => r.avgProgress },
                     ],
                   }}
                 />

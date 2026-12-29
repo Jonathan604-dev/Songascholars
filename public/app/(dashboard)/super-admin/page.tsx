@@ -33,11 +33,21 @@ import {
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { computeFinanceTotals } from "@/features/finance/finance-selectors";
+import { activityText, placeName, ROLE_NAMES } from "@/lib/config/plain-words";
 import { brandConfig } from "@/lib/config/brand.config";
-import { ROLES_CONFIG } from "@/lib/config/roles.config";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDateTime, formatRwf } from "@/lib/utils/formatters";
 import type { ApplicationStatus, RoleKey } from "@/types";
+
+const STEP_NAMES: Partial<Record<ApplicationStatus, string>> = {
+  submitted: "New",
+  under_review: "Being read",
+  information_required: "Waiting for the student",
+  accepted: "Accepted",
+  waitlisted: "Waiting list",
+  rejected: "Not accepted",
+  enrolled: "In a class",
+};
 
 export default function SuperAdminOverviewPage() {
   const state = useDemoStore();
@@ -57,9 +67,9 @@ export default function SuperAdminOverviewPage() {
     for (const u of users) {
       counts.set(u.role, (counts.get(u.role) ?? 0) + 1);
     }
-    return (Object.keys(ROLES_CONFIG) as RoleKey[])
+    return (Object.keys(ROLE_NAMES) as RoleKey[])
       .map((rk) => ({
-        role: ROLES_CONFIG[rk].shortLabel,
+        role: ROLE_NAMES[rk],
         count: counts.get(rk) ?? 0,
       }))
       .filter((d) => d.count > 0);
@@ -69,13 +79,14 @@ export default function SuperAdminOverviewPage() {
     const statuses: ApplicationStatus[] = [
       "submitted",
       "under_review",
+      "information_required",
       "accepted",
       "waitlisted",
       "rejected",
       "enrolled",
     ];
     return statuses.map((s) => ({
-      status: s.replace("_", " "),
+      status: STEP_NAMES[s] ?? s,
       count: applications.filter((a) => a.status === s).length,
     }));
   }, [applications]);
@@ -92,59 +103,57 @@ export default function SuperAdminOverviewPage() {
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
-      <DashboardShell role="super_admin" pageTitle="Super Administrator Overview">
+      <DashboardShell role="super_admin" pageTitle="Home">
         <div className="space-y-6">
           <Card className="border-t-4 border-t-[#EF863E]">
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
               <CardTitle>
-                Governance Console —{" "}
-                {user ? `${user.firstName} ${user.lastName}` : "Super Admin"}
+                Welcome{user ? `, ${user.firstName}` : ""}
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-[#64748B]">
-              Full system visibility across user roles, editable permissions,
-              organization branding, programs, finance, audit logs, and
-              client-side JSON backup/restore.
+              Here you see everything that happens at Songa: people, courses,
+              applications and money.
             </CardContent>
           </Card>
 
           <StatCardRow>
             <StatCard
-              label="Total Users"
+              label="People"
               value={users.length}
-              trend={`${users.filter((u) => u.status === "active").length} active`}
+              trend={`${users.filter((u) => u.status === "active").length} can sign in`}
               icon={<Users className="h-5 w-5" />}
             />
             <StatCard
-              label="Programs & Activities"
+              label="Programs"
               value={programs.length}
-              trend={`${activities.length} total activities`}
+              trend={`${activities.length} activities`}
               icon={<Layers className="h-5 w-5" />}
             />
             <StatCard
               label="Applications"
               value={applications.length}
-              trend={`${enrollments.length} enrolled participants`}
+              trend={`${enrollments.filter((e) => e.status === "active").length} students in a class`}
               icon={<FileCheck className="h-5 w-5" />}
             />
             <StatCard
-              label="Net Balance"
+              label="Money left"
               value={formatRwf(financeTotals.availableBalance)}
-              trend="Amounts in RWF"
+              trend="Money in minus money out"
               icon={<Wallet className="h-5 w-5 text-[#15803D]" />}
             />
           </StatCardRow>
 
           <QuickActions
             actions={[
-              { label: "All Users & Super Admins", href: "/super-admin/users" },
-              { label: "Roles & Permissions Matrix", href: "/super-admin/roles" },
+              { label: "People and accounts", href: "/super-admin/users" },
+              { label: "Who can do what", href: "/super-admin/roles" },
               {
-                label: "Organization Branding",
+                label: "About Songa",
                 href: "/super-admin/organization",
               },
               {
-                label: "Backup & Data JSON",
+                label: "Download a copy",
                 href: "/super-admin/backup",
               },
             ]}
@@ -152,8 +161,8 @@ export default function SuperAdminOverviewPage() {
 
           <div className="grid gap-6 lg:grid-cols-2">
             <ChartCard
-              title="Users by Role (Distribution)"
-              description="Active & pending accounts across 9 role tiers"
+              title="Who uses Songa"
+              description="How many people of each kind"
               height={290}
               isEmpty={roleDistribution.length === 0}
             >
@@ -184,8 +193,8 @@ export default function SuperAdminOverviewPage() {
             </ChartCard>
 
             <ChartCard
-              title="Applications Pipeline"
-              description="Current status counts across all programs"
+              title="Applications"
+              description="How many are at each step"
               height={290}
               isEmpty={applications.length === 0}
             >
@@ -209,36 +218,36 @@ export default function SuperAdminOverviewPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <GraduationCap className="h-4 w-4 text-[#EF863E]" />
-                  Program & Participant Snapshot
+                  Programs and money
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs text-[#1E293B]">
                 <p className="flex justify-between">
-                  <span className="text-[#64748B]">Active Programs</span>
+                  <span className="text-[#64748B]">Programs running now</span>
                   <span className="font-bold text-[#14265B]">
                     {programs.filter((p) => p.status === "active").length}
                   </span>
                 </p>
                 <p className="flex justify-between">
-                  <span className="text-[#64748B]">Active Activities</span>
+                  <span className="text-[#64748B]">Activities running now</span>
                   <span className="font-bold text-[#14265B]">
                     {activities.filter((a) => a.status === "active").length}
                   </span>
                 </p>
                 <p className="flex justify-between">
-                  <span className="text-[#64748B]">Planned 2027 Activities</span>
+                  <span className="text-[#64748B]">Activities planned</span>
                   <span className="font-bold text-[#D9702A]">
                     {activities.filter((a) => a.status === "planned").length}
                   </span>
                 </p>
                 <p className="flex justify-between">
-                  <span className="text-[#64748B]">Total Income</span>
+                  <span className="text-[#64748B]">Money in</span>
                   <span className="font-bold text-[#15803D]">
                     {formatRwf(financeTotals.totalIncome)}
                   </span>
                 </p>
                 <p className="flex justify-between">
-                  <span className="text-[#64748B]">Total Expenses</span>
+                  <span className="text-[#64748B]">Money out</span>
                   <span className="font-bold text-[#B91C1C]">
                     {formatRwf(financeTotals.totalExpenses)}
                   </span>
@@ -250,13 +259,13 @@ export default function SuperAdminOverviewPage() {
               <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Activity className="h-4 w-4 text-[#EF863E]" />
-                  Recent Audit Activity
+                  What happened lately
                 </CardTitle>
                 <Link
                   href="/super-admin/audit"
                   className="text-xs font-semibold text-[#14265B] hover:text-[#EF863E]"
                 >
-                  Full Audit Trail →
+                  See everything →
                 </Link>
               </CardHeader>
               <CardContent className="divide-y divide-[#E5E7EB]">
@@ -267,19 +276,19 @@ export default function SuperAdminOverviewPage() {
                   >
                     <div>
                       <p className="font-semibold text-[#14265B]">
-                        {log.description}
+                        {activityText(log)}
                       </p>
                       <p className="text-[#64748B]">
-                        {userNameById.get(log.userId) ?? log.userId} ·{" "}
-                        {log.module} · {formatDateTime(log.timestamp)}
+                        {userNameById.get(log.userId) ?? "The website"} ·{" "}
+                        {placeName(log.module)} · {formatDateTime(log.timestamp)}
                       </p>
                     </div>
-                    <StatusBadge status={log.status} />
+                    {log.status === "failed" && <StatusBadge status={log.status} />}
                   </div>
                 ))}
                 {auditLogs.length === 0 && (
                   <p className="py-4 text-xs text-[#64748B]">
-                    No audit activity logged yet.
+                    Nothing has happened yet.
                   </p>
                 )}
               </CardContent>
@@ -289,12 +298,12 @@ export default function SuperAdminOverviewPage() {
           <div className="flex items-center gap-2 rounded-[10px] border border-[#14265B]/15 bg-[#F5F6FA] p-3 text-xs text-[#64748B]">
             <ShieldAlert className="h-4 w-4 text-[#14265B]" />
             <span>
-              Last Super Administrator protection is enforced automatically in{" "}
+              Songa always keeps at least one super admin. You can see them in{" "}
               <Link
                 href="/super-admin/users"
                 className="font-semibold text-[#14265B] underline"
               >
-                All Users
+                People
               </Link>
               .
             </span>

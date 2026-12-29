@@ -112,6 +112,9 @@ export const adminService = {
         compact({
           firstName: input.firstName.trim(),
           lastName: input.lastName.trim(),
+          email: input.email.trim(),
+          phone: input.phone?.trim() || undefined,
+          country: input.country.trim() || undefined,
           role: input.role,
           assignedProgramIds: input.assignedProgramIds?.filter((id) => isUuid(id)),
         })
@@ -186,12 +189,11 @@ export const adminService = {
     },
     actorId: string,
     actorRole: RoleKey
-  ): Promise<User> {
+  ): Promise<User & { emailSent?: boolean }> {
     if (IS_LIVE) {
       void actorId;
       assertRoleAuthority(actorRole, input.role, input.role);
-      // The account gets a random password; the person sets their own with
-      // "Forgot password" (the reset email is sent once SMTP is configured).
+      // The account gets a random password; the welcome email has a link to choose one.
       const res = await liveStaffApi.createUser(
         compact({
           firstName: input.firstName.trim(),
@@ -206,7 +208,10 @@ export const adminService = {
       );
       await refreshAfterStaffWrite();
       const row = ((res as Row).user ?? res) as Row;
-      return normalizeStaffUser({ ...input, status: "active", ...row });
+      return {
+        ...normalizeStaffUser({ ...input, status: "active", ...row }),
+        emailSent: row.emailSent === true,
+      };
     }
     await simulateLatency();
     assertRoleAuthority(actorRole, input.role, input.role);
@@ -358,20 +363,26 @@ export const adminService = {
     }));
   },
 
+  /** Saves only the given roles and parts; everything else stays as it is. */
   async updatePermissionMatrix(
-    matrix: PermissionMatrix,
+    changes: Partial<PermissionMatrix>,
     actorId: string
   ): Promise<void> {
     if (IS_LIVE) {
       void actorId;
-      await liveStaffApi.updateRoleMatrix(permissionMatrixToEntries(matrix));
+      await liveStaffApi.updateRoleMatrix(permissionMatrixToEntries(changes));
       await refreshAfterStaffWrite();
       return;
     }
     await simulateLatency();
     useDemoStore.getState().updateDb((db) => ({
       ...db,
-      permissionMatrix: matrix,
+      permissionMatrix: Object.fromEntries(
+        Object.entries(db.permissionMatrix).map(([role, rules]) => [
+          role,
+          { ...rules, ...changes[role as RoleKey] },
+        ])
+      ) as PermissionMatrix,
       auditLogs: [
         {
           id: `aud_${Date.now()}`,

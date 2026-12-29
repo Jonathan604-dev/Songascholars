@@ -214,7 +214,7 @@ export default function FinanceIncomePage() {
             />
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={incomeRows}
             columns={columns}
             compact={state.compactTables}

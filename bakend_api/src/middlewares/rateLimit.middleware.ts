@@ -1,6 +1,8 @@
 // Phase 2: Tiered rate limiting middleware (global API, auth endpoints, public forms).
 import rateLimit from "express-rate-limit";
 import type { Request } from "express";
+import { SECURITY_CONSTANTS } from "../config/security.js";
+import { verifyAccessToken } from "../utils/jwt.js";
 
 export interface RateLimitConfig {
   windowMs: number;
@@ -12,16 +14,42 @@ function getClientIpKey(req: Request): string {
   return rawIp.replace(/^::ffff:/, "");
 }
 
+/**
+ * A class or an office shares one internet address. Signed-in people are counted one by one,
+ * so one busy person cannot block everybody else there.
+ */
+const SIGNED_IN_FACTOR = 4;
+
+function signedInUserId(req: Request): string | null {
+  const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
+  const header = req.headers.authorization;
+  const token =
+    cookies[SECURITY_CONSTANTS.accessCookieName]?.trim() ||
+    (header?.startsWith("Bearer ") ? header.slice(7).trim() : "");
+  if (!token) return null;
+  try {
+    return verifyAccessToken(token).sub;
+  } catch {
+    return null;
+  }
+}
+
 export function createApiRateLimiter(config?: Partial<RateLimitConfig>) {
   return rateLimit({
     windowMs: config?.windowMs ?? Number(process.env.RATE_LIMIT_WINDOW_MS || 900_000),
-    limit: config?.max ?? Number(process.env.RATE_LIMIT_MAX_REQUESTS || 300),
+    limit: (req) => {
+      const max = config?.max ?? Number(process.env.RATE_LIMIT_MAX_REQUESTS || 300);
+      return signedInUserId(req) ? max * SIGNED_IN_FACTOR : max;
+    },
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    keyGenerator: (req) => `api:${getClientIpKey(req)}`,
+    keyGenerator: (req) => {
+      const userId = signedInUserId(req);
+      return userId ? `api:user:${userId}` : `api:${getClientIpKey(req)}`;
+    },
     handler: (_req, res) => {
       res.status(429).json({
-        error: "Too many requests, please try again later",
+        error: "That was a lot of requests. Please wait a few minutes and try again.",
         code: "RATE_LIMIT_EXCEEDED",
       });
     },

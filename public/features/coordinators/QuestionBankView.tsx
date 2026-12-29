@@ -178,7 +178,7 @@ export function QuestionBankView() {
                         }
                       >
                         <Edit3 className="h-3.5 w-3.5" />
-                        <span>Edit</span>
+                        <span>Change</span>
                       </SecondaryButton>
                       <SecondaryButton type="button" size="sm" onClick={() => setDeleting(item)}>
                         <Trash2 className="h-3.5 w-3.5" />

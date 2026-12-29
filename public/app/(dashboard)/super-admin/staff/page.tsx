@@ -19,7 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import { ROLE_NAMES } from "@/lib/config/plain-words";
 import { adminService, operationsService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import type { User } from "@/types";
@@ -41,7 +41,7 @@ export default function SuperAdminStaffPage() {
         return (
           `${u.firstName} ${u.lastName}`.toLowerCase().includes(q) ||
           u.email.toLowerCase().includes(q) ||
-          ROLES_CONFIG[u.role].label.toLowerCase().includes(q)
+          ROLE_NAMES[u.role].toLowerCase().includes(q)
         );
       });
   }, [query, users]);
@@ -53,7 +53,7 @@ export default function SuperAdminStaffPage() {
   const columns: ColumnDef<User>[] = [
     {
       id: "name",
-      header: "Staff Member",
+      header: "Name",
       accessorFn: (u) => `${u.firstName} ${u.lastName}`,
       cell: ({ row }) => (
         <div>
@@ -68,7 +68,7 @@ export default function SuperAdminStaffPage() {
       accessorKey: "role",
       header: "Role",
       cell: ({ row }) => (
-        <Badge variant="info">{ROLES_CONFIG[row.original.role].label}</Badge>
+        <Badge variant="info">{ROLE_NAMES[row.original.role]}</Badge>
       ),
     },
     {
@@ -78,7 +78,7 @@ export default function SuperAdminStaffPage() {
     },
     {
       id: "actions",
-      header: "Assignments",
+      header: "",
       cell: ({ row }) => (
         <Button
           type="button"
@@ -87,7 +87,7 @@ export default function SuperAdminStaffPage() {
           onClick={() => setTarget(row.original)}
         >
           <UserCog className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-          Manage Teams
+          Choose programs
         </Button>
       ),
     },
@@ -95,7 +95,7 @@ export default function SuperAdminStaffPage() {
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
-      <DashboardShell role="super_admin" pageTitle="Staff & Teams Management">
+      <DashboardShell role="super_admin" pageTitle="Team">
         <div className="space-y-6">
           <SearchInput
             value={query}
@@ -103,7 +103,7 @@ export default function SuperAdminStaffPage() {
             placeholder="Search staff name, email, role..."
           />
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={staffUsers}
             columns={columns}
             compact={state.compactTables}
@@ -118,10 +118,10 @@ export default function SuperAdminStaffPage() {
                 <>
                   <DialogHeader>
                     <DialogTitle>
-                      Assign Teams — {liveUser.firstName} {liveUser.lastName}
+                      Programs of {liveUser.firstName} {liveUser.lastName}
                     </DialogTitle>
                     <DialogDescription>
-                      Role: {ROLES_CONFIG[liveUser.role].label}
+                      Role: {ROLE_NAMES[liveUser.role]}
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-4">
@@ -153,7 +153,7 @@ export default function SuperAdminStaffPage() {
                                   toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
                                   return;
                                 }
-                                toast.success("Program assignment updated.");
+                                toast.success("Saved.");
                               }}
                             />
                             <span>{p.name}</span>
@@ -164,7 +164,7 @@ export default function SuperAdminStaffPage() {
 
                     <div className="space-y-2 rounded-[10px] border border-[#E5E7EB] p-3.5">
                       <p className="text-xs font-bold text-[#14265B]">
-                        Training Cohorts
+                        Classes
                       </p>
                       {cohorts.map((c) => {
                         const checked = c.mentorIds.includes(liveUser.id);
@@ -188,7 +188,7 @@ export default function SuperAdminStaffPage() {
                                   toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
                                   return;
                                 }
-                                toast.success("Cohort assignment updated.");
+                                toast.success("Saved.");
                               }}
                             />
                             <span>{c.name}</span>

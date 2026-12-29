@@ -188,7 +188,7 @@ export default function ContentNewsletterPage() {
               </SecondaryButton>
             </div>
 
-            <DataTable
+            <DataTable enableSearch={false}
               data={filteredSubscribers}
               columns={columns}
               emptyTitle="No subscribers found"

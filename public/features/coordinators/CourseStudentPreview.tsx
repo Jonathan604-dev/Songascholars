@@ -339,7 +339,7 @@ export function CourseStudentPreview({ sections }: { sections: PreviewSection[] 
             {active.kind === "lesson" && active.item.durationMinutes ? (
               <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                 <Clock className="h-3.5 w-3.5" />
-                {active.item.durationMinutes} min
+                {active.item.durationMinutes} minutes
               </span>
             ) : null}
           </div>

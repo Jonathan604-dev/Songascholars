@@ -72,13 +72,13 @@ export function QuizGuideEditor({
                 placeholder={
                   byTeacher
                     ? "What must a good answer say? Example: 1 mark for each reason, up to 2."
-                    : "Why is this the right answer? (optional)"
+                    : "Why is this the right answer? (you can leave this empty)"
                 }
                 className={cn("text-xs", missing && "border-amber-500")}
               />
               {missing && (
                 <p className="text-amber-800 dark:text-amber-300">
-                  Write this so that learners and teachers know how the marks are given.
+                  Write this so that students and teachers know how the marks are given.
                 </p>
               )}
             </li>
@@ -94,10 +94,10 @@ export function quizReleaseText(showMarks: boolean, showGuide: boolean): string 
   const when = showMarks
     ? "right after sending"
     : "when they have no tries left or when the quiz closes";
-  if (!showGuide) return `Learners see their marks ${when}, but not the right answers.`;
+  if (!showGuide) return `Students see their marks ${when}, but not the right answers.`;
   return showMarks
-    ? `Learners see their marks and the right answers ${when}, even if they have tries left. To show both only after the last try, switch off "Show marks right after sending".`
-    : `Learners see their marks and the right answers ${when}.`;
+    ? `Students see their marks and the right answers ${when}, even if they have tries left. To show both only after the last try, switch off "Show marks right after sending".`
+    : `Students see their marks and the right answers ${when}.`;
 }
 
 export interface GuidePart {
@@ -121,7 +121,7 @@ export const STANDARD_GUIDE: GuidePart[] = [
   {
     criterion: "Own work and examples",
     maxMarks: 20,
-    description: "The learner uses their own words, ideas or examples.",
+    description: "The student uses their own words, ideas or examples.",
   },
 ];
 
@@ -159,7 +159,7 @@ export function AssignmentGuideEditor({
         {parts.length === 0
           ? "Leave this empty and we make a standard guide when you save."
           : total === maxScore
-            ? "Learners see this guide with the assignment and again with their marks."
+            ? "Students see this guide with the assignment and again with their marks."
             : `The parts add up to ${total}. When you save, we adjust them to add up to ${maxScore}.`}
       </p>
       {parts.map((part, i) => (
@@ -197,7 +197,7 @@ export function AssignmentGuideEditor({
             value={part.description ?? ""}
             maxLength={500}
             onChange={(e) => update(i, { description: e.target.value })}
-            placeholder="What good work looks like (optional)"
+            placeholder="What good work looks like (you can leave this empty)"
             aria-label={`Part ${i + 1}: what good work looks like`}
             className="h-8 text-xs"
           />

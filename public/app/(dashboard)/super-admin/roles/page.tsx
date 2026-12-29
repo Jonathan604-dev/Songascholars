@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import { ACTION_NAMES, AREA_NAMES, ROLE_NAMES, SCOPE_NAMES } from "@/lib/config/plain-words";
 import { ALL_PERMISSION_MODULES } from "@/lib/permissions/permission-matrix";
 import { adminService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
@@ -28,7 +28,8 @@ import type {
   RoleKey,
 } from "@/types";
 
-const ROLE_KEYS = Object.keys(ROLES_CONFIG) as RoleKey[];
+// A super admin can always do everything, so that role is not in the list.
+const ROLE_KEYS = (Object.keys(ROLE_NAMES) as RoleKey[]).filter((r) => r !== "super_admin");
 const ACTIONS: PermissionAction[] = [
   "view",
   "create",
@@ -60,23 +61,15 @@ export default function SuperAdminRolesPage() {
       ? Array.from(new Set([...current.actions, action]))
       : current.actions.filter((a) => a !== action);
 
-    const nextMatrix: PermissionMatrix = {
-      ...permissionMatrix,
-      [selectedRole]: {
-        ...roleRules,
-        [mod]: {
-          ...current,
-          actions: nextActions,
-        },
-      },
-    };
+    // Only this rule is sent, so nobody else's rights can change by accident.
+    const change: Partial<PermissionMatrix> = { [selectedRole]: { [mod]: { ...current, actions: nextActions, } } };
     try {
-      await adminService.updatePermissionMatrix(nextMatrix, actor.id);
+      await adminService.updatePermissionMatrix(change, actor.id);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
       return;
     }
-    toast.success(`Updated ${selectedRole} ${mod}.${action}.`);
+    toast.success(`${ROLE_NAMES[selectedRole]}: ${ACTION_NAMES[action]}, ${AREA_NAMES[mod]} is now ${enabled ? "on" : "off"}.`);
   };
 
   const changeScope = async (
@@ -85,20 +78,15 @@ export default function SuperAdminRolesPage() {
   ) => {
     if (!actor) return;
     const current = roleRules[mod] ?? { actions: [], scope: "own" as const };
-    const nextMatrix: PermissionMatrix = {
-      ...permissionMatrix,
-      [selectedRole]: {
-        ...roleRules,
-        [mod]: { ...current, scope },
-      },
-    };
+    // Only this rule is sent, so nobody else's rights can change by accident.
+    const change: Partial<PermissionMatrix> = { [selectedRole]: { [mod]: { ...current, scope } } };
     try {
-      await adminService.updatePermissionMatrix(nextMatrix, actor.id);
+      await adminService.updatePermissionMatrix(change, actor.id);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
       return;
     }
-    toast.success(`Scope for ${mod} set to ${scope}.`);
+    toast.success(`${AREA_NAMES[mod]}: ${SCOPE_NAMES[scope]}.`);
   };
 
   const handleToggleCoordApproval = async (checked: boolean) => {
@@ -113,7 +101,9 @@ export default function SuperAdminRolesPage() {
       return;
     }
     toast.success(
-      `Coordinators approve applications toggle: ${checked ? "ON" : "OFF"}.`
+      checked
+        ? "Coordinators can now accept students."
+        : "Only managers can now accept students."
     );
   };
 
@@ -125,41 +115,40 @@ export default function SuperAdminRolesPage() {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
       return;
     }
-    toast.success("Permission matrix reset to default rules.");
+    toast.success("The first choices are back for every role.");
     setResetOpen(false);
   };
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
-      <DashboardShell role="super_admin" pageTitle="Roles & Permissions Matrix">
+      <DashboardShell role="super_admin" pageTitle="Who can do what">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#EF863E]/40 bg-[#FDEEE3]/70 p-4 text-xs text-[#14265B]">
             <span>
-              <strong>Instant Client Matrix:</strong> Toggling permissions
-              here updates client-side role checks immediately across this
-              session.
+              Choose a kind of person, then tick what they can do. Changes are saved at once
+              and work for everybody with that role. A super admin can always do everything.
             </span>
           </div>
 
           <Card>
             <CardHeader>
               <CardTitle className="text-base">
-                Workflow Governance Toggles
+                Accepting students
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-sm font-semibold text-[#14265B]">
-                  Coordinators may approve applications directly
+                  Coordinators can accept students
                 </p>
                 <p className="text-xs text-[#64748B]">
-                  Default OFF (Program Manager handles final decisions).
+                  When this is off, only managers can accept or refuse an application.
                 </p>
               </div>
               <Switch
                 checked={platformSettings.coordinatorsCanApproveApplications}
                 onCheckedChange={handleToggleCoordApproval}
-                aria-label="Coordinators may approve applications"
+                aria-label="Coordinators can accept students"
               />
             </CardContent>
           </Card>
@@ -167,18 +156,18 @@ export default function SuperAdminRolesPage() {
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <CardTitle>Module × Action × Scope Editor</CardTitle>
+                <CardTitle>What can they do?</CardTitle>
                 <Select
                   value={selectedRole}
                   onValueChange={(v) => setSelectedRole(v as RoleKey)}
                 >
-                  <SelectTrigger className="w-52" aria-label="Select role to edit">
+                  <SelectTrigger className="w-52" aria-label="Kind of person">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {ROLE_KEYS.map((rk) => (
                       <SelectItem key={rk} value={rk}>
-                        {ROLES_CONFIG[rk].label}
+                        {ROLE_NAMES[rk]}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -191,18 +180,18 @@ export default function SuperAdminRolesPage() {
                 onClick={() => setResetOpen(true)}
               >
                 <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                Reset to Default
+                Put back the first choices
               </SecondaryButton>
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[#E5E7EB] text-[#64748B]">
-                    <th className="py-2 pr-4">Module</th>
-                    <th className="py-2 pr-4">Scope</th>
+                    <th className="py-2 pr-4">Part of the website</th>
+                    <th className="py-2 pr-4">For whose things?</th>
                     {ACTIONS.map((a) => (
-                      <th key={a} className="px-2 py-2 capitalize text-center">
-                        {a}
+                      <th key={a} className="px-2 py-2 text-center">
+                        {ACTION_NAMES[a]}
                       </th>
                     ))}
                   </tr>
@@ -212,8 +201,8 @@ export default function SuperAdminRolesPage() {
                     const rule = roleRules[mod];
                     return (
                       <tr key={mod}>
-                        <td className="py-2.5 pr-4 font-semibold capitalize text-[#14265B]">
-                          {mod}
+                        <td className="py-2.5 pr-4 font-semibold text-[#14265B]">
+                          {AREA_NAMES[mod]}
                         </td>
                         <td className="py-2.5 pr-4">
                           <Select
@@ -222,20 +211,20 @@ export default function SuperAdminRolesPage() {
                               changeScope(mod, v as PermissionScope)
                             }
                           >
-                            <SelectTrigger className="h-7 w-28 text-xs">
+                            <SelectTrigger className="h-8 w-36 text-xs" aria-label={`${AREA_NAMES[mod]}: for whose things`}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="own">own</SelectItem>
-                              <SelectItem value="assigned">assigned</SelectItem>
-                              <SelectItem value="all">all</SelectItem>
+                              <SelectItem value="own">{SCOPE_NAMES.own}</SelectItem>
+                              <SelectItem value="assigned">{SCOPE_NAMES.assigned}</SelectItem>
+                              <SelectItem value="all">{SCOPE_NAMES.all}</SelectItem>
                             </SelectContent>
                           </Select>
                         </td>
                         {ACTIONS.map((act) => (
                           <td key={act} className="px-2 py-2.5 text-center">
                             <Checkbox
-                              aria-label={`${selectedRole} ${mod} ${act}`}
+                              aria-label={`${ROLE_NAMES[selectedRole]}: ${ACTION_NAMES[act]}, ${AREA_NAMES[mod]}`}
                               checked={Boolean(rule?.actions.includes(act))}
                               onCheckedChange={(v) =>
                                 toggleAction(mod, act, Boolean(v))
@@ -254,9 +243,9 @@ export default function SuperAdminRolesPage() {
           <ConfirmationDialog
             open={resetOpen}
             onOpenChange={setResetOpen}
-            title="Reset Permission Matrix to Defaults"
-            description="Restore all 9 roles to the default Songa Scholars Foundation permission matrix?"
-            confirmLabel="Reset Matrix"
+            title="Put back the first choices?"
+            description="Every role goes back to what it could do at the start. Your own changes on this page will be lost."
+            confirmLabel="Yes, put them back"
             variant="destructive"
             onConfirm={handleReset}
           />

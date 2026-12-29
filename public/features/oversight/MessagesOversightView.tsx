@@ -41,7 +41,7 @@ import { useChanged } from "@/lib/hooks/useChanged";
 
 const STATUS_OPTIONS = [
   { value: "new", label: "New" },
-  { value: "in_progress", label: "In Progress" },
+  { value: "in_progress", label: "We are on it" },
   { value: "replied", label: "Replied" },
   { value: "closed", label: "Closed" },
 ];
@@ -196,7 +196,7 @@ function ContactInbox() {
   const columns: ColumnDef<ContactMessage>[] = [
     {
       accessorKey: "name",
-      header: "Sender",
+      header: "From",
       cell: ({ row }) => (
         <div>
           <p className="font-semibold text-[#14265B]">{row.original.name}</p>
@@ -222,7 +222,7 @@ function ContactInbox() {
     },
     {
       accessorKey: "subject",
-      header: "Subject & Message",
+      header: "Message",
       cell: ({ row }) => (
         <div className="max-w-xs">
           <p className="font-semibold text-[#14265B]">{row.original.subject}</p>
@@ -234,11 +234,11 @@ function ContactInbox() {
     },
     {
       accessorKey: "assignedTo",
-      header: "Assigned",
+      header: "Who answers",
       cell: ({ row }) =>
         row.original.assignedTo
           ? staffNameById.get(row.original.assignedTo) ?? row.original.assignedTo
-          : "Unassigned",
+          : "Nobody yet",
     },
     {
       accessorKey: "createdAt",
@@ -252,7 +252,7 @@ function ContactInbox() {
     },
     {
       id: "actions",
-      header: "Action",
+      header: "",
       cell: ({ row }) => (
         <Button
           type="button"
@@ -261,7 +261,7 @@ function ContactInbox() {
           onClick={() => openMessage(row.original)}
         >
           <MessageSquare className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-          Review
+          Open
         </Button>
       ),
     },
@@ -277,7 +277,7 @@ function ContactInbox() {
             <SearchInput
               value={query}
               onChange={setQuery}
-              placeholder="Search sender, email, subject..."
+              placeholder="Search a name, email or word"
             />
             <FilterDropdown
               label="Status"
@@ -293,12 +293,12 @@ function ContactInbox() {
             />
           </div>
 
-          <DataTable
+          <DataTable enableSearch={false}
             data={filtered}
             columns={columns}
             compact={state.compactTables}
-            emptyTitle="No contact inquiries"
-            emptyDescription="Submitted contact messages appear here."
+            emptyTitle="No messages"
+            emptyDescription="Messages from visitors and students show here."
           />
 
           <Dialog
@@ -349,7 +349,7 @@ function ContactInbox() {
                           </SelectContent>
                         </Select>
                       </FormField>
-                      <FormField id="ov-msg-assign" label="Assign Staff">
+                      <FormField id="ov-msg-assign" label="Who answers?">
                         <Select
                           value={assignedTo}
                           onValueChange={setAssignedTo}
@@ -359,7 +359,7 @@ function ContactInbox() {
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="unassigned">
-                              Unassigned
+                              Nobody yet
                             </SelectItem>
                             {staffUsers.map((s) => (
                               <SelectItem key={s.id} value={s.id}>
@@ -370,7 +370,7 @@ function ContactInbox() {
                         </Select>
                       </FormField>
                     </div>
-                    <FormField id="ov-msg-notes" label="Internal Notes">
+                    <FormField id="ov-msg-notes" label="Notes for the team (the sender does not see them)">
                       <Textarea
                         id="ov-msg-notes"
                         rows={2}
@@ -406,7 +406,7 @@ function ContactInbox() {
                           disabled={saving}
                           onClick={() => handleSaveChanges(false)}
                         >
-                          {isHelp ? "Save status and notes" : "Save Notes"}
+                          Save
                         </SecondaryButton>
                         {!isHelp && (
                           <PrimaryButton

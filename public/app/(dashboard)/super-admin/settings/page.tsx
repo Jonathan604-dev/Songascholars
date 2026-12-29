@@ -19,22 +19,19 @@ import { Switch } from "@/components/ui/switch";
 import { adminService } from "@/lib/services";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 
+/** Starts the form again when the saved text arrives, so old text is never saved over it. */
 export default function SuperAdminSystemSettingsPage() {
+  const saved = useDemoStore((s) => s.db.platformSettings);
+  return <SettingsPage key={JSON.stringify(saved)} />;
+}
+
+function SettingsPage() {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
   const { platformSettings } = state.db;
 
-  const [contactEmail, setContactEmail] = React.useState(
-    platformSettings.organizationContactEmail
-  );
   const [defaultPageSize, setDefaultPageSize] = React.useState(
     String(platformSettings.defaultPageSize)
-  );
-  const [reminderDays, setReminderDays] = React.useState(
-    String(platformSettings.applicationReminderDays)
-  );
-  const [passwordMinLength, setPasswordMinLength] = React.useState(
-    String(platformSettings.passwordMinLength)
   );
   const [sessionLengthDays, setSessionLengthDays] = React.useState(
     String(platformSettings.sessionLengthDays)
@@ -54,10 +51,7 @@ export default function SuperAdminSystemSettingsPage() {
     try {
       await adminService.updatePlatformSettings(
         {
-          organizationContactEmail: contactEmail.trim(),
           defaultPageSize: Number(defaultPageSize) || 10,
-          applicationReminderDays: Math.max(1, Number(reminderDays) || 7),
-          passwordMinLength: Math.max(8, Number(passwordMinLength) || 8),
           sessionLengthDays: Math.max(1, Number(sessionLengthDays) || 30),
           lockoutAttempts: Math.max(3, Number(lockoutAttempts) || 5),
           coordinatorsCanApproveApplications: coordinatorsApprove,
@@ -76,36 +70,22 @@ export default function SuperAdminSystemSettingsPage() {
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
-      <DashboardShell role="super_admin" pageTitle="System Settings">
+      <DashboardShell role="super_admin" pageTitle="Settings">
         <div className="max-w-3xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#EF863E]/50 bg-[#FDEEE3] p-4 text-xs text-[#14265B]">
             <strong>
-              These settings apply to the whole platform.
+              These settings are for everyone who uses the website.
             </strong>
           </div>
 
           <form onSubmit={handleSave} className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Platform & Notification Preferences</CardTitle>
+                <CardTitle>Lists and applications</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField
-                    id="sa-set-email"
-                    label="Official Contact Display Email"
-                    required
-                  >
-                    <Input
-                      id="sa-set-email"
-                      type="email"
-                      value={contactEmail}
-                      onChange={(e) => setContactEmail(e.target.value)}
-                      required
-                    />
-                  </FormField>
-
-                  <FormField id="sa-set-ps" label="Default Table Page Size">
+                  <FormField id="sa-set-ps" label="How many rows to show in a list">
                     <Select
                       value={defaultPageSize}
                       onValueChange={setDefaultPageSize}
@@ -125,13 +105,14 @@ export default function SuperAdminSystemSettingsPage() {
                 <div className="flex items-center justify-between rounded-[8px] border border-[#E5E7EB] p-3">
                   <div>
                     <p className="text-sm font-semibold text-[#14265B]">
-                      Coordinators may approve applications
+                      Coordinators can accept students
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      Controls permission toggle in Roles & Permissions.
+                      When this is off, only managers can accept or refuse an application.
                     </p>
                   </div>
                   <Switch
+                    aria-label="Coordinators can accept students"
                     checked={coordinatorsApprove}
                     onCheckedChange={setCoordinatorsApprove}
                   />
@@ -141,20 +122,11 @@ export default function SuperAdminSystemSettingsPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Authentication & Security Policy</CardTitle>
+                <CardTitle>Signing in</CardTitle>
               </CardHeader>
-              <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <FormField id="sa-set-pw" label="Min Password Length">
-                  <Input
-                    id="sa-set-pw"
-                    type="number"
-                    min={8}
-                    max={24}
-                    value={passwordMinLength}
-                    onChange={(e) => setPasswordMinLength(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="sa-set-ses" label="Session Length (Days)">
+              <CardContent className="grid gap-4 sm:grid-cols-2">
+                <FormField id="sa-set-ses" label="Days a person stays signed in"
+                  hint="For people who tick “Remember me”. Others are signed out after 7 days at most.">
                   <Input
                     id="sa-set-ses"
                     type="number"
@@ -164,7 +136,8 @@ export default function SuperAdminSystemSettingsPage() {
                     onChange={(e) => setSessionLengthDays(e.target.value)}
                   />
                 </FormField>
-                <FormField id="sa-set-lock" label="Lockout Attempts">
+                <FormField id="sa-set-lock" label="Wrong passwords before the account locks"
+                  hint="The account opens again by itself after 15 minutes.">
                   <Input
                     id="sa-set-lock"
                     type="number"
@@ -172,16 +145,6 @@ export default function SuperAdminSystemSettingsPage() {
                     max={15}
                     value={lockoutAttempts}
                     onChange={(e) => setLockoutAttempts(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="sa-set-rem" label="Reminder Lead (Days)">
-                  <Input
-                    id="sa-set-rem"
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={reminderDays}
-                    onChange={(e) => setReminderDays(e.target.value)}
                   />
                 </FormField>
               </CardContent>
