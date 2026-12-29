@@ -1,4 +1,5 @@
 // Phase 5: Safeguarded public website service (strict sanitization, zero PII, atomic RSVP locks).
+import { backendPublicUrl } from "../utils/public-url.js";
 import {
   getPool,
   withTransaction,
@@ -51,7 +52,7 @@ function escapeIcsText(value: string): string {
 }
 
 function safeMediaUrlSql(alias = "m"): string {
-  const base = (process.env.BACKEND_PUBLIC_URL || "http://localhost:4000").replace(/\/+$/, "");
+  const base = backendPublicUrl();
   return `CASE WHEN ${alias}.id IS NULL THEN NULL WHEN ${alias}.url LIKE 'data:%' AND length(${alias}.url) > 8192 THEN '${base}/api/v1/public/media/' || ${alias}.id::text || '/image' ELSE ${alias}.url END`;
 }
 

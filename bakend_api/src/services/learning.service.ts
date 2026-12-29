@@ -1,4 +1,5 @@
 // Phase 7: Cohort Learning Delivery service (Participant & Mentor portals + strict anti-IDOR guards).
+import { backendPublicUrl } from "../utils/public-url.js";
 import crypto from "node:crypto";
 import {
   getPool,
@@ -4154,7 +4155,7 @@ function strList(value: unknown): string[] {
 /** Large covers stored in the database are sent as a link, not inside every answer. */
 const COVER_URL_SQL = `CASE
     WHEN m.id IS NULL THEN NULL
-    WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${process.env.BACKEND_PUBLIC_URL || "http://localhost:4000"}/api/v1/public/media/' || m.id::text || '/image'
+    WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${backendPublicUrl()}/api/v1/public/media/' || m.id::text || '/image'
     ELSE m.url
   END`;
 

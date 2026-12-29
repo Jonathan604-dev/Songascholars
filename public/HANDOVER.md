@@ -154,3 +154,34 @@ Referencing Section 30 of the specification:
 6. **Legal, Data Protection & Safeguarding Sign-Off:** Complete Rwanda Data Protection and Privacy Law compliance review and obtain leadership sign-off on Privacy Notice, Terms of Use, and Youth/Minor Safeguarding policies.
 7. **Backups, Monitoring & Error Tracking:** Enable automated encrypted server database backups, structured logs, uptime alerts, and consent-based analytics.
 8. **Payment Integration (If Enabling Online Shop/Donations):** Integrate MTN MoMo, Airtel Money, or card checkout via an accredited payment gateway before collecting funds online.
+
+---
+
+## Hosting: website on Vercel, API on Render
+
+**Vercel** (root directory `public`, default Next.js settings). Values are built in, so redeploy after a change:
+
+| Name | Value |
+|---|---|
+| `NEXT_PUBLIC_DEMO_MODE` | `false` |
+| `NEXT_PUBLIC_SITE_URL` | website address |
+| `NEXT_PUBLIC_API_BASE_URL` | API address + `/api/v1` |
+| `NEXT_PUBLIC_SOCKET_URL` | API address |
+
+**Render** (root directory `bakend_api`, health check `/health`):
+
+- Build command: `npm ci --include=dev && npm run build` (without `--include=dev`, TypeScript is missing when `NODE_ENV=production`)
+- Start command: `npm start`
+- Everything in `bakend_api/.env.example`, with these values:
+
+| Name | Value |
+|---|---|
+| `NODE_ENV` | `production` |
+| `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS` | website address, no `/` at the end |
+| `COOKIE_SECURE` | `true` |
+| `COOKIE_SAME_SITE` | `none` when the domains differ; `lax` with `www.` and `api.` on one own domain |
+| `SMTP_*`, `EMAIL_FROM` | email account |
+
+- Leave `PORT`, `BACKEND_PUBLIC_URL` and `TRUST_PROXY_HOPS` empty; Render's values are used.
+- File uploads: run `npm run s3:configure-cors` once with the live `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` can also list `http://localhost:3000`.
+- iPhones (Safari) block cookies between different domains, so sign-in there needs one own domain for both.

@@ -302,6 +302,10 @@ export async function getMeController(
       user: profile.user,
       assignedProgramIds: profile.assignedProgramIds,
       permissions,
+      // A website on another domain than the API cannot read this cookie itself
+      csrfToken: (req.cookies as Record<string, string | undefined> | undefined)?.[
+        SECURITY_CONSTANTS.csrfCookieName
+      ],
     });
   } catch (err) {
     next(err);

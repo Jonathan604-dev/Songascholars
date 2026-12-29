@@ -1,4 +1,5 @@
 // Phase 8: Program Operations service (programs, 2027 launch integrity, cohorts, opportunities, evaluations, KPIs).
+import { backendPublicUrl } from "../utils/public-url.js";
 import {
   getPool,
   toExecutor,
@@ -903,7 +904,7 @@ export async function getCoordinatorCoursesSummary(
                 o.publish_status, o.course_meta_json, o.created_at, o.updated_at,
                 CASE
                   WHEN m.id IS NULL THEN NULL
-                  WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${process.env.BACKEND_PUBLIC_URL || "http://localhost:4000"}/api/v1/public/media/' || m.id::text || '/image'
+                  WHEN m.url LIKE 'data:%' AND length(m.url) > 8192 THEN '${backendPublicUrl()}/api/v1/public/media/' || m.id::text || '/image'
                   ELSE m.url
                 END AS cover_image_url,
                 p.name AS program_name, pa.name AS activity_name,

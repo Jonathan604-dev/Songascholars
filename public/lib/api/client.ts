@@ -69,6 +69,32 @@ function readCookie(name: string): string | null {
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
+/**
+ * The website (Vercel) and the API (Render) can be on different domains. The browser then
+ * hides the API's cookie from this page, so the token from the API's answer is kept here.
+ */
+const CSRF_STORAGE_KEY = "songa_csrf_token";
+
+function rememberCsrfToken(answer: unknown): void {
+  const token = (answer as { csrfToken?: unknown } | null)?.csrfToken;
+  if (typeof token !== "string" || !token) return;
+  try {
+    window.localStorage.setItem(CSRF_STORAGE_KEY, token);
+  } catch {
+    // Storage is blocked: the cookie still works when both are on one domain
+  }
+}
+
+function currentCsrfToken(): string | null {
+  const fromCookie = readCookie(CSRF_COOKIE_NAME);
+  if (fromCookie) return fromCookie;
+  try {
+    return window.localStorage.getItem(CSRF_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 async function performSingleFlightRefresh(): Promise<boolean> {
   if (activeRefreshPromise) {
     return activeRefreshPromise;
@@ -79,7 +105,7 @@ async function performSingleFlightRefresh(): Promise<boolean> {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      const csrf = readCookie(CSRF_COOKIE_NAME);
+      const csrf = currentCsrfToken();
       if (csrf) headers[CSRF_HEADER_NAME] = csrf;
 
       const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
@@ -88,6 +114,7 @@ async function performSingleFlightRefresh(): Promise<boolean> {
         headers,
       });
       refreshRejected = res.status === 401;
+      if (res.ok) rememberCsrfToken(await res.json().catch(() => null));
       return res.ok;
     } catch {
       refreshRejected = false;
@@ -164,7 +191,7 @@ async function fetchAndCacheNetwork<T>(
     }
 
     if (!isGet) {
-      const csrf = readCookie(CSRF_COOKIE_NAME);
+      const csrf = currentCsrfToken();
       if (csrf) headers[CSRF_HEADER_NAME] = csrf;
     } else if (cachedEtag) {
       headers["If-None-Match"] = cachedEtag;
@@ -239,6 +266,7 @@ async function fetchAndCacheNetwork<T>(
     }
 
     const data = (await response.json()) as T;
+    if (path === "/auth/login" || path === "/auth/me") rememberCsrfToken(data);
 
     if (isGet && entity && !options.skipCache) {
       await setCachedEntry({

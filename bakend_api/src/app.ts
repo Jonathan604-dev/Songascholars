@@ -20,6 +20,7 @@ import {
 import { requestIdMiddleware } from "./middlewares/requestId.middleware.js";
 import { apiRouter } from "./routes/index.js";
 import { createHttpLogger } from "./utils/logger.js";
+import { trustedProxyHops } from "./utils/public-url.js";
 
 export interface CreateAppOptions {
   nodeEnv?: string;
@@ -50,7 +51,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const healthChecker = options.healthChecker ?? checkDatabaseHealth;
 
   // 1. Reverse proxy trust & hide X-Powered-By
-  app.set("trust proxy", 1);
+  app.set("trust proxy", trustedProxyHops());
   app.disable("x-powered-by");
 
   // 2. Request correlation ID (x-request-id)

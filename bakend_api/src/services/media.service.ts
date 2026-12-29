@@ -1,4 +1,5 @@
 // Phase 4: Media library & private document service (Neon S3 bucket isolation + ownership/RBAC guards).
+import { backendPublicUrl } from "../utils/public-url.js";
 import { getPool, type QueryExecutor } from "../config/database.js";
 import crypto from "node:crypto";
 import {
@@ -600,8 +601,7 @@ export async function deletePrivateDocument(
 
 /** API URL that serves a public media item (see getPublicMediaFileTarget). */
 export function publicMediaFileUrl(mediaId: string): string {
-  const base = (process.env.BACKEND_PUBLIC_URL || `http://localhost:${process.env.PORT || 4000}`).replace(/\/+$/, "");
-  return `${base}/api/v1/public/media/${mediaId}/file`;
+  return `${backendPublicUrl()}/api/v1/public/media/${mediaId}/file`;
 }
 
 /**
