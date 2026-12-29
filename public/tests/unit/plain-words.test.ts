@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { personLine } from "@/features/messages/conversations";
-import { activityText } from "@/lib/config/plain-words";
+import { activityText, personName } from "@/lib/config/plain-words";
 import { DEFAULT_PERMISSION_MATRIX } from "@/lib/permissions/permission-matrix";
 
 describe("simple words for super admins", () => {
@@ -14,6 +14,15 @@ describe("simple words for super admins", () => {
     const text = (action: string) => activityText({ action, description: "" });
     expect(text("course_status_changed")).toBe("Opened, hid or closed a course");
     expect(text("something_new")).not.toContain("_");
+  });
+});
+
+describe("who did something", () => {
+  it("tells an admin that it was a super admin, not the website", () => {
+    const names = new Map([["u1", "Mary Manager"]]);
+    expect(personName(names, "u1", "admin")).toBe("Mary Manager");
+    expect(personName(names, "hidden", "admin")).toBe("A super admin");
+    expect(personName(names, "", "admin")).toBe("The website");
   });
 });
 

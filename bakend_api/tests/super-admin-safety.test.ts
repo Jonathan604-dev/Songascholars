@@ -3,8 +3,11 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { NextFunction, Request, Response } from "express";
+import { authenticate, setAuthMiddlewareDeps } from "../src/middlewares/auth.middleware.js";
 import { createApiRateLimiter } from "../src/middlewares/rateLimit.middleware.js";
 import { setAdminServiceDeps, updateUserByAdmin } from "../src/services/admin.service.js";
+import { UnauthorizedError } from "../src/utils/errors.js";
 import { signAccessToken } from "../src/utils/jwt.js";
 
 type Person = { id: string; email: string; role: string; status: string };
@@ -112,5 +115,34 @@ describe("Request limit", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe("when the database cannot be reached", () => {
+  afterEach(() => setAuthMiddlewareDeps(null));
+
+  it("does not let anyone in, and does not say they are signed out", async () => {
+    setAuthMiddlewareDeps({
+      query: async () => {
+        throw new Error("connection refused");
+      },
+    });
+    const token = signAccessToken({
+      sub: crypto.randomUUID(),
+      role: "admin",
+      sid: crypto.randomUUID(),
+    });
+    const check = async (value: string) => {
+      const req = { cookies: {}, header: () => `Bearer ${value}` } as unknown as Request;
+      let error: unknown = "let in";
+      await authenticate(req, {} as Response, ((err?: unknown) => {
+        error = err;
+      }) as NextFunction);
+      return error;
+    };
+    const down = await check(token);
+    expect(down).toBeInstanceOf(Error);
+    expect(down).not.toBeInstanceOf(UnauthorizedError);
+    expect(await check("not-a-token")).toBeInstanceOf(UnauthorizedError);
   });
 });

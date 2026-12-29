@@ -131,7 +131,7 @@ export function OpportunitiesOversightView({
     setCategory(opp.category);
     setStatus(opp.status);
     setMode(opp.mode);
-    setLocation(opp.location);
+    setLocation(opp.location ?? "");
     setDeadline(toKigaliDateInput(opp.deadline));
     setStartDate(opp.startDate ? opp.startDate.slice(0, 10) : "");
     setAgeMin(String(opp.ageMin));
@@ -158,7 +158,7 @@ export function OpportunitiesOversightView({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actor || !title.trim() || !summary.trim()) {
-      toast.error("Title and summary are required.");
+      toast.error("Please write a title and a short summary.");
       return;
     }
     const matchingAct =
@@ -181,7 +181,11 @@ export function OpportunitiesOversightView({
           deadline: kigaliEndOfDayIso(deadline),
           startDate: startDate ? `${startDate}T09:00:00Z` : undefined,
           summary: summary.trim(),
-          coverImage: coverImage || DEFAULT_COVER_FLYER,
+          // An opportunity without a picture keeps its own look until someone chooses one.
+          coverImage:
+            editing && !editing.coverImage && coverImage === DEFAULT_COVER_FLYER
+              ? undefined
+              : coverImage || DEFAULT_COVER_FLYER,
           description: description.trim() || summary.trim(),
           eligibility: parseLines(eligibilityText, [DEFAULT_ELIGIBILITY]),
           benefits: parseLines(benefitsText, DEFAULT_BENEFITS.split("\n")),
@@ -198,7 +202,7 @@ export function OpportunitiesOversightView({
       );
       toast.success(
         editing
-          ? "Opportunity saved."
+          ? "Saved."
           : status === "coming_soon"
             ? "Announced as coming soon. Add its class and lessons under Courses before you open it."
             : "Saved as a draft. Add its class and lessons under Courses, then publish it."
@@ -219,7 +223,7 @@ export function OpportunitiesOversightView({
       accessorFn: (o) =>
         programs.find((p) => p.id === o.programId)?.shortName ?? "Songa",
     },
-    { accessorKey: "category", header: "Category" },
+    { accessorKey: "category", header: "Kind" },
     {
       accessorKey: "status",
       header: "Status",
@@ -227,12 +231,12 @@ export function OpportunitiesOversightView({
     },
     {
       accessorKey: "deadline",
-      header: "Deadline",
+      header: "Last day to apply",
       cell: ({ row }) => formatDate(row.original.deadline),
     },
     {
       id: "actions",
-      header: "Actions",
+      header: "",
       cell: ({ row }) => (
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -241,7 +245,7 @@ export function OpportunitiesOversightView({
             size="sm"
             onClick={() => openEdit(row.original)}
           >
-            Edit
+            Change
           </Button>
           {row.original.status !== "draft" && (
             <Button type="button" variant="outline" size="sm" asChild>
@@ -250,7 +254,7 @@ export function OpportunitiesOversightView({
                 target="_blank"
               >
                 <ExternalLink className="mr-1 h-3.5 w-3.5" />
-                Public View
+                See on the website
               </Link>
             </Button>
           )}
@@ -261,7 +265,7 @@ export function OpportunitiesOversightView({
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Opportunities Management">
+      <DashboardShell role={role} pageTitle="Opportunities">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[#64748B]">
@@ -271,7 +275,7 @@ export function OpportunitiesOversightView({
             </p>
             <PrimaryButton type="button" size="sm" onClick={openNew}>
               <Plus className="mr-1.5 h-4 w-4" />
-              Create Opportunity
+              Add an opportunity
             </PrimaryButton>
           </div>
 
@@ -279,37 +283,36 @@ export function OpportunitiesOversightView({
             data={opportunities}
             columns={columns}
             compact={state.compactTables}
-            searchPlaceholder="Search opportunities..."
+            searchPlaceholder="Search a title"
           />
 
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>
-                  {editing ? "Edit Opportunity" : "Create Opportunity"}
+                  {editing ? "Change this opportunity" : "Add an opportunity"}
                 </DialogTitle>
                 <DialogDescription>
-                  Complete all opportunity details shown on /opportunities and
-                  its dedicated View Details page.
+                  Visitors read these details on the website before they apply.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleSave} className="space-y-4">
-                <FormField id="ov-opp-title" label="Opportunity Title" required>
+                <FormField id="ov-opp-title" label="Title" required>
                   <Input
                     id="ov-opp-title"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Songa Tech Sisters Cohort 2027"
+                    placeholder="For example: Songa Tech Sisters 2027"
                     required
                   />
                 </FormField>
 
                 <CoverFlyerPicker
                   id="ov-opp-cover"
-                  label="Opportunity / Course Cover Image"
+                  label="Picture"
                   value={coverImage}
                   onChange={setCoverImage}
-                  previewTitle={title || "Course or opportunity flyer"}
+                  previewTitle={title || "Picture of the opportunity"}
                 />
 
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -330,7 +333,7 @@ export function OpportunitiesOversightView({
                       </SelectContent>
                     </Select>
                   </FormField>
-                  <FormField id="ov-opp-act" label="Program Activity">
+                  <FormField id="ov-opp-act" label="Course type">
                     <Select value={activityId} onValueChange={setActivityId}>
                       <SelectTrigger id="ov-opp-act">
                         <SelectValue />
@@ -347,7 +350,7 @@ export function OpportunitiesOversightView({
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <FormField id="ov-opp-cat" label="Category">
+                  <FormField id="ov-opp-cat" label="Kind">
                     <Select
                       value={category}
                       onValueChange={(v) =>
@@ -373,7 +376,7 @@ export function OpportunitiesOversightView({
                       </SelectContent>
                     </Select>
                   </FormField>
-                  <FormField id="ov-opp-stat" label="Publication Status">
+                  <FormField id="ov-opp-stat" label="Who can see it?">
                     <Select
                       value={status}
                       onValueChange={(v) =>
@@ -384,19 +387,19 @@ export function OpportunitiesOversightView({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="draft">Draft (hidden)</SelectItem>
-                        <SelectItem value="coming_soon">Coming soon (public)</SelectItem>
+                        <SelectItem value="draft">Nobody yet (draft)</SelectItem>
+                        <SelectItem value="coming_soon">Everyone, as coming soon</SelectItem>
                         {editing && (
                           <>
-                            <SelectItem value="open">Open (public)</SelectItem>
-                            <SelectItem value="closing_soon">Closing soon (public)</SelectItem>
-                            <SelectItem value="closed">Closed (public)</SelectItem>
+                            <SelectItem value="open">Everyone, and they can apply</SelectItem>
+                            <SelectItem value="closing_soon">Everyone, closing soon</SelectItem>
+                            <SelectItem value="closed">Everyone, but closed</SelectItem>
                           </>
                         )}
                       </SelectContent>
                     </Select>
                   </FormField>
-                  <FormField id="ov-opp-mode" label="Delivery Mode">
+                  <FormField id="ov-opp-mode" label="How do students meet?">
                     <Select
                       value={mode}
                       onValueChange={(v) => setMode(v as Opportunity["mode"])}
@@ -407,21 +410,21 @@ export function OpportunitiesOversightView({
                       <SelectContent>
                         <SelectItem value="in_person">In person</SelectItem>
                         <SelectItem value="online">Online</SelectItem>
-                        <SelectItem value="hybrid">Hybrid</SelectItem>
+                        <SelectItem value="hybrid">Both</SelectItem>
                       </SelectContent>
                     </Select>
                   </FormField>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <FormField id="ov-opp-loc" label="Location">
+                  <FormField id="ov-opp-loc" label="Place">
                     <Input
                       id="ov-opp-loc"
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="ov-opp-dl" label="Application Deadline">
+                  <FormField id="ov-opp-dl" label="Last day to apply">
                     <Input
                       id="ov-opp-dl"
                       type="date"
@@ -429,7 +432,7 @@ export function OpportunitiesOversightView({
                       onChange={(e) => setDeadline(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="ov-opp-sd" label="Start Date (Optional)">
+                  <FormField id="ov-opp-sd" label="First day (you can leave it empty)">
                     <Input
                       id="ov-opp-sd"
                       type="date"
@@ -440,7 +443,7 @@ export function OpportunitiesOversightView({
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <FormField id="ov-opp-amin" label="Min Age">
+                  <FormField id="ov-opp-amin" label="Youngest age">
                     <Input
                       id="ov-opp-amin"
                       type="number"
@@ -450,7 +453,7 @@ export function OpportunitiesOversightView({
                       onChange={(e) => setAgeMin(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="ov-opp-amax" label="Max Age">
+                  <FormField id="ov-opp-amax" label="Oldest age">
                     <Input
                       id="ov-opp-amax"
                       type="number"
@@ -460,7 +463,7 @@ export function OpportunitiesOversightView({
                       onChange={(e) => setAgeMax(e.target.value)}
                     />
                   </FormField>
-                  <FormField id="ov-opp-gf" label="Participant Focus">
+                  <FormField id="ov-opp-gf" label="Who is it for?">
                     <Select
                       value={genderFocus}
                       onValueChange={(v) =>
@@ -485,25 +488,25 @@ export function OpportunitiesOversightView({
                     id="ov-opp-sum"
                     value={summary}
                     onChange={(e) => setSummary(e.target.value)}
-                    placeholder="Concise summary shown on cards..."
+                    placeholder="One or two sentences"
                     required
                   />
                 </FormField>
 
-                <FormField id="ov-opp-desc" label="Full Description" required>
+                <FormField id="ov-opp-desc" label="Description" required>
                   <Textarea
                     id="ov-opp-desc"
                     rows={4}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Detailed explanation of this opportunity, schedule, and goals..."
+                    placeholder="What will students do, when, and why?"
                   />
                 </FormField>
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <FormField
                     id="ov-opp-elig"
-                    label="Eligibility"
+                    label="Who can apply?"
                     hint="One point per line"
                   >
                     <Textarea
@@ -515,7 +518,7 @@ export function OpportunitiesOversightView({
                   </FormField>
                   <FormField
                     id="ov-opp-ben"
-                    label="Benefits"
+                    label="What do students get?"
                     hint="One point per line"
                   >
                     <Textarea
@@ -527,7 +530,7 @@ export function OpportunitiesOversightView({
                   </FormField>
                   <FormField
                     id="ov-opp-req"
-                    label="Requirements"
+                    label="What must they send or have?"
                     hint="One point per line"
                   >
                     <Textarea
@@ -547,7 +550,7 @@ export function OpportunitiesOversightView({
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Saving..." : "Save & Publish Opportunity"}
+                    {saving ? "Saving..." : "Save"}
                   </PrimaryButton>
                 </div>
               </form>

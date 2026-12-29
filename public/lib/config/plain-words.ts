@@ -64,6 +64,10 @@ const PLACE_NAMES: Record<string, string> = {
   ...AREA_NAMES,
 };
 
+/** Who did something. Admins cannot see super admins in the list of people, so say it in words. */
+export const personName = (names: Map<string, string>, userId: string | undefined, viewer: RoleKey) =>
+  names.get(userId ?? "") ?? (userId && viewer === "admin" ? "A super admin" : "The website");
+
 export const placeName = (module: string) => PLACE_NAMES[module] ?? sentence(module);
 
 const ACTIVITY: Record<string, string> = {
@@ -99,6 +103,8 @@ const ACTIVITY: Record<string, string> = {
   refresh_token_reuse_detected: "Signed out everywhere, because an old sign-in was used again",
   role_matrix_updated: "Changed who can do what",
   settings_updated: "Changed their own settings",
+  staff_program_assigned: "Put a staff member in a department",
+  staff_program_unassigned: "Took a staff member out of a department",
   students_imported: "Added a list of students",
   user_created: "Added a person",
   user_updated: "Changed a person's account",

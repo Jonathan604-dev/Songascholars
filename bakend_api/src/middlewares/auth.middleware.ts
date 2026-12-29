@@ -114,10 +114,8 @@ export async function authenticate(
 
     next();
   } catch (err) {
-    if (err instanceof UnauthorizedError) {
-      next(err);
-      return;
-    }
-    next(new UnauthorizedError("Authentication verification failed"));
+    // Still denied, but a database problem must not look like "signed out", or everyone is sent
+    // to the sign-in page. A bad token already throws UnauthorizedError.
+    next(err);
   }
 }

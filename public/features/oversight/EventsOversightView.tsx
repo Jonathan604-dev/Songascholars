@@ -69,6 +69,8 @@ export function EventsOversightView({
     setEditing(null);
     setTitle("");
     setCategory("Community");
+    setStartTime("14:00");
+    setEndTime("16:00");
     setLocation("Kigali, Rwanda");
     setMode("in_person");
     setCapacity(60);
@@ -97,7 +99,11 @@ export function EventsOversightView({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actor || !title.trim() || !description.trim()) {
-      toast.error("Title and description are required.");
+      toast.error("Please write a title and a description.");
+      return;
+    }
+    if (endTime <= startTime) {
+      toast.error("The event must end after it starts.");
       return;
     }
     setSaving(true);
@@ -121,7 +127,7 @@ export function EventsOversightView({
         },
         actor.id
       );
-      toast.success(editing ? "Event updated." : "Event published.");
+      toast.success(editing ? "Saved." : "The event is on the website now.");
       setEditOpen(false);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
@@ -145,13 +151,13 @@ export function EventsOversightView({
     },
     {
       accessorKey: "date",
-      header: "Schedule",
+      header: "When",
       cell: ({ row }) =>
-        `${formatDate(row.original.date)} (${row.original.startTime})`,
+        `${formatDate(row.original.date)} ${row.original.startTime}–${row.original.endTime}`,
     },
     {
       accessorKey: "registrations",
-      header: "Registrations",
+      header: "People coming",
       cell: ({ row }) =>
         `${row.original.registrations} / ${row.original.capacity ?? "—"}`,
     },
@@ -162,7 +168,7 @@ export function EventsOversightView({
     },
     {
       id: "actions",
-      header: "Actions",
+      header: "",
       cell: ({ row }) => (
         <div className="flex gap-2">
           <Button
@@ -171,7 +177,7 @@ export function EventsOversightView({
             size="sm"
             onClick={() => openEdit(row.original)}
           >
-            Edit
+            Change
           </Button>
           <Button
             type="button"
@@ -180,7 +186,7 @@ export function EventsOversightView({
             onClick={() => setRegTarget(row.original)}
           >
             <Users className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-            RSVPs
+            Who is coming
           </Button>
         </div>
       ),
@@ -193,15 +199,15 @@ export function EventsOversightView({
 
   return (
     <DashboardRouteGuard allowedRole={role}>
-      <DashboardShell role={role} pageTitle="Events Management">
+      <DashboardShell role={role} pageTitle="Events">
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[#64748B]">
-              Create, edit, or inspect public Songa events and RSVPs.
+              These events are on the Songa website. Here you can change them and see who is coming.
             </p>
             <PrimaryButton type="button" onClick={openNew}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Create Event
+              Add an event
             </PrimaryButton>
           </div>
 
@@ -209,18 +215,18 @@ export function EventsOversightView({
             data={events}
             columns={columns}
             compact={state.compactTables}
-            emptyTitle="No events found"
-            emptyDescription="Create an event to publish it to /events."
+            emptyTitle="No events yet"
+            emptyDescription="Add one and visitors can see it on the website."
           />
 
           <Dialog open={editOpen} onOpenChange={setEditOpen}>
             <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>
-                  {editing ? "Edit Event" : "Create Event"}
+                  {editing ? "Change this event" : "Add an event"}
                 </DialogTitle>
                 <DialogDescription>
-                  Updates immediately appear on the public /events directory.
+                  Visitors see it on the website at once.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleSave} className="space-y-4">
@@ -235,13 +241,13 @@ export function EventsOversightView({
 
                 <CoverFlyerPicker
                   id="ov-evt-cover"
-                  label="Event Flyer / Cover Image"
+                  label="Picture"
                   value={coverImage}
                   onChange={setCoverImage}
-                  previewTitle={title || "Event flyer preview"}
+                  previewTitle={title || "Picture of the event"}
                 />
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField id="ov-evt-cat" label="Category">
+                  <FormField id="ov-evt-cat" label="Kind of event">
                     <Select
                       value={category}
                       onValueChange={(v) =>
@@ -258,7 +264,7 @@ export function EventsOversightView({
                           "Tech Sisters",
                           "Workshop",
                           "Community",
-                          "Info Session",
+                          "Information meeting",
                         ].map((c) => (
                           <SelectItem key={c} value={c}>
                             {c}
@@ -284,7 +290,7 @@ export function EventsOversightView({
                   </FormField>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-3">
-                  <FormField id="ov-evt-date" label="Date" required>
+                  <FormField id="ov-evt-date" label="Day" required>
                     <Input
                       id="ov-evt-date"
                       type="date"
@@ -293,7 +299,38 @@ export function EventsOversightView({
                       required
                     />
                   </FormField>
-                  <FormField id="ov-evt-loc" label="Location" required>
+                  <FormField id="ov-evt-start" label="Starts at" required>
+                    <Input
+                      id="ov-evt-start"
+                      type="time"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      required
+                    />
+                  </FormField>
+                  <FormField id="ov-evt-end" label="Ends at" required>
+                    <Input
+                      id="ov-evt-end"
+                      type="time"
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      required
+                    />
+                  </FormField>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <FormField id="ov-evt-mode" label="How do people meet?">
+                    <Select value={mode} onValueChange={(v) => setMode(v as Event["mode"])}>
+                      <SelectTrigger id="ov-evt-mode">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="in_person">In person</SelectItem>
+                        <SelectItem value="online">Online</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                  <FormField id="ov-evt-loc" label="Place" required>
                     <Input
                       id="ov-evt-loc"
                       value={location}
@@ -301,7 +338,7 @@ export function EventsOversightView({
                       required
                     />
                   </FormField>
-                  <FormField id="ov-evt-cap" label="Capacity">
+                  <FormField id="ov-evt-cap" label="How many people can come?">
                     <Input
                       id="ov-evt-cap"
                       type="number"
@@ -328,7 +365,7 @@ export function EventsOversightView({
                     Cancel
                   </SecondaryButton>
                   <PrimaryButton type="submit" disabled={saving}>
-                    {saving ? "Saving..." : "Save Event"}
+                    {saving ? "Saving..." : "Save"}
                   </PrimaryButton>
                 </div>
               </form>
@@ -341,14 +378,14 @@ export function EventsOversightView({
           >
             <DialogContent className="max-w-md">
               <DialogHeader>
-                <DialogTitle>RSVPs — {regTarget?.title}</DialogTitle>
+                <DialogTitle>Who is coming to {regTarget?.title}</DialogTitle>
                 <DialogDescription>
-                  {regs.length} people registered.
+                  {regs.length} people said they will come.
                 </DialogDescription>
               </DialogHeader>
               {regs.length === 0 ? (
                 <p className="py-4 text-sm text-[#64748B]">
-                  No individual RSVP records logged yet.
+                  Nobody has said they will come yet.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -369,11 +406,11 @@ export function EventsOversightView({
                         { header: "Email", accessor: (x) => x.email },
                         { header: "Phone", accessor: (x) => x.phone ?? "" },
                       ]);
-                      toast.success("Event RSVPs CSV downloaded.");
+                      toast.success("The list is downloaded.");
                     }}
                   >
                     <Download className="mr-1.5 h-3.5 w-3.5" />
-                    Export CSV
+                    Download the list
                   </SecondaryButton>
                 </div>
               )}

@@ -19,6 +19,7 @@ import {
   createCohort,
   createProgram,
   getCoordinatorCoursesSummary,
+  getCoordinatorWorkspace,
   listEvaluations,
   setProgramsServiceDeps,
 } from "../src/services/programs.service.js";
@@ -239,5 +240,33 @@ describe("Manager workflows", () => {
     const other = await getCoordinatorCoursesSummary(person("coordinator", [MINE]), "assigned", OTHER);
     expect(other).toMatchObject({ courses: [], stats: { totalCourses: 0 } });
     expect(ran("FROM opportunities")).toEqual([]);
+  });
+
+  it("sends the edit form every detail of an opportunity, so saving never resets one", async () => {
+    answers = [
+      ["FROM programs", [{ id: MINE, name: "Mine" }]],
+      [
+        "FROM opportunities",
+        [
+          {
+            id: "o1",
+            program_id: MINE,
+            location: "Huye campus",
+            mode: "online",
+            gender_focus: "female",
+            start_date: new Date("2027-03-01T09:00:00Z"),
+            cover_image_url: "/images/mine.jpg",
+          },
+        ],
+      ],
+    ];
+    const workspace = await getCoordinatorWorkspace(person("admin"), "all");
+    expect((workspace.opportunities as unknown[])[0]).toMatchObject({
+      location: "Huye campus",
+      mode: "online",
+      genderFocus: "female",
+      startDate: "2027-03-01T09:00:00.000Z",
+      coverImage: "/images/mine.jpg",
+    });
   });
 });

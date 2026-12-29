@@ -2132,6 +2132,7 @@ export async function getCoordinatorWorkspace(
     query<Record<string, unknown>>(
       `SELECT id, slug, title, program_id, activity_id, category, summary, description,
               eligibility, benefits, requirements, age_min, age_max, deadline,
+              location, mode::text AS mode, gender_focus::text AS gender_focus, opens_at, start_date, cover_image_url,
               status::text AS status, created_at, updated_at
        FROM opportunities
        WHERE program_id = ANY($1::uuid[])
@@ -2357,6 +2358,13 @@ export async function getCoordinatorWorkspace(
       ageMin: Number(o.age_min ?? 15),
       ageMax: Number(o.age_max ?? 35),
       deadline: o.deadline ? String(o.deadline) : "",
+      // The edit form saves every field, so it must receive every field.
+      location: String(o.location ?? ""),
+      mode: String(o.mode ?? "in_person"),
+      genderFocus: String(o.gender_focus ?? "all"),
+      ...(o.opens_at ? { opensAt: toIsoText(o.opens_at) } : {}),
+      ...(o.start_date ? { startDate: toIsoText(o.start_date) } : {}),
+      ...(o.cover_image_url ? { coverImage: String(o.cover_image_url) } : {}),
       status: String(o.status),
       featured: false,
       createdAt: toIsoText(o.created_at),

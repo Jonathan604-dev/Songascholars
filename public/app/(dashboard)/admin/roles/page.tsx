@@ -1,79 +1,62 @@
 "use client";
 
-import * as React from "react";
-import Link from "next/link";
-import { Shield } from "lucide-react";
 import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
-import { SecondaryButton } from "@/components/shared/ActionButtons";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import { ACTION_NAMES, AREA_NAMES, ROLE_NAMES, SCOPE_NAMES } from "@/lib/config/plain-words";
 import { ALL_PERMISSION_MODULES } from "@/lib/permissions/permission-matrix";
 import { useDemoStore } from "@/lib/store/demo-store";
 import type { RoleKey } from "@/types";
 
-export default function AdminRolesPage() {
-  const state = useDemoStore();
-  const matrix = state.db.permissionMatrix;
-  const users = state.db.users;
+const ROLE_KEYS = (Object.keys(ROLE_NAMES) as RoleKey[]).filter((r) => r !== "super_admin");
 
-  const roleKeys = Object.keys(ROLES_CONFIG) as RoleKey[];
+export default function AdminRolesPage() {
+  const { permissionMatrix, users } = useDemoStore((s) => s.db);
 
   return (
     <DashboardRouteGuard allowedRole="admin">
-      <DashboardShell role="admin" pageTitle="Role Management">
+      <DashboardShell role="admin" pageTitle="Who can do what">
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#14265B]/20 bg-[#E6EAF4]/60 p-4 text-xs text-[#14265B]">
-            <div className="flex items-start gap-2.5">
-              <Shield className="mt-0.5 h-4 w-4 shrink-0 text-[#14265B]" />
-              <div>
-                <p className="font-bold">Read-Only Permission Matrix View</p>
-                <p className="mt-0.5">
-                  Administrators can review module scopes across roles and
-                  assign roles up to Administrator inside User Management.{" "}
-                  <strong>
-                    Super Administrator permissions and assignments cannot be
-                    edited here.
-                  </strong>
-                </p>
-              </div>
-            </div>
-            <SecondaryButton asChild size="sm">
-              <Link href="/admin/users">Manage User Role Assignments</Link>
-            </SecondaryButton>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {roleKeys.map((rk) => {
-              const def = ROLES_CONFIG[rk];
-              const rules = matrix[rk] ?? {};
-              const userCount = users.filter((u) => u.role === rk).length;
-              const modules = ALL_PERMISSION_MODULES.filter((m) => rules[m]);
+          <p className="rounded-[10px] border border-[#14265B]/20 bg-[#E6EAF4]/60 p-4 text-sm text-[#14265B]">
+            Open a role to see what those people can do. Only a super admin can change this. To give
+            someone another role, go to People.
+          </p>
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            {ROLE_KEYS.map((role) => {
+              const rules = permissionMatrix[role] ?? {};
+              const areas = ALL_PERMISSION_MODULES.filter((m) => rules[m]?.actions.length);
+              const count = users.filter((u) => u.role === role).length;
               return (
-                <Card key={rk}>
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <CardTitle className="text-base">{def.label}</CardTitle>
-                      <Badge
-                        variant={rk === "super_admin" ? "danger" : "neutral"}
-                      >
-                        {userCount} user{userCount === 1 ? "" : "s"}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-[#64748B]">{def.description}</p>
+                <Card key={role}>
+                  <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+                    <CardTitle className="text-base">{ROLE_NAMES[role]}</CardTitle>
+                    <Badge variant="neutral">
+                      {count} {count === 1 ? "person" : "people"}
+                    </Badge>
                   </CardHeader>
-                  <CardContent className="space-y-2 text-xs">
-                    <p className="font-semibold text-[#14265B]">
-                      Granted Modules ({modules.length}):
-                    </p>
-                    <div className="flex flex-wrap gap-1">
-                      {modules.map((mod) => (
-                        <Badge key={mod} variant="info" className="text-[10px]">
-                          {mod} ({rules[mod]?.scope})
-                        </Badge>
-                      ))}
-                    </div>
+                  <CardContent className="text-sm">
+                    <details>
+                      <summary className="cursor-pointer py-1 font-semibold text-[#14265B]">
+                        What they can do
+                      </summary>
+                      {areas.length === 0 ? (
+                        <p className="py-2 text-[#64748B]">Nothing in the staff pages.</p>
+                      ) : (
+                        <ul className="divide-y divide-[#E5E7EB]">
+                          {areas.map((m) => (
+                            <li key={m} className="py-2">
+                              <p className="font-semibold text-[#14265B]">{AREA_NAMES[m]}</p>
+                              <p className="text-[#475569]">
+                                {rules[m]!.actions.map((a) => ACTION_NAMES[a]).join(", ")}
+                                {" · "}
+                                {SCOPE_NAMES[rules[m]!.scope]}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
                   </CardContent>
                 </Card>
               );

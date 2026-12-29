@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { liveStaffApi } from "@/lib/api/staff-api";
 import { normalizeAuditLog } from "@/lib/api/staff-normalizers";
 import { IS_LIVE } from "@/lib/services/live-helpers";
-import { activityText, placeName } from "@/lib/config/plain-words";
+import { activityText, personName, placeName } from "@/lib/config/plain-words";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
 import { formatDateTime } from "@/lib/utils/formatters";
@@ -99,7 +99,7 @@ export function AuditLogOversightView({
       { header: "When", accessor: (r) => formatDateTime(r.timestamp) },
       {
         header: "Who",
-        accessor: (r) => userNameById.get(r.userId) ?? "The website",
+        accessor: (r) => personName(userNameById, r.userId, role),
       },
       { header: "What", accessor: (r) => activityText(r) },
       { header: "Where", accessor: (r) => placeName(r.module) },
@@ -117,7 +117,7 @@ export function AuditLogOversightView({
     {
       id: "actor",
       header: "Who",
-      accessorFn: (r) => userNameById.get(r.userId) ?? "The website",
+      accessorFn: (r) => personName(userNameById, r.userId, role),
     },
     {
       id: "what",

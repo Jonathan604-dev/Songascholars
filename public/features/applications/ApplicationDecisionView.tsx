@@ -26,7 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApplicationDocuments } from "@/features/applications/ApplicationDocuments";
 import { useApplicationRecord } from "@/features/applications/useApplicationRecord";
 import { getManagerScope } from "@/features/managers/manager-selectors";
-import { getRoleDefinition } from "@/lib/config/roles.config";
+import { getRoleDefinition, ROLES_CONFIG } from "@/lib/config/roles.config";
 import {
   applicationsService,
   auditService,
@@ -74,16 +74,16 @@ const COURSE_CLASS = "course";
 export function ApplicationDecisionView({
   role,
 }: {
-  role: Extract<RoleKey, "manager" | "super_admin">;
+  role: Extract<RoleKey, "manager" | "admin" | "super_admin">;
 }) {
   const listPath =
-    role === "manager" ? "/manager/applications" : "/super-admin/applications";
+    `${ROLES_CONFIG[role].baseRoute}/applications`;
   const params = useParams<{ id: string }>();
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const scope = React.useMemo(
     // A super admin sees every program, whatever is assigned to them.
-    () => getManagerScope(state.db, role === "super_admin" ? undefined : user?.id),
+    () => getManagerScope(state.db, role === "manager" ? user?.id : undefined),
     [role, state.db, user?.id]
   );
 

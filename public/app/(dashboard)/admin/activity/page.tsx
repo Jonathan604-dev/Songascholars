@@ -2,6 +2,6 @@ import { AuditLogOversightView } from "@/features/oversight/AuditLogOversightVie
 
 export default function AdminActivityPage() {
   return (
-    <AuditLogOversightView role="admin" pageTitle="System Activity Log" />
+    <AuditLogOversightView role="admin" pageTitle="Activity history" />
   );
 }

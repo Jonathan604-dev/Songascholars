@@ -9,7 +9,6 @@ import {
   DEFAULT_COVER_FLYER,
 } from "@/components/shared/CoverFlyerBanner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -31,14 +30,14 @@ export interface CoverFlyerPickerProps {
 
 /**
  * Reusable flyer/cover image selector allowing admins and content editors
- * to upload an image file, enter an image URL, or pick from the Media Library.
+ * to upload an image file or pick from the Media Library.
  */
 export function CoverFlyerPicker({
   id,
-  label = "Cover / Flyer Image",
+  label = "Picture",
   value,
   onChange,
-  previewTitle = "Flyer cover preview",
+  previewTitle = "Chosen picture",
 }: CoverFlyerPickerProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const mediaItems = useDemoStore((s) => s.db.mediaItems);
@@ -47,11 +46,11 @@ export function CoverFlyerPicker({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file (PNG, JPG, WebP, or SVG).");
+      toast.error("Please choose a picture.");
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      toast.error("Image must be 2 MB or smaller.");
+      toast.error("This picture is too big. Choose one of 2 MB or smaller.");
       return;
     }
 
@@ -59,7 +58,7 @@ export function CoverFlyerPicker({
     reader.onload = () => {
       if (typeof reader.result === "string") {
         onChange(reader.result);
-        toast.success(`Cover image "${file.name}" attached.`);
+        toast.success("Picture added.");
       }
     };
     reader.readAsDataURL(file);
@@ -69,7 +68,7 @@ export function CoverFlyerPicker({
     <FormField
       id={id}
       label={label}
-      hint="Upload a flyer image (PNG/JPG/WebP up to 2 MB), pick from Media Library, or provide an image path."
+      hint="Choose a picture of 2 MB or smaller."
     >
       <div className="space-y-2.5 rounded-[12px] border border-[#E5E7EB] bg-[#F5F6FA] p-3">
         <CoverFlyerBanner
@@ -82,7 +81,7 @@ export function CoverFlyerPicker({
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileInputRef}
-            id={`${id}-file`}
+            id={id}
             type="file"
             accept="image/png,image/jpeg,image/webp,image/svg+xml"
             className="sr-only"
@@ -95,7 +94,7 @@ export function CoverFlyerPicker({
             onClick={() => fileInputRef.current?.click()}
           >
             <ImagePlus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-            Upload Flyer Image
+            Choose a picture
           </Button>
           <Button
             type="button"
@@ -104,7 +103,7 @@ export function CoverFlyerPicker({
             onClick={() => onChange(DEFAULT_COVER_FLYER)}
           >
             <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-            Default Cover
+            Use the Songa picture
           </Button>
 
           {mediaItems.length > 0 && (
@@ -117,10 +116,10 @@ export function CoverFlyerPicker({
               }}
             >
               <SelectTrigger className="h-8 w-[200px] bg-white text-xs">
-                <SelectValue placeholder="Choose from Media..." />
+                <SelectValue placeholder="Pictures of Songa" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__custom__">Custom / Uploaded</SelectItem>
+                <SelectItem value="__custom__">Your own picture</SelectItem>
                 {mediaItems.slice(0, 12).map((item) => (
                   <SelectItem key={item.id} value={item.url}>
                     {item.fileName}
@@ -131,13 +130,6 @@ export function CoverFlyerPicker({
           )}
         </div>
 
-        <Input
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="/images/placeholder-program.svg or https://..."
-          className="bg-white text-xs"
-        />
       </div>
     </FormField>
   );

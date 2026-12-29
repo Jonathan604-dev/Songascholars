@@ -399,7 +399,8 @@ export function RealtimeSyncProvider() {
             notifications: Array.isArray(ws.notifications)
               ? (ws.notifications as typeof prev.notifications)
               : prev.notifications,
-            auditLogs: Array.isArray(ws.auditLogs)
+            // Admins load the full history from the staff list; this copy has only a part of it.
+            auditLogs: Array.isArray(ws.auditLogs) && !STAFF_SOURCES[session.role]?.includes("auditLogs")
               ? (ws.auditLogs as typeof prev.auditLogs)
               : prev.auditLogs,
             platformSettings: {
