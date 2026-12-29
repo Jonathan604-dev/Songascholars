@@ -93,6 +93,10 @@ export interface DemoStoreState {
   hasSeeded: boolean;
   session: AuthSession | null;
   sidebarCollapsed: boolean;
+  /** The department an administrator is looking at. Null shows all of them. */
+  departmentId: string | null;
+  /** Whose courses and classes have finished loading. Until then "nothing" may mean "not yet". */
+  workspaceUserId: string | null;
   demoBannerDismissed: boolean;
   simulateError: boolean;
   simulateSlowNetwork: boolean;
@@ -113,6 +117,7 @@ export interface DemoStoreState {
   hydrateSession: () => void;
   switchDemoRole: (role: RoleKey, userId?: string) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
+  setDepartmentId: (programId: string | null) => void;
   dismissDemoBanner: () => void;
   setSimulateError: (enabled: boolean) => void;
   setSimulateSlowNetwork: (enabled: boolean) => void;
@@ -185,6 +190,8 @@ export const useDemoStore = create<DemoStoreState>()(
       hasSeeded: true,
       session: null,
       sidebarCollapsed: false,
+      departmentId: null,
+      workspaceUserId: null,
       demoBannerDismissed: false,
       simulateError: false,
       simulateSlowNetwork: false,
@@ -253,6 +260,7 @@ export const useDemoStore = create<DemoStoreState>()(
       },
 
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+      setDepartmentId: (departmentId) => set({ departmentId }),
       dismissDemoBanner: () => set({ demoBannerDismissed: true }),
       setSimulateError: (enabled) => set({ simulateError: enabled }),
       setSimulateSlowNetwork: (enabled) => set({ simulateSlowNetwork: enabled }),
@@ -305,6 +313,7 @@ export const useDemoStore = create<DemoStoreState>()(
         },
         hasSeeded: state.hasSeeded,
         sidebarCollapsed: state.sidebarCollapsed,
+        departmentId: state.departmentId,
         compactTables: state.compactTables,
         reducedMotionPreference: state.reducedMotionPreference,
         notificationPreferences: state.notificationPreferences,

@@ -31,13 +31,14 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cmsService, operationsService } from "@/lib/services";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import type { Opportunity, Program } from "@/types";
 
 export default function AdminProgramsPage() {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
-  const { programs, activities, cohorts, enrollments, users } = state.db;
+  const { programs, activities, cohorts, enrollments, users } = useDepartmentDb();
 
   const programIdByCohortId = React.useMemo(() => {
     const actMap = new Map(activities.map((a) => [a.id, a.programId]));
@@ -242,6 +243,8 @@ export default function AdminProgramsPage() {
         },
         actor.id
       );
+      // A new program belongs to no chosen department, so show all of them again.
+      if (!editing) state.setDepartmentId(null);
       toast.success(
         editing
           ? "Program updated across public and staff portals."

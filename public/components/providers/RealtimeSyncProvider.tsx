@@ -409,6 +409,7 @@ export function RealtimeSyncProvider() {
             },
           };
         });
+        useDemoStore.setState({ workspaceUserId: session.userId });
       } catch {
         // Non-fatal: keep existing cached data if offline
       }

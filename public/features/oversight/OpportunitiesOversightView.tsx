@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cmsService } from "@/lib/services";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate, kigaliEndOfDayIso, toKigaliDateInput } from "@/lib/utils/formatters";
 import type { Opportunity, RoleKey } from "@/types";
@@ -57,7 +58,7 @@ export function OpportunitiesOversightView({
 }) {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
-  const { opportunities, programs, activities } = state.db;
+  const { opportunities, programs, activities } = useDepartmentDb();
 
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Opportunity | null>(null);

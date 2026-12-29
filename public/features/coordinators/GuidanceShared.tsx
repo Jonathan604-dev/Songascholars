@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDepartment } from "@/features/departments/useDepartment";
 import { AlertCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -31,7 +32,15 @@ export function useGuidanceSetup() {
   React.useEffect(() => runSoon(() => {
     void reload();
   }), [reload]);
-  return { setup, error, reload };
+  const { id: departmentId } = useDepartment();
+  const shown = React.useMemo(
+    () =>
+      setup && departmentId
+        ? { ...setup, programs: setup.programs.filter((p) => p.id === departmentId) }
+        : setup,
+    [setup, departmentId]
+  );
+  return { setup: shown, error, reload };
 }
 
 /** Error, loading and "not switched on" states shared by the guidance pages. */

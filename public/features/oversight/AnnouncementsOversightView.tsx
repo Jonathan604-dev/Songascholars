@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useDraft } from "@/features/student/useDraft";
 import { liveStaffApi } from "@/lib/api/staff-api";
 import { useLive } from "@/lib/realtime/useLive";
+import { useDepartment, useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDateTime, formatPersonName } from "@/lib/utils/formatters";
 import type { RoleKey } from "@/types";
@@ -43,9 +44,14 @@ const EMPTY: Draft = { to: EVERYONE, title: "", body: "" };
 function AnnouncementsContent() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const programs = state.db.programs;
+  const { id: departmentId } = useDepartment();
+  const { programs, cohorts } = useDepartmentDb();
   const draft = useDraft<Draft>("announcement");
-  const [form, setForm] = React.useState<Draft>(() => draft.read() ?? EMPTY);
+  const [form, setForm] = React.useState<Draft>(() => {
+    const saved = draft.read() ?? EMPTY;
+    // Starts on the chosen department, so a message is not sent to everyone by mistake.
+    return departmentId && saved.to !== STAFF ? { ...saved, to: departmentId } : saved;
+  });
   const [problems, setProblems] = React.useState<{ title?: string; body?: string }>({});
   const [confirming, setConfirming] = React.useState(false);
   const [search, setSearch] = React.useState("");
@@ -99,7 +105,14 @@ function AnnouncementsContent() {
     }
   };
 
-  const items = (data ?? []).map((row) => ({
+  const inDepartment = (data ?? []).filter(
+    (row) =>
+      !departmentId ||
+      (!row.program_id && !row.cohort_id) ||
+      row.program_id === departmentId ||
+      cohorts.some((c) => c.id === row.cohort_id)
+  );
+  const items = inDepartment.map((row) => ({
     id: String(row.id),
     title: String(row.title),
     body: String(row.body),

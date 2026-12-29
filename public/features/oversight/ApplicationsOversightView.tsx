@@ -15,6 +15,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { Badge } from "@/components/ui/badge";
 import { operationsService } from "@/lib/services";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
 import { calculateAge, formatDate } from "@/lib/utils/formatters";
@@ -35,7 +36,7 @@ export function ApplicationsOversightView({
 }) {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
-  const { applications, programs } = state.db;
+  const { applications, programs } = useDepartmentDb();
 
   const [query, setQuery] = React.useState("");
   const [programFilters, setProgramFilters] = React.useState<string[]>([]);

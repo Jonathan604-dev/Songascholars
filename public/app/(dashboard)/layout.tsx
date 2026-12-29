@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DepartmentContent } from "./DepartmentContent";
 
 export const metadata: Metadata = {
   robots: {
@@ -13,8 +14,6 @@ export default function DashboardRootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <>
-      {children}
-    </>
+    <DepartmentContent>{children}</DepartmentContent>
   );
 }

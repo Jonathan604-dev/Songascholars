@@ -70,6 +70,7 @@ import {
   invalidateEntityCache,
 } from "@/lib/cache/idb-cache";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
+import { useDepartment } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 import { cn } from "@/lib/utils/cn";
@@ -138,6 +139,7 @@ export default function CoordinatorCoursesPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
   const fullScope = useStaffScope();
+  const { id: departmentId } = useDepartment();
   // Only offered when the person looks after more than one program
   const [programFilter, setProgramFilter] = React.useState("all");
   const scope = React.useMemo(() => {
@@ -153,7 +155,7 @@ export default function CoordinatorCoursesPage() {
   }, [fullScope, programFilter]);
   const { base: portalBase, isAdmin } = useStaffPortal();
 
-  const initialSummary = user?.id
+  const initialSummary = user?.id && !departmentId
     ? getMemoryCachedEntry<{
         stats: CoursesSummaryStats;
         courses: ManagedCourseRecord[];
@@ -242,7 +244,7 @@ export default function CoordinatorCoursesPage() {
           liveCoordinatorApi.getCoursesSummary<{
             stats: CoursesSummaryStats;
             courses: ManagedCourseRecord[];
-          }>(userId, forceFresh),
+          }>(userId, forceFresh, departmentId),
         ]);
 
         if (ws) {
@@ -286,7 +288,7 @@ export default function CoordinatorCoursesPage() {
         setIsLoading(false);
       }
     },
-    [userId]
+    [userId, departmentId]
   );
 
   React.useEffect(() => runSoon(() => {
@@ -504,7 +506,7 @@ export default function CoordinatorCoursesPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {fullScope.programs.length > 1 && (
+                {!isAdmin && fullScope.programs.length > 1 && (
                   <Select value={programFilter} onValueChange={setProgramFilter}>
                     <SelectTrigger aria-label="Program" className="h-9 w-full sm:w-52">
                       <SelectValue />

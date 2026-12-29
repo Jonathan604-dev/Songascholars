@@ -13,10 +13,13 @@ import {
   setApplicationsServiceDeps,
   submitApplication,
 } from "../src/services/applications.service.js";
+import { listBudgets, setFinanceServiceDeps } from "../src/services/finance.service.js";
 import {
   createActivity,
   createCohort,
   createProgram,
+  getCoordinatorCoursesSummary,
+  listEvaluations,
   setProgramsServiceDeps,
 } from "../src/services/programs.service.js";
 import type { AuthenticatedRequestUser, RoleKey } from "../src/types/index.js";
@@ -55,12 +58,14 @@ describe("Manager workflows", () => {
       transaction: async <T>(fn: (tx: QueryExecutor) => Promise<T>) => fn({ query }),
     };
     setProgramsServiceDeps(deps);
+    setFinanceServiceDeps(deps);
     setApplicationsServiceDeps(deps);
     setRbacDeps({ query });
   });
 
   afterEach(() => {
     setProgramsServiceDeps(null);
+    setFinanceServiceDeps(null);
     setApplicationsServiceDeps(null);
     setRbacDeps(null);
   });
@@ -216,5 +221,23 @@ describe("Manager workflows", () => {
       ["m", "/manager/applications/app"],
       ["c", "/coordinator/applications/app"],
     ]);
+  });
+
+  it("sends managers only the budgets and reviews of their own department", async () => {
+    await listBudgets(person("manager", [MINE]));
+    await listEvaluations(person("manager", [MINE]));
+    await listBudgets(person("finance"));
+    expect(ran("FROM budgets").map((c) => c.params)).toEqual([
+      [true, [MINE]],
+      [false, []],
+    ]);
+    expect(ran("FROM program_evaluations")[0].params).toEqual([true, [MINE]]);
+  });
+
+  it("choosing a department never opens a program the person may not see", async () => {
+    answers = [["FROM programs WHERE id = ANY", [{ id: MINE, name: "Mine" }]]];
+    const other = await getCoordinatorCoursesSummary(person("coordinator", [MINE]), "assigned", OTHER);
+    expect(other).toMatchObject({ courses: [], stats: { totalCourses: 0 } });
+    expect(ran("FROM opportunities")).toEqual([]);
   });
 });

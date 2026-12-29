@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { ROLES_CONFIG } from "@/lib/config/roles.config";
 import { adminService } from "@/lib/services";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDate } from "@/lib/utils/formatters";
 import type { RoleKey, User } from "@/types";
@@ -50,7 +51,7 @@ const ADMIN_ASSIGNABLE_ROLES: RoleKey[] = [
 export default function AdminUsersPage() {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
-  const { users } = state.db;
+  const { users } = useDepartmentDb();
 
   const [query, setQuery] = React.useState("");
   const [roleFilter, setRoleFilter] = React.useState<string[]>([]);

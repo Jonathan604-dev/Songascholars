@@ -153,9 +153,9 @@ export async function updateOpportunityController(req: Request, res: Response, n
   }
 }
 
-export async function listEvaluationsController(_req: Request, res: Response, next: NextFunction) {
+export async function listEvaluationsController(req: Request, res: Response, next: NextFunction) {
   try {
-    const items = await listEvaluations();
+    const items = await listEvaluations(requireAuth(req).user!);
     res.json({ items });
   } catch (err) {
     next(err);
@@ -233,7 +233,10 @@ export async function getCoordinatorCoursesSummaryController(
     const auth = requireAuth(req);
     const summary = await getCoordinatorCoursesSummary(
       auth.user!,
-      auth.permissionScope
+      auth.permissionScope,
+      typeof req.query.programId === "string" && req.query.programId.trim()
+        ? req.query.programId.trim()
+        : undefined
     );
     sendCachedJson(req, res, summary, "private, no-cache");
   } catch (err) {
@@ -252,6 +255,10 @@ export async function getCoordinatorCourseAnalyticsController(
       auth.user!,
       auth.permissionScope,
       {
+        programId:
+          typeof req.query.programId === "string" && req.query.programId.trim()
+            ? req.query.programId.trim()
+            : undefined,
         cohortId:
           typeof req.query.cohortId === "string" && req.query.cohortId.trim()
             ? req.query.cohortId.trim()

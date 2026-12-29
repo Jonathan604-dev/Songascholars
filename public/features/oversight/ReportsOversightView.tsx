@@ -23,7 +23,7 @@ import { StatCardRow } from "@/components/dashboard/DashboardWidgets";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { brandConfig } from "@/lib/config/brand.config";
 import { ROLE_NAMES } from "@/lib/config/plain-words";
-import { useDemoStore } from "@/lib/store/demo-store";
+import { useDepartment, useDepartmentDb } from "@/features/departments/useDepartment";
 import { exportToCsv } from "@/lib/utils/csv";
 import type { ApplicationStatus, RoleKey } from "@/types";
 
@@ -43,7 +43,6 @@ export function ReportsOversightView({
 }: {
   role: Extract<RoleKey, "admin" | "super_admin">;
 }) {
-  const state = useDemoStore();
   const {
     users,
     programs,
@@ -52,7 +51,8 @@ export function ReportsOversightView({
     applications,
     enrollments: allEnrollments,
     events,
-  } = state.db;
+  } = useDepartmentDb();
+  const { name: departmentName } = useDepartment();
   // Students who left a class are not counted.
   const enrollments = React.useMemo(
     () => allEnrollments.filter((e) => e.status !== "withdrawn"),
@@ -132,7 +132,8 @@ export function ReportsOversightView({
         <div className="space-y-6">
           <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#E5E7EB] bg-white p-4">
             <p className="text-sm text-[#64748B]">
-              Numbers for all programs together. You can print them or download lists for Excel.
+              Numbers for {departmentName ?? "all departments together"}. You can print them or
+              download lists for Excel.
             </p>
             <div className="flex flex-wrap gap-2">
               <SecondaryButton type="button" onClick={() => window.print()}>

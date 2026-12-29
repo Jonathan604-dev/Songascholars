@@ -22,6 +22,9 @@ import {
 } from "@/components/ui/dialog";
 import { ROLES_CONFIG } from "@/lib/config/roles.config";
 import { adminService, operationsService } from "@/lib/services";
+import { DepartmentBadges, StaffWithoutDepartment } from "@/features/departments/DepartmentNotices";
+import { worksInDepartment } from "@/features/departments/department-scope";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import type { User } from "@/types";
 
@@ -37,7 +40,8 @@ const STAFF_ROLES = [
 export default function AdminStaffPage() {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
-  const { users, programs, cohorts } = state.db;
+  const { users } = useDepartmentDb();
+  const { programs, cohorts } = state.db;
 
   const [query, setQuery] = React.useState("");
   const [roleFilter, setRoleFilter] = React.useState<string[]>([]);
@@ -75,7 +79,7 @@ export default function AdminStaffPage() {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
       return;
     }
-    toast.success("Program assignment updated.");
+    toast.success("Saved.");
   };
 
   const handleToggleCohort = async (
@@ -95,11 +99,11 @@ export default function AdminStaffPage() {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
       return;
     }
-    toast.success("Cohort assignment updated.");
+    toast.success("Saved.");
   };
 
   const liveAssignUser = assignTarget
-    ? users.find((u) => u.id === assignTarget.id) ?? assignTarget
+    ? state.db.users.find((u) => u.id === assignTarget.id) ?? assignTarget
     : null;
 
   const columns: ColumnDef<User>[] = [
@@ -124,36 +128,9 @@ export default function AdminStaffPage() {
       ),
     },
     {
-      id: "programs",
-      header: "Assigned Programs / Cohorts",
-      cell: ({ row }) => {
-        const u = row.original;
-        const assignedProgs = programs.filter(
-          (p) =>
-            p.coordinatorIds.includes(u.id) ||
-            (u.assignedProgramIds ?? []).includes(p.id)
-        );
-        const assignedCohorts = cohorts.filter((c) =>
-          c.mentorIds.includes(u.id)
-        );
-        return (
-          <div className="flex flex-wrap gap-1">
-            {assignedProgs.map((p) => (
-              <Badge key={p.id} variant="neutral" className="text-[10px]">
-                {p.shortName}
-              </Badge>
-            ))}
-            {assignedCohorts.map((c) => (
-              <Badge key={c.id} variant="orange" className="text-[10px]">
-                {c.name}
-              </Badge>
-            ))}
-            {assignedProgs.length === 0 && assignedCohorts.length === 0 && (
-              <span className="text-xs text-[#64748B]">Foundation-wide</span>
-            )}
-          </div>
-        );
-      },
+      id: "department",
+      header: "Department",
+      cell: ({ row }) => <DepartmentBadges user={row.original} />,
     },
     {
       accessorKey: "status",
@@ -162,8 +139,9 @@ export default function AdminStaffPage() {
     },
     {
       id: "actions",
-      header: "Assignments",
-      cell: ({ row }) => (
+      header: "",
+      cell: ({ row }) =>
+        worksInDepartment(row.original.role) ? (
         <Button
           type="button"
           variant="outline"
@@ -171,15 +149,16 @@ export default function AdminStaffPage() {
           onClick={() => setAssignTarget(row.original)}
         >
           <UserCog className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-          Assign Scope
+          Choose department
         </Button>
-      ),
+        ) : null,
     },
   ];
 
   return (
     <DashboardRouteGuard allowedRole="admin">
-      <DashboardShell role="admin" pageTitle="Staff Management">
+      <DashboardShell role="admin" pageTitle="Team">
+        <StaffWithoutDepartment onChoose={setAssignTarget} />
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-3">
             <SearchInput
@@ -215,19 +194,18 @@ export default function AdminStaffPage() {
                 <>
                   <DialogHeader>
                     <DialogTitle>
-                      Assign Programs & Cohorts — {liveAssignUser.firstName}{" "}
+                      Departments of {liveAssignUser.firstName}{" "}
                       {liveAssignUser.lastName}
                     </DialogTitle>
                     <DialogDescription>
-                      Role: {ROLES_CONFIG[liveAssignUser.role].label}. Changes
-                      update coordinator and mentor dashboards immediately.
+                      Role: {ROLES_CONFIG[liveAssignUser.role].label}
                     </DialogDescription>
                   </DialogHeader>
 
                   <div className="space-y-4">
                     <div className="space-y-2 rounded-[10px] border border-[#E5E7EB] p-3.5">
                       <p className="text-xs font-bold text-[#14265B]">
-                        Programs
+                        Departments
                       </p>
                       {programs.map((prog) => {
                         const checked =

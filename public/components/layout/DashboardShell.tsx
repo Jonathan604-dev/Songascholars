@@ -69,6 +69,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { StaffLoadNotice } from "./StaffLoadNotice";
+import { DepartmentBar } from "@/features/departments/DepartmentBar";
+import { MyDepartmentNotice } from "@/features/departments/DepartmentNotices";
+import { departmentsOf } from "@/features/departments/department-scope";
 import { LearnerBottomNav } from "@/components/layout/LearnerBottomNav";
 import { Logo } from "@/components/shared/Logo";
 import { NotificationDropdown } from "@/components/shared/NotificationDropdown";
@@ -558,6 +561,16 @@ export function DashboardHeader({
       : roleDef.baseRoute;
   const isDashboardHome = pathname === effectiveBaseRoute;
 
+  const departmentLine = React.useMemo(
+    () =>
+      user && (role === "manager" || role === "mentor")
+        ? departmentsOf(state.db, user)
+            .map((p, _, all) => (all.length > 1 ? p.shortName || p.name : p.name))
+            .join(" and ")
+        : "",
+    [role, user, state.db]
+  );
+
   const portalHeading = React.useMemo(() => {
     if (role !== "coordinator") return title;
     const assignedIds = user?.assignedProgramIds ?? [];
@@ -702,6 +715,9 @@ export function DashboardHeader({
             <Menu className="h-5 w-5" />
           </Button>
           <div className="min-w-0">
+            {departmentLine && (
+              <p className="truncate text-xs font-semibold text-white/90">{departmentLine}</p>
+            )}
             <h1 className="truncate font-serif text-lg font-bold text-white sm:text-xl">
               {portalHeading}
             </h1>
@@ -888,7 +904,9 @@ export function DashboardShell({
               {t(pageTitle)}
             </h1>
           )}
+          <DepartmentBar />
           <StaffLoadNotice />
+          <MyDepartmentNotice />
           {children}
         </main>
       </div>

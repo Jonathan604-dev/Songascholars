@@ -21,13 +21,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { operationsService } from "@/lib/services";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import type { Program } from "@/types";
 
 export default function SuperAdminProgramsPage() {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
-  const { programs, activities } = state.db;
+  const { programs, activities } = useDepartmentDb();
 
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Program | null>(null);

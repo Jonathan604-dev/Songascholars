@@ -349,7 +349,8 @@ export async function listStaffQuestions(user: AuthenticatedRequestUser) {
   const res = await orIfNotInstalled(
     getDeps().query<Row>(
       `SELECT q.id, q.author_id, q.body, q.created_at, u.first_name, u.last_name,
-              u.role::text AS role, m.title AS lesson_title, ${cohortTitleSql("c")} AS course_title
+              u.role::text AS role, m.title AS lesson_title, pa.program_id,
+              ${cohortTitleSql("c")} AS course_title
        FROM lesson_questions q
        INNER JOIN users u ON u.id = q.author_id
        INNER JOIN learning_materials m ON m.id = q.lesson_id
@@ -369,6 +370,7 @@ export async function listStaffQuestions(user: AuthenticatedRequestUser) {
       ...toPost(user, r),
       lessonTitle: String(r.lesson_title),
       courseTitle: String(r.course_title ?? ""),
+      programId: String(r.program_id),
       answers: answers.get(String(r.id)) ?? [],
     })),
   };
@@ -450,7 +452,7 @@ export async function listStaffReviews(user: AuthenticatedRequestUser) {
   const res = await orIfNotInstalled(
     getDeps().query<Row>(
       `SELECT r.opportunity_id, r.participant_id, r.rating, r.comment, r.hidden, r.updated_at,
-              o.title AS course_title, u.first_name, u.last_name
+              o.title AS course_title, o.program_id, u.first_name, u.last_name
        FROM course_reviews r
        INNER JOIN opportunities o ON o.id = r.opportunity_id
        INNER JOIN users u ON u.id = r.participant_id
@@ -465,6 +467,7 @@ export async function listStaffReviews(user: AuthenticatedRequestUser) {
       courseId: String(r.opportunity_id),
       participantId: String(r.participant_id),
       courseTitle: String(r.course_title),
+      programId: String(r.program_id),
       name: fullName(r),
       rating: Number(r.rating),
       comment: String(r.comment ?? ""),

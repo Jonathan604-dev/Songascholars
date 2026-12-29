@@ -5,11 +5,12 @@ import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { getCoordinatorScope } from "@/features/coordinators/coordinator-selectors";
 import { getCoordinatorPortalBaseRoute, ROLES_CONFIG } from "@/lib/config/roles.config";
+import { useDepartment } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 
 /**
  * Coordinators and administrators use the same course pages. Coordinators see their own
- * programs, administrators see every program, and each stays in their own menu.
+ * programs, administrators see the department they chose, and each stays in their own menu.
  */
 export function useStaffPortal() {
   const state = useDemoStore();
@@ -29,9 +30,17 @@ export function useStaffScope() {
   const state = useDemoStore();
   const { isAdmin } = useStaffPortal();
   const userId = getActiveDemoUser(state)?.id;
+  const { id: departmentId } = useDepartment();
   return React.useMemo(
-    () => getCoordinatorScope(state.db, userId, isAdmin),
-    [state.db, userId, isAdmin]
+    () =>
+      getCoordinatorScope(
+        departmentId
+          ? { ...state.db, programs: state.db.programs.filter((p) => p.id === departmentId) }
+          : state.db,
+        userId,
+        isAdmin
+      ),
+    [state.db, userId, isAdmin, departmentId]
   );
 }
 

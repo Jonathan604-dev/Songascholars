@@ -1,12 +1,12 @@
+import { departmentIdsOf } from "@/features/departments/department-scope";
 import type { DemoDatabase } from "@/lib/types/live-database";
 
 export function getManagerScope(db: DemoDatabase, userId?: string) {
   const user = db.users.find((u) => u.id === userId);
-  const assignedProgramIds = new Set(
-    user?.assignedProgramIds?.length
-      ? user.assignedProgramIds
-      : db.programs.map((p) => p.id)
-  );
+  // Without a manager this covers every program. A manager without a department sees none.
+  const assignedProgramIds = user
+    ? departmentIdsOf(db, user)
+    : new Set(db.programs.map((p) => p.id));
 
   const programs = db.programs.filter((p) => assignedProgramIds.has(p.id));
   const activities = db.activities.filter((a) =>

@@ -85,12 +85,17 @@ export default function ManagerDashboardPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-[#64748B]">
-              Supervising{" "}
-              <strong className="text-[#14265B]">
-                {scope.programs.map((p) => p.name).join(" & ")}
-              </strong>
-              . Review coordinator recommendations, finalize decisions, and
-              evaluate outcomes.
+              {scope.programs.length > 0 && (
+                <>
+                  Your department:{" "}
+                  <strong className="text-[#14265B]">
+                    {scope.programs.map((p) => p.name).join(" and ")}
+                  </strong>
+                  .{" "}
+                </>
+              )}
+              Read the advice of the coordinators, decide on applications, and follow how the
+              courses are going.
             </CardContent>
           </Card>
 

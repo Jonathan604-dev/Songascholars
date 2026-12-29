@@ -21,13 +21,17 @@ import {
 } from "@/components/ui/dialog";
 import { ROLE_NAMES } from "@/lib/config/plain-words";
 import { adminService, operationsService } from "@/lib/services";
+import { DepartmentBadges, StaffWithoutDepartment } from "@/features/departments/DepartmentNotices";
+import { worksInDepartment } from "@/features/departments/department-scope";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import type { User } from "@/types";
 
 export default function SuperAdminStaffPage() {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
-  const { users, programs, cohorts } = state.db;
+  const { users } = useDepartmentDb();
+  const { programs, cohorts } = state.db;
 
   const [query, setQuery] = React.useState("");
   const [target, setTarget] = React.useState<User | null>(null);
@@ -47,7 +51,7 @@ export default function SuperAdminStaffPage() {
   }, [query, users]);
 
   const liveUser = target
-    ? users.find((u) => u.id === target.id) ?? target
+    ? state.db.users.find((u) => u.id === target.id) ?? target
     : null;
 
   const columns: ColumnDef<User>[] = [
@@ -72,6 +76,11 @@ export default function SuperAdminStaffPage() {
       ),
     },
     {
+      id: "department",
+      header: "Department",
+      cell: ({ row }) => <DepartmentBadges user={row.original} />,
+    },
+    {
       accessorKey: "status",
       header: "Status",
       cell: ({ row }) => <StatusBadge status={row.original.status} />,
@@ -79,7 +88,8 @@ export default function SuperAdminStaffPage() {
     {
       id: "actions",
       header: "",
-      cell: ({ row }) => (
+      cell: ({ row }) =>
+        worksInDepartment(row.original.role) ? (
         <Button
           type="button"
           size="sm"
@@ -87,15 +97,16 @@ export default function SuperAdminStaffPage() {
           onClick={() => setTarget(row.original)}
         >
           <UserCog className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-          Choose programs
+          Choose department
         </Button>
-      ),
+        ) : null,
     },
   ];
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
       <DashboardShell role="super_admin" pageTitle="Team">
+        <StaffWithoutDepartment onChoose={setTarget} />
         <div className="space-y-6">
           <SearchInput
             value={query}
@@ -118,7 +129,7 @@ export default function SuperAdminStaffPage() {
                 <>
                   <DialogHeader>
                     <DialogTitle>
-                      Programs of {liveUser.firstName} {liveUser.lastName}
+                      Departments of {liveUser.firstName} {liveUser.lastName}
                     </DialogTitle>
                     <DialogDescription>
                       Role: {ROLE_NAMES[liveUser.role]}
@@ -127,7 +138,7 @@ export default function SuperAdminStaffPage() {
                   <div className="space-y-4">
                     <div className="space-y-2 rounded-[10px] border border-[#E5E7EB] p-3.5">
                       <p className="text-xs font-bold text-[#14265B]">
-                        Programs
+                        Departments
                       </p>
                       {programs.map((p) => {
                         const checked =

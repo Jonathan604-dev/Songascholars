@@ -44,6 +44,7 @@ import {
   subscribeLiveNotifications,
   subscribeStaffActivity,
 } from "@/lib/realtime/socket-client";
+import { useDepartment } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/formatters";
@@ -89,6 +90,12 @@ interface CertificateQueueResponse {
 }
 
 type FilterTab = "all" | "pending" | "issued" | "in_progress";
+
+function certificateStep(item: CertificateQueueItem): Exclude<FilterTab, "all"> {
+  if (item.certificateStatus === "issued" || item.certificateStatus === "approved") return "issued";
+  if (item.certificateStatus === "pending" || item.allRequirementsMet) return "pending";
+  return "in_progress";
+}
 
 export default function CoordinatorCertificatesPage() {
   const state = useDemoStore();
@@ -204,23 +211,17 @@ export default function CoordinatorCertificatesPage() {
     }
   };
 
-  const items = data?.items ?? [];
+  const { id: departmentId } = useDepartment();
+  const items = React.useMemo(
+    () => (data?.items ?? []).filter((i) => !departmentId || i.programId === departmentId),
+    [data, departmentId]
+  );
 
   const filteredItems = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items
       .filter((item) => {
-        const isIssued =
-          item.certificateStatus === "issued" ||
-          item.certificateStatus === "approved";
-        const isPending =
-          !isIssued &&
-          (item.certificateStatus === "pending" || item.allRequirementsMet);
-
-        if (activeTab === "issued") return isIssued;
-        if (activeTab === "pending") return isPending;
-        if (activeTab === "in_progress") return !isIssued && !isPending;
-        return true;
+        return activeTab === "all" || certificateStep(item) === activeTab;
       })
       .filter((item) => {
         if (!q) return true;
@@ -233,11 +234,13 @@ export default function CoordinatorCertificatesPage() {
       });
   }, [items, activeTab, searchQuery]);
 
-  const stats = data?.stats ?? {
-    totalLearners: 0,
-    pendingApproval: 0,
-    approvedIssued: 0,
-    inProgress: 0,
+  const issuedCount = items.filter((i) => certificateStep(i) === "issued").length;
+  const pendingCount = items.filter((i) => certificateStep(i) === "pending").length;
+  const stats = {
+    totalLearners: items.length,
+    pendingApproval: pendingCount,
+    approvedIssued: issuedCount,
+    inProgress: items.length - issuedCount - pendingCount,
   };
 
   const kpis = [

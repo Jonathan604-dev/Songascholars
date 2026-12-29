@@ -48,6 +48,7 @@ export function syncMentorWorkspace(userId: string): Promise<void> {
           directMessages: ws.directMessages ?? prev.directMessages,
         };
       });
+      useDemoStore.setState({ workspaceUserId: userId });
     })
     .finally(() => {
       inflight = null;

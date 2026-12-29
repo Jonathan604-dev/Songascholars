@@ -333,10 +333,14 @@ export async function attachReceipt(
   return { attached: true };
 }
 
-export async function listBudgets() {
+/** Managers and coordinators only get the budgets of their own programs. */
+export async function listBudgets(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
+  const ownOnly = user.role === "manager" || user.role === "coordinator";
   const res = await query(
-    "SELECT * FROM budgets ORDER BY year DESC, program_id ASC"
+    `SELECT * FROM budgets WHERE (NOT $1::boolean OR program_id = ANY($2::uuid[]))
+     ORDER BY year DESC, program_id ASC`,
+    [ownOnly, user.assignedProgramIds]
   );
   return res.rows;
 }

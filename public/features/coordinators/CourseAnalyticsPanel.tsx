@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDepartment } from "@/features/departments/useDepartment";
 import {
   Award,
   BarChart3,
@@ -68,11 +69,14 @@ export function CourseAnalyticsPanel() {
   const [fromDate, setFromDate] = React.useState("");
   const [toDate, setToDate] = React.useState("");
 
+  const { id: departmentId } = useDepartment();
+
   const loadAnalytics = React.useCallback(async () => {
     setLoading(true);
     try {
       const res =
         await liveCoordinatorApi.getCourseAnalytics<CourseAnalyticsResponse>({
+          ...(departmentId ? { programId: departmentId } : {}),
           ...(cohortFilter !== "all" ? { cohortId: cohortFilter } : {}),
           ...(fromDate ? { from: fromDate } : {}),
           ...(toDate ? { to: toDate } : {}),
@@ -85,7 +89,7 @@ export function CourseAnalyticsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [cohortFilter, fromDate, toDate]);
+  }, [departmentId, cohortFilter, fromDate, toDate]);
 
   React.useEffect(() => runSoon(() => {
     void loadAnalytics();

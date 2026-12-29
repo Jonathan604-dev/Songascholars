@@ -29,6 +29,8 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { brandConfig } from "@/lib/config/brand.config";
 import { ROLES_CONFIG } from "@/lib/config/roles.config";
+import { StaffWithoutDepartment } from "@/features/departments/DepartmentNotices";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDateTime } from "@/lib/utils/formatters";
 import type { RoleKey } from "@/types";
@@ -36,7 +38,7 @@ import type { RoleKey } from "@/types";
 export default function AdminDashboardPage() {
   const state = useDemoStore();
   const user = getActiveDemoUser(state);
-  const { users, programs, applications, auditLogs, contactMessages } = state.db;
+  const { users, programs, applications, auditLogs, contactMessages } = useDepartmentDb();
 
   const newContactMessagesCount = React.useMemo(
     () => contactMessages.filter((m) => m.status === "new").length,
@@ -85,15 +87,16 @@ export default function AdminDashboardPage() {
 
   const userNameById = React.useMemo(() => {
     const map = new Map<string, string>();
-    for (const u of users) {
+    for (const u of state.db.users) {
       map.set(u.id, `${u.firstName} ${u.lastName}`);
     }
     return map;
-  }, [users]);
+  }, [state.db.users]);
 
   return (
     <DashboardRouteGuard allowedRole="admin">
       <DashboardShell role="admin" pageTitle="Administrator Dashboard">
+        <StaffWithoutDepartment teamHref="/admin/staff" />
         <div className="space-y-6">
           <Card className="border-t-4 border-t-[#EF863E]">
             <CardHeader>

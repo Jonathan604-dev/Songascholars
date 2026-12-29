@@ -756,10 +756,14 @@ export async function updateOpportunity(
   return updated.rows[0];
 }
 
-export async function listEvaluations() {
+/** Managers and coordinators only get the reviews of their own programs. */
+export async function listEvaluations(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
+  const ownOnly = user.role === "manager" || user.role === "coordinator";
   const res = await query(
-    "SELECT * FROM program_evaluations ORDER BY updated_at DESC LIMIT 100"
+    `SELECT * FROM program_evaluations WHERE (NOT $1::boolean OR program_id = ANY($2::uuid[]))
+     ORDER BY updated_at DESC LIMIT 100`,
+    [ownOnly, user.assignedProgramIds]
   );
   return res.rows;
 }
@@ -846,9 +850,10 @@ export async function updateEvaluation(
 
 export async function getCoordinatorCoursesSummary(
   user: AuthenticatedRequestUser,
-  scope: PermissionScope | undefined
+  scope: PermissionScope | undefined,
+  programId?: string
 ) {
-  const cacheKey = `coordinator:courses-summary:${user.id}:${scope ?? "assigned"}`;
+  const cacheKey = `coordinator:courses-summary:${user.id}:${scope ?? "assigned"}:${programId ?? "all"}`;
   const cached = cacheService.get<Record<string, unknown>>(cacheKey);
   if (cached) return cached;
 
@@ -867,6 +872,8 @@ export async function getCoordinatorCoursesSummary(
           [user.assignedProgramIds]
         )
       : { rows: [] as Record<string, unknown>[] };
+  // Only narrows what this person may already see.
+  if (programId) programsRes.rows = programsRes.rows.filter((p) => String(p.id) === programId);
 
   const programIds = programsRes.rows.map((p) => String(p.id));
   if (programIds.length === 0) {
@@ -2978,7 +2985,7 @@ export async function updateCoursePublishStatus(
 export async function getCoordinatorCourseAnalytics(
   user: AuthenticatedRequestUser,
   scope: PermissionScope | undefined,
-  filters: { cohortId?: string; from?: string; to?: string }
+  filters: { programId?: string; cohortId?: string; from?: string; to?: string }
 ) {
   const { query } = getDeps();
   const isAllScope =
@@ -2991,6 +2998,8 @@ export async function getCoordinatorCourseAnalytics(
   } else {
     programIds = user.assignedProgramIds;
   }
+  // Only narrows what this person may already see.
+  if (filters.programId) programIds = programIds.filter((id) => id === filters.programId);
 
   if (programIds.length === 0) {
     return {

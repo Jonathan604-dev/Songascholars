@@ -14,6 +14,7 @@ import { CourseStructurePreviewModal } from "@/features/coordinators/CourseStruc
 import { courseReviewState, readCourseReview } from "@/features/coordinators/course-review";
 import { liveCoordinatorApi } from "@/lib/api/live-services";
 import { subscribeCacheInvalidation } from "@/lib/realtime/socket-client";
+import { useDepartment } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/formatters";
@@ -66,12 +67,15 @@ export function CourseReviewsView({ role }: { role: "manager" | "admin" | "super
     };
   }, [load]);
 
+  const { id: departmentId } = useDepartment();
   const programs = React.useMemo(
     () => Array.from(new Map((courses ?? []).map((c) => [c.programId, c.programName]))),
     [courses]
   );
   const inProgram = (courses ?? []).filter(
-    (c) => programId === "all" || c.programId === programId
+    (c) =>
+      (!departmentId || c.programId === departmentId) &&
+      (programId === "all" || c.programId === programId)
   );
   const groups: Record<Tab, ManagedCourseRecord[]> = {
     waiting: inProgram.filter((c) => c.publishStatus === "under_review"),
@@ -143,7 +147,7 @@ export function CourseReviewsView({ role }: { role: "manager" | "admin" | "super
                 </button>
               ))}
             </div>
-            {programs.length > 1 && (
+            {role === "manager" && programs.length > 1 && (
               <label className="flex items-center gap-2 text-xs font-semibold text-[#475569] dark:text-slate-300">
                 Program
                 <select

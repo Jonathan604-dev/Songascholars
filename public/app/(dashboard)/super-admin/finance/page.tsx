@@ -24,13 +24,13 @@ import {
   computeMonthlyCashflow,
 } from "@/features/finance/finance-selectors";
 import { brandConfig } from "@/lib/config/brand.config";
-import { useDemoStore } from "@/lib/store/demo-store";
+import { useDepartment, useDepartmentDb } from "@/features/departments/useDepartment";
 import { cn } from "@/lib/utils/cn";
 import { formatRwf } from "@/lib/utils/formatters";
 
 export default function SuperAdminFinancePage() {
-  const state = useDemoStore();
-  const { transactions, budgets, programs } = state.db;
+  const { name: departmentName } = useDepartment();
+  const { transactions, budgets, programs } = useDepartmentDb();
 
   const totals = React.useMemo(
     () => computeFinanceTotals(transactions),
@@ -56,6 +56,8 @@ export default function SuperAdminFinancePage() {
             <span>
               All the money of Songa and the budget of each program. The finance officer writes
               it down; here you can follow it.
+              {departmentName &&
+                ` You now see only the money written down for ${departmentName}.`}
             </span>
           </div>
 

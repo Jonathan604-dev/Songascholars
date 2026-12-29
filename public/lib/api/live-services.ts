@@ -517,19 +517,22 @@ export const liveCoordinatorApi = {
     }),
   getCoursesSummary: <T = Record<string, unknown>>(
     userId: string,
-    skipCache = false
+    skipCache = false,
+    programId?: string | null
   ) =>
-    apiFetch<T>("/programs/coordinator/courses/summary", {
+    apiFetch<T>(`/programs/coordinator/courses/summary${programId ? `?programId=${programId}` : ""}`, {
       entity: "opportunities",
       userScope: userId,
       skipCache,
     }),
   getCourseAnalytics: <T = Record<string, unknown>>(params?: {
+    programId?: string;
     cohortId?: string;
     from?: string;
     to?: string;
   }) => {
     const qs = new URLSearchParams();
+    if (params?.programId) qs.set("programId", params.programId);
     if (params?.cohortId) qs.set("cohortId", params.cohortId);
     if (params?.from) qs.set("from", params.from);
     if (params?.to) qs.set("to", params.to);

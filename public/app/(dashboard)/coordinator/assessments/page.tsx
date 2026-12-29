@@ -57,6 +57,7 @@ import {
   subscribeCacheInvalidation,
   subscribeLiveNotifications,
 } from "@/lib/realtime/socket-client";
+import { useDepartment, useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { cn } from "@/lib/utils/cn";
 import { formatDate, formatDateTime } from "@/lib/utils/formatters";
@@ -170,6 +171,34 @@ interface HubQuizAttempt {
   gradedAt: string | null;
 }
 
+/** Keeps only the work of the given classes and counts it again. */
+function narrowHub(hub: AssessmentsHubResponse, classIds: Set<string>): AssessmentsHubResponse {
+  const inClasses = (row: { cohortId: string }) => classIds.has(row.cohortId);
+  const quizzes = hub.quizzes.filter(inClasses);
+  const assignments = hub.assignments.filter(inClasses);
+  const submissions = hub.submissions.filter(inClasses);
+  const quizAttempts = hub.quizAttempts.filter(inClasses);
+  const toCheck = quizAttempts.filter((a) => a.gradingStatus === "pending_manual").length;
+  return {
+    stats: {
+      totalQuizzes: quizzes.length,
+      totalAssignments: assignments.length,
+      pendingAssignmentGrades: submissions.filter((s) =>
+        ["submitted", "late", "under_review"].includes(s.status)
+      ).length,
+      pendingQuizGrades: toCheck,
+      totalGraded:
+        submissions.filter((s) => s.status === "graded").length + quizAttempts.length - toCheck,
+      lateSubmissions: submissions.filter((s) => s.isLate).length,
+    },
+    cohorts: hub.cohorts.filter((c) => classIds.has(c.id)),
+    quizzes,
+    assignments,
+    submissions,
+    quizAttempts,
+  };
+}
+
 interface AssessmentsHubResponse {
   stats: {
     totalQuizzes: number;
@@ -229,7 +258,16 @@ export default function CoordinatorAssessmentsPage() {
   const searchParams = useSearchParams();
   const user = useDemoStore(getActiveDemoUser);
 
-  const [hub, setHub] = React.useState<AssessmentsHubResponse | null>(null);
+  const [loadedHub, setHub] = React.useState<AssessmentsHubResponse | null>(null);
+  const { id: departmentId } = useDepartment();
+  const { cohorts: departmentClasses } = useDepartmentDb();
+  const hub = React.useMemo(
+    () =>
+      loadedHub && departmentId
+        ? narrowHub(loadedHub, new Set(departmentClasses.map((c) => c.id)))
+        : loadedHub,
+    [loadedHub, departmentId, departmentClasses]
+  );
   const [loading, setLoading] = React.useState(true);
   const [activeTab, setActiveTab] = React.useState<PrimaryTab>(() => {
     const t = searchParams?.get("tab");

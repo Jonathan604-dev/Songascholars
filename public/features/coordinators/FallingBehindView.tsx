@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDepartment, useDepartmentDb } from "@/features/departments/useDepartment";
 import Link from "next/link";
 import { AlertCircle, Bell, CheckCircle2, Clock, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -27,7 +28,17 @@ export function RiskBadge({ level }: { level: "high" | "medium" }) {
 
 export function FallingBehindView() {
   const { base: portalBase } = useStaffPortal();
-  const [data, setData] = React.useState<FallingBehind | null>(null);
+  const [loaded, setData] = React.useState<FallingBehind | null>(null);
+  const { id: departmentId } = useDepartment();
+  const { enrollments } = useDepartmentDb();
+  const data = React.useMemo(() => {
+    if (!loaded || !departmentId) return loaded;
+    const active = enrollments.filter((e) => e.status === "active");
+    return {
+      activeStudents: new Set(active.map((e) => e.participantId)).size,
+      items: loaded.items.filter((i) => i.programId === departmentId),
+    };
+  }, [loaded, departmentId, enrollments]);
   const [error, setError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
   const [busyId, setBusyId] = React.useState<string | null>(null);

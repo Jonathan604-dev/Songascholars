@@ -42,6 +42,7 @@ export interface LessonQuestion extends CommunityPost {
 export interface StaffQuestion extends LessonQuestion {
   lessonTitle: string;
   courseTitle: string;
+  programId: string;
 }
 
 export interface CourseReviews {
@@ -53,6 +54,7 @@ export interface StaffReview {
   courseId: string;
   participantId: string;
   courseTitle: string;
+  programId: string;
   name: string;
   rating: number;
   comment: string;

@@ -12,6 +12,7 @@ import { FilterDropdown } from "@/components/shared/FilterDropdown";
 import { SearchInput } from "@/components/shared/SearchInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { SecondaryButton } from "@/components/shared/ActionButtons";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
 import { formatDate } from "@/lib/utils/formatters";
@@ -31,7 +32,7 @@ export function ParticipantsOversightView({
     activities,
     attendanceRecords,
     trainingSessions,
-  } = state.db;
+  } = useDepartmentDb();
 
   const [query, setQuery] = React.useState("");
   const [programFilter, setProgramFilter] = React.useState<string[]>([]);

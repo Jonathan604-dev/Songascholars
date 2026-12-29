@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { operationsService } from "@/lib/services";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { exportToCsv } from "@/lib/utils/csv";
 import { formatDate, slugify } from "@/lib/utils/formatters";
@@ -42,7 +43,7 @@ export function EventsOversightView({
 }) {
   const state = useDemoStore();
   const actor = getActiveDemoUser(state);
-  const { events, eventRegistrations } = state.db;
+  const { events, eventRegistrations } = useDepartmentDb();
 
   const [editOpen, setEditOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Event | null>(null);

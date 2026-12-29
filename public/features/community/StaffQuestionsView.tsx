@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDepartment } from "@/features/departments/useDepartment";
 import { CheckCircle2, HelpCircle, MessageSquare, Star } from "lucide-react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/shared/States";
@@ -42,6 +43,7 @@ export function StaffQuestionsView({ canHideReviews = true }: { canHideReviews?:
     (fresh) => communityApi.staffReviews(userId!, fresh),
     ["community"]
   );
+  const { id: departmentId } = useDepartment();
   const [onlyWaiting, setOnlyWaiting] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -68,8 +70,10 @@ export function StaffQuestionsView({ canHideReviews = true }: { canHideReviews?:
   }
   if (!questions.data.available) return <Empty text="This page is not switched on yet." />;
 
-  const allQuestions = questions.data.items;
-  const allReviews = reviews.data.items;
+  const inDepartment = (row: { programId: string }) =>
+    !departmentId || row.programId === departmentId;
+  const allQuestions = questions.data.items.filter(inDepartment);
+  const allReviews = reviews.data.items.filter(inDepartment);
   const waiting = allQuestions.filter(waits).length;
   const average = allReviews.length
     ? Math.round((allReviews.reduce((sum, r) => sum + r.rating, 0) / allReviews.length) * 10) / 10

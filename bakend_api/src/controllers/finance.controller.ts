@@ -64,9 +64,9 @@ export async function attachReceiptController(req: Request, res: Response, next:
   }
 }
 
-export async function listBudgetsController(_req: Request, res: Response, next: NextFunction) {
+export async function listBudgetsController(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json({ items: await listBudgets() });
+    res.json({ items: await listBudgets(requireUser(req)) });
   } catch (err) {
     next(err);
   }

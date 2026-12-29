@@ -35,6 +35,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { computeFinanceTotals } from "@/features/finance/finance-selectors";
 import { activityText, placeName, ROLE_NAMES } from "@/lib/config/plain-words";
 import { brandConfig } from "@/lib/config/brand.config";
+import { StaffWithoutDepartment } from "@/features/departments/DepartmentNotices";
+import { useDepartmentDb } from "@/features/departments/useDepartment";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { formatDateTime, formatRwf } from "@/lib/utils/formatters";
 import type { ApplicationStatus, RoleKey } from "@/types";
@@ -60,7 +62,7 @@ export default function SuperAdminOverviewPage() {
     enrollments,
     transactions,
     auditLogs,
-  } = state.db;
+  } = useDepartmentDb();
 
   const roleDistribution = React.useMemo(() => {
     const counts = new Map<RoleKey, number>();
@@ -97,13 +99,14 @@ export default function SuperAdminOverviewPage() {
   );
 
   const userNameById = React.useMemo(
-    () => new Map(users.map((u) => [u.id, `${u.firstName} ${u.lastName}`])),
-    [users]
+    () => new Map(state.db.users.map((u) => [u.id, `${u.firstName} ${u.lastName}`])),
+    [state.db.users]
   );
 
   return (
     <DashboardRouteGuard allowedRole="super_admin">
       <DashboardShell role="super_admin" pageTitle="Home">
+        <StaffWithoutDepartment teamHref="/super-admin/staff" />
         <div className="space-y-6">
           <Card className="border-t-4 border-t-[#EF863E]">
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
@@ -133,7 +136,7 @@ export default function SuperAdminOverviewPage() {
             <StatCard
               label="Applications"
               value={applications.length}
-              trend={`${enrollments.filter((e) => e.status === "active").length} students in a class`}
+              trend={`In a class now: ${enrollments.filter((e) => e.status === "active").length}`}
               icon={<FileCheck className="h-5 w-5" />}
             />
             <StatCard
