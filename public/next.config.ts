@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // Some tests import files of the API, whose packages Vercel does not install.
+  // "npm run typecheck" still checks the tests.
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   experimental: {
     optimizePackageImports: [
       "lucide-react",
