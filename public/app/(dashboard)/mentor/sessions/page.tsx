@@ -9,6 +9,7 @@ import { CalendarView } from "@/components/shared/CalendarView";
 import { ConfirmationDialog } from "@/components/shared/ConfirmationDialog";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { EmptyState } from "@/components/shared/States";
 import { FormField } from "@/components/forms/FormField";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -205,6 +206,12 @@ export default function MentorSessionsPage() {
             />
           ) : (
             <div className="space-y-3">
+              {scope.sessions.length === 0 && (
+                <EmptyState
+                  title="No sessions yet"
+                  description="Create one and your learners will be told about it."
+                />
+              )}
               {scope.sessions.map((s) => {
                 const cohort = scope.cohorts.find((c) => c.id === s.cohortId);
                 return (
@@ -425,6 +432,7 @@ export default function MentorSessionsPage() {
           title={`Cancel "${cancelTarget?.title}"?`}
           description="Cohort participants will receive a cancellation notification in the platform."
           confirmLabel="Cancel session"
+          cancelLabel="Keep session"
           onConfirm={async () => {
             if (!user || !cancelTarget) return;
             await learningService.updateSession(

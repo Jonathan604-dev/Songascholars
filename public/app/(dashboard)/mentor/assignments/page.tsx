@@ -7,6 +7,7 @@ import { DashboardRouteGuard } from "@/components/auth/DashboardRouteGuard";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/ActionButtons";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { EmptyState } from "@/components/shared/States";
 import { FormField } from "@/components/forms/FormField";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +30,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { getMentorScope } from "@/features/mentors/mentor-selectors";
 import { learningService } from "@/lib/services";
+import { getPrivateDocumentDownloadUrl } from "@/lib/api/media-upload";
 import { getActiveDemoUser, useDemoStore } from "@/lib/store/demo-store";
 import { endOfDayIso, formatDate } from "@/lib/utils/formatters";
 import type { Submission } from "@/types";
@@ -42,7 +44,9 @@ export default function MentorAssignmentsPage() {
   );
 
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [cohortId, setCohortId] = React.useState(scope.cohorts[0]?.id ?? "");
+  const [cohortId, setCohortId] = React.useState("");
+  // The cohorts arrive after the page opens, so the first one is chosen here
+  const chosenCohortId = cohortId || scope.cohorts[0]?.id || "";
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [dueDate, setDueDate] = React.useState(() =>
@@ -52,19 +56,19 @@ export default function MentorAssignmentsPage() {
   const [saving, setSaving] = React.useState(false);
 
   const [gradingSub, setGradingSub] = React.useState<Submission | null>(null);
-  const [scoreInput, setScoreInput] = React.useState(85);
+  const [scoreInput, setScoreInput] = React.useState("");
   const [feedbackInput, setFeedbackInput] = React.useState("");
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !cohortId || !title.trim() || !description.trim()) {
+    if (!user || !chosenCohortId || !title.trim() || !description.trim()) {
       toast.error("Cohort, title, and description are required.");
       return;
     }
     setSaving(true);
     try {
       await learningService.createAssignment({
-        cohortId,
+        cohortId: chosenCohortId,
         title: title.trim(),
         description: description.trim(),
         dueDate: endOfDayIso(dueDate),
@@ -82,18 +86,48 @@ export default function MentorAssignmentsPage() {
     }
   };
 
-  const handleGrade = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const gradingAssignment = scope.assignments.find(
+    (a) => a.id === gradingSub?.assignmentId
+  );
+  const gradingMax = gradingAssignment?.maxScore ?? 100;
+  const gradingLearner = state.db.users.find(
+    (u) => u.id === gradingSub?.participantId
+  );
+
+  const openFile = async (documentId: string) => {
+    try {
+      const res = await getPrivateDocumentDownloadUrl(documentId);
+      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not open this file. Please try again.");
+    }
+  };
+
+  const saveGrade = async (status: "graded" | "returned_for_revision") => {
     if (!user || !gradingSub) return;
+    const score = Number(scoreInput);
+    if (status === "graded" && (scoreInput.trim() === "" || !(score >= 0 && score <= gradingMax))) {
+      toast.error(`Enter a score from 0 to ${gradingMax}.`);
+      return;
+    }
+    if (status === "returned_for_revision" && !feedbackInput.trim()) {
+      toast.error("Write what the learner should change before sending the work back.");
+      return;
+    }
     setSaving(true);
     try {
       await learningService.gradeSubmission(
         gradingSub.id,
-        scoreInput,
+        status === "graded" ? score : 0,
         feedbackInput.trim(),
-        user.id
+        user.id,
+        status
       );
-      toast.success("Score and feedback saved.");
+      toast.success(
+        status === "graded"
+          ? "Score and feedback saved. The learner was notified."
+          : "Work sent back. The learner was asked to change it."
+      );
       setGradingSub(null);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Could not save. Please try again.");
@@ -131,6 +165,12 @@ export default function MentorAssignmentsPage() {
             </TabsList>
 
             <TabsContent value="submissions" className="space-y-3">
+              {reviewQueue.length === 0 && (
+                <EmptyState
+                  title="No work handed in yet"
+                  description="Learners' work shows here as soon as they hand it in."
+                />
+              )}
               {reviewQueue.map((sub) => {
                 const asg = scope.assignments.find(
                   (a) => a.id === sub.assignmentId
@@ -160,7 +200,7 @@ export default function MentorAssignmentsPage() {
                         )}
                         <p className="text-xs text-[#64748B]">
                           Submitted: {formatDate(sub.submittedAt)}
-                          {sub.score !== undefined
+                          {sub.status === "graded" && sub.score !== undefined
                             ? ` · Score: ${sub.score}/${asg?.maxScore ?? 100}`
                             : ""}
                         </p>
@@ -171,7 +211,7 @@ export default function MentorAssignmentsPage() {
                         size="sm"
                         onClick={() => {
                           setGradingSub(sub);
-                          setScoreInput(sub.score ?? 85);
+                          setScoreInput(sub.status === "graded" ? String(sub.score ?? "") : "");
                           setFeedbackInput(sub.feedback ?? "");
                         }}
                       >
@@ -184,6 +224,12 @@ export default function MentorAssignmentsPage() {
             </TabsContent>
 
             <TabsContent value="assignments" className="space-y-3">
+              {scope.assignments.length === 0 && (
+                <EmptyState
+                  title="No assignments yet"
+                  description="Create one and your learners will be told about it."
+                />
+              )}
               {scope.assignments.map((asg) => {
                 const cohort = scope.cohorts.find((c) => c.id === asg.cohortId);
                 return (
@@ -222,7 +268,7 @@ export default function MentorAssignmentsPage() {
             </DialogHeader>
             <form onSubmit={handleCreate} className="space-y-3">
               <FormField id="asg-cohort" label="Cohort" required>
-                <Select value={cohortId} onValueChange={setCohortId}>
+                <Select value={chosenCohortId} onValueChange={setCohortId}>
                   <SelectTrigger id="asg-cohort">
                     <SelectValue />
                   </SelectTrigger>
@@ -293,20 +339,46 @@ export default function MentorAssignmentsPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Grade Submission</DialogTitle>
+              <DialogTitle>
+                {gradingLearner
+                  ? `Mark the work of ${gradingLearner.firstName} ${gradingLearner.lastName}`
+                  : "Mark this work"}
+              </DialogTitle>
               <DialogDescription>
-                Score and feedback are shared immediately with the participant.
+                {gradingAssignment?.title}. The learner sees the score and feedback straight away.
               </DialogDescription>
             </DialogHeader>
-            <form onSubmit={handleGrade} className="space-y-3">
-              <FormField id="gr-score" label="Score" required>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveGrade("graded");
+              }}
+              className="space-y-3"
+            >
+              {gradingSub?.textResponse && (
+                <p className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-[8px] bg-[#F5F6FA] p-3 text-sm text-[#1E293B] dark:bg-slate-800 dark:text-slate-100">
+                  {gradingSub.textResponse}
+                </p>
+              )}
+              {(gradingSub?.files ?? []).map((file) => (
+                <Button
+                  key={file.id}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void openFile(file.id)}
+                >
+                  Open {file.name}
+                </Button>
+              ))}
+              <FormField id="gr-score" label={`Score (0 to ${gradingMax})`} required>
                 <Input
                   id="gr-score"
                   type="number"
                   min={0}
-                  max={100}
+                  max={gradingMax}
                   value={scoreInput}
-                  onChange={(e) => setScoreInput(Number(e.target.value) || 0)}
+                  onChange={(e) => setScoreInput(e.target.value)}
                 />
               </FormField>
               <FormField id="gr-fb" label="Mentor feedback">
@@ -326,6 +398,16 @@ export default function MentorAssignmentsPage() {
                 >
                   Cancel
                 </SecondaryButton>
+                {gradingSub?.status !== "graded" && (
+                  <SecondaryButton
+                    type="button"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => void saveGrade("returned_for_revision")}
+                  >
+                    Send back for changes
+                  </SecondaryButton>
+                )}
                 <PrimaryButton type="submit" size="sm" loading={saving}>
                   Save Grade
                 </PrimaryButton>

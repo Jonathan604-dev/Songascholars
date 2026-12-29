@@ -58,6 +58,11 @@ import { formatDate } from "@/lib/utils/formatters";
 import type { TrainingSession } from "@/types";
 import { runSoon } from "@/lib/utils/run-soon";
 
+/** A class can only be marked as completed once it has started (Kigali time). */
+function hasStarted(s: { date: string; startTime: string }): boolean {
+  return Date.now() >= new Date(`${s.date.slice(0, 10)}T${s.startTime.slice(0, 5)}:00+02:00`).getTime();
+}
+
 function SessionsSkeleton() {
   return (
     <div className="space-y-6">
@@ -650,7 +655,8 @@ export default function CoordinatorSessionsPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                disabled={isBusy}
+                                disabled={isBusy || !hasStarted(s)}
+                                title={hasStarted(s) ? undefined : "You can do this once the class has started"}
                                 onClick={() =>
                                   void handleStatusChange(s, "completed")
                                 }
@@ -897,6 +903,7 @@ export default function CoordinatorSessionsPage() {
           title={`Cancel "${cancelTarget?.title}"?`}
           description="Cohort participants and assigned trainers will see this session as cancelled."
           confirmLabel="Cancel session"
+          cancelLabel="Keep session"
           onConfirm={async () => {
             if (!cancelTarget) return;
             await handleStatusChange(cancelTarget, "cancelled");

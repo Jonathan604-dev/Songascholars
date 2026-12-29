@@ -15,7 +15,7 @@ interface ProgressReportRow {
   id: string;
   participant: string;
   cohort: string;
-  attendancePct: number;
+  attendancePct: number | null;
   progressPct: number;
   gradedCount: number;
   avgScore: number | null;
@@ -46,7 +46,7 @@ export default function MentorReportsPage() {
       const attendancePct =
         attRecords.length > 0
           ? Math.round((present / attRecords.length) * 100)
-          : 100;
+          : null;
 
       const subs = scope.submissions.filter(
         (s) => s.participantId === p.id && s.status === "graded"
@@ -54,7 +54,12 @@ export default function MentorReportsPage() {
       const avgScore =
         subs.length > 0
           ? Math.round(
-              subs.reduce((acc, s) => acc + (s.score ?? 0), 0) / subs.length
+              subs.reduce((acc, s) => {
+                const max =
+                  scope.assignments.find((a) => a.id === s.assignmentId)
+                    ?.maxScore || 100;
+                return acc + ((s.score ?? 0) / max) * 100;
+              }, 0) / subs.length
             )
           : null;
 
@@ -69,6 +74,7 @@ export default function MentorReportsPage() {
       };
     });
   }, [
+    scope.assignments,
     scope.participants,
     scope.cohortIds,
     scope.cohorts,
@@ -83,7 +89,8 @@ export default function MentorReportsPage() {
     {
       accessorKey: "attendancePct",
       header: "Attendance %",
-      cell: ({ row }) => `${row.original.attendancePct}%`,
+      cell: ({ row }) => 
+        row.original.attendancePct === null ? "—" : `${row.original.attendancePct}%`,
     },
     {
       accessorKey: "progressPct",
@@ -130,7 +137,7 @@ export default function MentorReportsPage() {
                   columns: [
                     { header: "Participant", accessor: (r) => r.participant },
                     { header: "Cohort", accessor: (r) => r.cohort },
-                    { header: "Attendance %", accessor: (r) => r.attendancePct },
+                    { header: "Attendance %", accessor: (r) => r.attendancePct ?? "" },
                     { header: "Progress %", accessor: (r) => r.progressPct },
                     { header: "Graded Tasks", accessor: (r) => r.gradedCount },
                     {

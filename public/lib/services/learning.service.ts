@@ -493,14 +493,16 @@ export const learningService = {
     submissionId: string,
     score: number,
     feedback: string,
-    actorId: string
+    actorId: string,
+    status: "graded" | "returned_for_revision" = "graded"
   ): Promise<void> {
     if (IS_LIVE) {
       void actorId;
       await liveMentorApi.gradeSubmission(
         submissionId,
         Math.round(score),
-        feedback.trim() || undefined
+        feedback.trim() || undefined,
+        status
       );
       await refreshAfterMentorWrite();
       return;
@@ -526,7 +528,7 @@ export const learningService = {
         ...db,
         submissions: db.submissions.map((s) =>
           s.id === submissionId
-            ? { ...s, status: "graded", score, feedback }
+            ? { ...s, status, score, feedback }
             : s
         ),
         notifications: [...notifications, ...db.notifications],

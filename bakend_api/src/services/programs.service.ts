@@ -722,6 +722,14 @@ export async function updateOpportunity(
       patch.genderFocus ?? null,
     ]
   );
+  // A class that still has the course's old name (such as "… (Copy)") follows the new name.
+  if (patch.title && patch.title !== opp.title) {
+    await query(
+      `UPDATE cohorts SET name = LEFT($1::text, 200)
+       WHERE opportunity_id = $2 AND name = LEFT($3::text, 200)`,
+      [patch.title, opp.id, opp.title]
+    );
+  }
 
   cacheService.invalidatePrefix("public:");
   cacheService.invalidatePrefix("coordinator:");

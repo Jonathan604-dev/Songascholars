@@ -28,6 +28,8 @@ export interface User {
   phone?: string;
   country: string;
   dateOfBirth?: string;
+  /** Sent instead of the date of birth to staff who may not see it. */
+  isMinor?: boolean;
   role: RoleKey;
   status: "active" | "pending_verification" | "deactivated";
   avatarUrl?: string;
@@ -258,6 +260,7 @@ export interface LearningMaterial {
   type: "pdf" | "video" | "slides" | "document" | "link";
   category: string;
   url?: string;
+  contentMarkdown?: string;
   addedBy: string;
   addedAt: string;
   completedByParticipantIds?: string[];
@@ -277,7 +280,8 @@ export interface Submission {
   id: string;
   assignmentId: string;
   participantId: string;
-  status: "not_started" | "submitted" | "late" | "graded";
+  status: "not_started" | "submitted" | "late" | "graded" | "returned_for_revision";
+  files?: Array<{ id: string; name: string }>;
   submittedAt?: string;
   textResponse?: string;
   attachment?: UploadedDocument;

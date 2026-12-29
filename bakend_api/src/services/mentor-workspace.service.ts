@@ -36,12 +36,16 @@ const dateOnly = (v: unknown): string => {
 };
 
 function mapUser(u: Row) {
+  // Mentors never receive a minor's phone number, or a date of birth for anyone
+  const isMinor = typeof u.is_minor === "boolean" ? u.is_minor : undefined;
   return {
     id: s(u.id),
     firstName: s(u.first_name),
     lastName: s(u.last_name),
     email: s(u.email),
-    phone: opt(u.phone),
+    phone: isMinor ? undefined : opt(u.phone),
+    isMinor,
+    guardian: isMinor ? { consentGiven: u.guardian_consent === true } : undefined,
     country: s(u.country),
     role: s(u.role),
     status: s(u.status),
@@ -117,7 +121,7 @@ export async function getMentorWorkspace(user: AuthenticatedRequestUser) {
       ? none
       : query<Row>(
           `SELECT lm.id, lm.cohort_id, lm.title, lm.type, lm.category,
-                  COALESCE(lm.url, mi.url) AS url, lm.added_by, lm.added_at,
+                  COALESCE(lm.url, mi.url) AS url, lm.content_markdown, lm.added_by, lm.added_at,
                   COALESCE(ARRAY(SELECT mc.participant_id::text FROM material_completions mc
                                  WHERE mc.material_id = lm.id), '{}') AS completed_by
            FROM learning_materials lm
@@ -163,7 +167,11 @@ export async function getMentorWorkspace(user: AuthenticatedRequestUser) {
     assignmentIds.length
       ? query<Row>(
           `SELECT id, assignment_id, participant_id, status::text AS status, submitted_at,
-                  text_response, score, feedback
+                  text_response, score, feedback,
+                  COALESCE((SELECT json_agg(json_build_object('id', d.id, 'name', d.file_name)
+                                            ORDER BY d.created_at)
+                            FROM uploaded_documents d
+                            WHERE d.submission_id = submissions.id AND d.upload_status = 'uploaded'), '[]'::json) AS files
            FROM submissions WHERE assignment_id = ANY($1::uuid[])`,
           [assignmentIds]
         )
@@ -188,7 +196,10 @@ export async function getMentorWorkspace(user: AuthenticatedRequestUser) {
   const peopleRes = peopleIds.size
     ? await query<Row>(
         `SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.country, u.role::text AS role,
-                u.status::text AS status, m.url AS avatar_url, u.created_at, u.last_login_at
+                u.status::text AS status, m.url AS avatar_url, u.created_at, u.last_login_at,
+                (u.date_of_birth > CURRENT_DATE - INTERVAL '18 years') AS is_minor,
+                EXISTS (SELECT 1 FROM guardian_consents g
+                        WHERE g.user_id = u.id AND g.consent_given) AS guardian_consent
          FROM users u LEFT JOIN media_items m ON m.id = u.avatar_media_id
          WHERE u.id = ANY($1::uuid[])`,
         [[...peopleIds]]
@@ -276,6 +287,7 @@ export async function getMentorWorkspace(user: AuthenticatedRequestUser) {
       type: s(m.type),
       category: s(m.category),
       url: opt(m.url),
+      contentMarkdown: opt(m.content_markdown),
       addedBy: s(m.added_by),
       addedAt: s(m.added_at),
       completedByParticipantIds: (m.completed_by as string[]) ?? [],
@@ -293,12 +305,15 @@ export async function getMentorWorkspace(user: AuthenticatedRequestUser) {
       id: s(x.id),
       assignmentId: s(x.assignment_id),
       participantId: s(x.participant_id),
-      // Map the LMS review states onto the four states the mentor UI understands
-      status: ["graded", "late", "not_started"].includes(s(x.status)) ? s(x.status) : "submitted",
+      // Work sent back stays "returned", so it does not look like it still needs marking
+      status: ["graded", "late", "not_started", "returned_for_revision"].includes(s(x.status))
+        ? s(x.status)
+        : "submitted",
       submittedAt: opt(x.submitted_at),
       textResponse: opt(x.text_response),
       score: x.score === null || x.score === undefined ? undefined : Number(x.score),
       feedback: opt(x.feedback),
+      files: (x.files as Array<{ id: string; name: string }>) ?? [],
     })),
     assessments: assessmentsRes.rows.map((a) => ({
       id: s(a.id),

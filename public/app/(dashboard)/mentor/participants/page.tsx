@@ -35,9 +35,10 @@ interface ParticipantRow {
   programName: string;
   cohortName: string;
   enrollmentStatus: string;
-  attendancePct: number;
+  attendancePct: number | null;
   progressPct: number;
   isMinor: boolean;
+  ageKnown: boolean;
   guardianConsentReceived: boolean;
 }
 
@@ -82,10 +83,11 @@ export default function MentorParticipantsPage() {
         (r) => r.status === "present" || r.status === "late"
       ).length;
       const attendancePct =
-        records.length > 0 ? Math.round((present / records.length) * 100) : 100;
+        records.length > 0 ? Math.round((present / records.length) * 100) : null;
 
       const age = calculateAge(p.dateOfBirth);
-      const isMinor = age !== null && age < 18;
+      const isMinor = p.isMinor ?? (age !== null && age < 18);
+      const ageKnown = p.isMinor !== undefined || age !== null;
 
       return {
         id: p.id,
@@ -97,6 +99,7 @@ export default function MentorParticipantsPage() {
         attendancePct,
         progressPct: enrollment?.progressPercent ?? 0,
         isMinor,
+        ageKnown,
         guardianConsentReceived: Boolean(p.guardian?.consentGiven),
       };
     });
@@ -137,7 +140,8 @@ export default function MentorParticipantsPage() {
     {
       accessorKey: "attendancePct",
       header: "Attendance",
-      cell: ({ row }) => `${row.original.attendancePct}%`,
+      cell: ({ row }) => 
+        row.original.attendancePct === null ? "No sessions yet" : `${row.original.attendancePct}%`,
     },
     {
       accessorKey: "progressPct",
@@ -157,7 +161,9 @@ export default function MentorParticipantsPage() {
               : "Guardian consent: missing"}
           </Badge>
         ) : (
-          <span className="text-xs text-[#64748B]">Adult (18+)</span>
+          <span className="text-xs text-[#64748B]">
+            {row.original.ageKnown ? "Adult (18+)" : "Age not recorded"}
+          </span>
         ),
     },
   ];
@@ -251,21 +257,10 @@ export default function MentorParticipantsPage() {
                   <strong>Country:</strong> {profileTarget.user.country}
                 </p>
                 <p>
-                  <strong>Education:</strong>{" "}
-                  {profileTarget.user.educationLevel ?? "—"} (
-                  {profileTarget.user.schoolOrInstitution ?? "—"})
-                </p>
-                <p>
                   <strong>Phone:</strong>{" "}
                   {profileTarget.isMinor && !canRevealMinor
                     ? "Protected (Minor – Coordinator/Admin access only)"
                     : profileTarget.user.phone ?? "—"}
-                </p>
-                <p>
-                  <strong>Date of birth:</strong>{" "}
-                  {profileTarget.isMinor && !canRevealMinor
-                    ? "Protected (Minor – Coordinator/Admin access only)"
-                    : profileTarget.user.dateOfBirth ?? "—"}
                 </p>
                 {profileTarget.isMinor && (
                   <p>

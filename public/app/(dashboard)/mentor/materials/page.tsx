@@ -62,7 +62,7 @@ export default function MentorMaterialsPage() {
     setTitle("");
     setType("pdf");
     setCategory("Leadership & Character");
-    setUrl("https://example.test/songa-material");
+    setUrl("");
     setFormOpen(true);
   };
 
@@ -80,6 +80,10 @@ export default function MentorMaterialsPage() {
     e.preventDefault();
     if (!user || !cohortId || !title.trim()) {
       toast.error("Cohort and title are required.");
+      return;
+    }
+    if (!editing?.contentMarkdown && !/^https?:\/\/\S+\.\S+/i.test(url.trim())) {
+      toast.error("Add the link to the material. It should start with https://");
       return;
     }
     setSaving(true);
@@ -238,7 +242,7 @@ export default function MentorMaterialsPage() {
                   />
                 </FormField>
               </div>
-              <FormField id="mat-url" label="Reference URL">
+              <FormField id="mat-url" label="Link to the material">
                 <Input
                   id="mat-url"
                   value={url}
@@ -272,9 +276,25 @@ export default function MentorMaterialsPage() {
                 {previewItem?.type.toUpperCase()} · {previewItem?.category}
               </DialogDescription>
             </DialogHeader>
-            <p className="rounded-[10px] bg-[#F5F6FA] p-4 text-xs text-[#64748B]">
-              Link: {previewItem?.url || "None"}
-            </p>
+            {previewItem?.contentMarkdown && (
+              <p className="max-h-80 overflow-y-auto whitespace-pre-wrap rounded-[10px] bg-[#F5F6FA] p-4 text-sm text-[#1E293B] dark:bg-slate-800 dark:text-slate-100">
+                {previewItem.contentMarkdown}
+              </p>
+            )}
+            {previewItem?.url ? (
+              <a
+                href={previewItem.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all text-sm font-bold text-[#C26227] underline"
+              >
+                Open {previewItem.url}
+              </a>
+            ) : (
+              !previewItem?.contentMarkdown && (
+                <p className="text-sm text-[#64748B]">This material has no link.</p>
+              )
+            )}
           </DialogContent>
         </Dialog>
 

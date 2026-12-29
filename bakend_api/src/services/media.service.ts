@@ -519,7 +519,12 @@ export async function getPrivateDocumentDownloadUrl(
     (Boolean(doc.transaction_id) ||
       (Boolean(doc.program_id) && !user.assignedProgramIds.includes(String(doc.program_id))));
   const isPrivilegedReviewer = PRIVILEGED_DOC_VIEW_ROLES.has(user.role) && !isOtherProgram;
-  if (!isOwner && !isPrivilegedReviewer && !(await isCourseFileForLearner(user, doc.id))) {
+  if (
+    !isOwner &&
+    !isPrivilegedReviewer &&
+    !(await isHandedInToMentor(user, doc.id)) &&
+    !(await isCourseFileForLearner(user, doc.id))
+  ) {
     throw new ForbiddenError(
       "You do not have permission to download this private document"
     );
@@ -647,6 +652,28 @@ export async function getPublicMediaFileTarget(mediaId: string): Promise<
  * Learners may download private course files: lesson resources and assignment
  * starter files of cohorts they are enrolled in, and feedback on their own submissions.
  */
+/** A mentor may open the files that learners handed in within the mentor's own cohorts. */
+async function isHandedInToMentor(
+  user: AuthenticatedRequestUser,
+  documentId: string
+): Promise<boolean> {
+  if (user.role !== "mentor") return false;
+  const res = await getQuery()<{ ok: boolean }>(
+    `
+      SELECT EXISTS (
+        SELECT 1
+        FROM uploaded_documents d
+        JOIN submissions s ON s.id = d.submission_id
+        JOIN assignments a ON a.id = s.assignment_id
+        JOIN cohort_mentors cm ON cm.cohort_id = a.cohort_id
+        WHERE d.id = $1 AND cm.mentor_id = $2
+      ) AS ok
+    `,
+    [documentId, user.id]
+  );
+  return res.rows[0]?.ok === true;
+}
+
 async function isCourseFileForLearner(
   user: AuthenticatedRequestUser,
   documentId: string

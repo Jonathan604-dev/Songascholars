@@ -165,6 +165,8 @@ export default function CoordinatorReportsPage() {
     const apps = scope.applications;
     const appSubmitted = apps.filter((a) => a.status === "submitted").length;
     const appReview = apps.filter((a) => a.status === "under_review").length;
+    const appInfo = apps.filter((a) => a.status === "information_required").length;
+    const appEnrolled = apps.filter((a) => a.status === "enrolled").length;
     const appWaitlisted = apps.filter((a) => a.status === "waitlisted").length;
     const appAccepted = apps.filter((a) => a.status === "accepted").length;
     const appRejected = apps.filter((a) => a.status === "rejected").length;
@@ -225,6 +227,8 @@ export default function CoordinatorReportsPage() {
       totalApps: apps.length,
       appSubmitted,
       appReview,
+      appInfo,
+      appEnrolled,
       appWaitlisted,
       appAccepted,
       appRejected,
@@ -514,12 +518,14 @@ export default function CoordinatorReportsPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {[
                       { label: "Submitted", count: stats.appSubmitted, color: "text-[#1D4ED8]" },
                       { label: "Review", count: stats.appReview, color: "text-[#B45309]" },
+                      { label: "Info needed", count: stats.appInfo, color: "text-[#B45309]" },
                       { label: "Waitlisted", count: stats.appWaitlisted, color: "text-[#C26227]" },
                       { label: "Accepted", count: stats.appAccepted, color: "text-[#047857]" },
+                      { label: "Enrolled", count: stats.appEnrolled, color: "text-[#047857]" },
                       { label: "Rejected", count: stats.appRejected, color: "text-[#B91C1C]" },
                     ].map((item) => (
                       <div

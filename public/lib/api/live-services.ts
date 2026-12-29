@@ -226,11 +226,16 @@ export const liveMentorApi = {
     apiFetch(`/learning/materials/${id}`, { method: "DELETE", entity: "learning" }),
   createAssignment: (body: Record<string, unknown>) =>
     apiFetch<{ id?: string }>("/learning/assignments", { method: "POST", entity: "learning", body }),
-  gradeSubmission: (id: string, score: number, feedback?: string) =>
+  gradeSubmission: (
+    id: string,
+    score: number,
+    feedback?: string,
+    status: "graded" | "returned_for_revision" = "graded"
+  ) =>
     apiFetch(`/learning/submissions/${id}/grade`, {
-      method: "POST",
+      method: "PATCH",
       entity: "learning",
-      body: { score, ...(feedback ? { feedback } : {}) },
+      body: { score, status, ...(feedback ? { feedback } : {}) },
     }),
   createAssessment: (body: Record<string, unknown>) =>
     apiFetch<{ id?: string }>("/learning/assessments", { method: "POST", entity: "learning", body }),

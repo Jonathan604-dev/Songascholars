@@ -243,6 +243,20 @@ async function recomputeParticipantProgress(
   return progress;
 }
 
+/** Adding or removing class content changes what "finished" means, so everyone's progress is worked out again. */
+async function recomputeClassProgress(query: QueryExecutor["query"], cohortId: string): Promise<void> {
+  const learners = await query<{ participant_id: string }>(
+    "SELECT participant_id FROM enrollments WHERE cohort_id = $1 AND status = 'active'",
+    [cohortId]
+  );
+  const ids = learners.rows.map((row) => row.participant_id);
+  for (let i = 0; i < ids.length; i += 5) {
+    await Promise.all(
+      ids.slice(i, i + 5).map((id) => recomputeParticipantProgress({ query }, id, cohortId))
+    );
+  }
+}
+
 export async function getMyCohorts(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
 
@@ -453,6 +467,7 @@ export async function createSession(
     : await insertSession(query);
   pokeClassReminders();
 
+  await recomputeClassProgress(query, input.cohortId);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${input.cohortId}`],
     entity: "learning",
@@ -523,6 +538,14 @@ export async function updateSession(
     );
   }
 
+  if (patch.status === "completed") {
+    const day = (patch.date ?? session.date).slice(0, 10);
+    const start = (patch.startTime ?? session.start_time).slice(0, 5);
+    if (Date.now() < new Date(`${day}T${start}:00+02:00`).getTime()) {
+      throw new ValidationError("This class has not started yet, so it cannot be marked as completed.");
+    }
+  }
+
   const updated = await query(
     `
       UPDATE training_sessions ts
@@ -553,6 +576,7 @@ export async function updateSession(
   );
   pokeClassReminders();
 
+  if (patch.status) await recomputeClassProgress(query, session.cohort_id);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${session.cohort_id}`],
     entity: "learning",
@@ -801,6 +825,7 @@ export async function createMaterial(
     ]
   );
 
+  await recomputeClassProgress(query, input.cohortId);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${input.cohortId}`, "role:applicant", "role:participant"],
     entity: "learning",
@@ -1009,6 +1034,7 @@ export async function duplicateMaterial(
     ]
   );
 
+  await recomputeClassProgress(query, cohortId);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${cohortId}`, "role:applicant", "role:participant"],
     entity: "learning",
@@ -1076,6 +1102,7 @@ export async function deleteMaterial(
   await assertCohortAccess(user, mat.cohort_id);
 
   await query("DELETE FROM learning_materials WHERE id = $1", [mat.id]);
+  await recomputeClassProgress(query, mat.cohort_id);
   return { deleted: true };
 }
 
@@ -1417,6 +1444,14 @@ export async function createAssignment(
   const row = res.rows[0];
   if (!row) throw new NotFoundError("Assignment creation returned no row");
 
+  await notifyUsers(query, await listCohortLearnerIds(query, input.cohortId), {
+    title: `New assignment: ${input.title.trim()}`,
+    body: "Open it to see what to do and when it is due.",
+    category: "Training",
+    link: "/applicant/assignments",
+  });
+
+  await recomputeClassProgress(query, input.cohortId);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${input.cohortId}`, "role:applicant", "role:participant"],
     entity: "learning",
@@ -1597,6 +1632,7 @@ export async function deleteAssignment(
 
   await query("DELETE FROM assignments WHERE id = $1", [assign.id]);
 
+  await recomputeClassProgress(query, assign.cohort_id);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${assign.cohort_id}`, "role:applicant", "role:participant"],
     entity: "learning",
@@ -1704,6 +1740,7 @@ export async function submitAssignment(
   const { query, transaction } = getDeps();
   const assignRes = await query<{
     id: string;
+    title: string;
     cohort_id: string;
     due_date: string | Date;
     late_policy: string;
@@ -1713,7 +1750,7 @@ export async function submitAssignment(
     max_file_size_mb: number | null;
   }>(
     `SELECT id, cohort_id, due_date, late_policy, max_attempts,
-            submission_format, allowed_file_types, max_file_size_mb
+            submission_format, allowed_file_types, max_file_size_mb, title
      FROM assignments WHERE id = $1`,
     [assignmentId]
   );
@@ -1761,7 +1798,9 @@ export async function submitAssignment(
   if (existingSub.rows[0]?.status === "graded") {
     throw new ValidationError("This assignment is already graded, so it cannot be changed.");
   }
-  if (prevAttempts >= Number(assign.max_attempts ?? 2)) {
+  // Work the teacher sent back can always be handed in again, even after the last try.
+  const sentBack = existingSub.rows[0]?.status === "returned_for_revision";
+  if (!sentBack && prevAttempts >= Number(assign.max_attempts ?? 2)) {
     throw new ValidationError(
       `Maximum submission attempts (${assign.max_attempts}) reached`
     );
@@ -1782,7 +1821,8 @@ export async function submitAssignment(
             text_response = COALESCE(EXCLUDED.text_response, submissions.text_response),
             -- The old score was for the old work. The teacher's comment stays.
             score = NULL, rubric_scores_json = DEFAULT, graded_by = NULL, graded_at = NULL
-        WHERE submissions.attempt_number < $6 AND submissions.status <> 'graded'
+        WHERE (submissions.attempt_number < $6 OR submissions.status = 'returned_for_revision')
+          AND submissions.status <> 'graded'
         RETURNING *
       `,
       [
@@ -1807,6 +1847,12 @@ export async function submitAssignment(
     return sub;
   });
 
+  await notifyUsers(query, await listCohortMentorIds(query, assign.cohort_id, user.id), {
+    title: sentBack ? "A learner sent changed work" : "New work to mark",
+    body: assign.title,
+    category: "Training",
+    link: "/mentor/assignments",
+  });
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${assign.cohort_id}`],
     entity: "learning",
@@ -1871,7 +1917,7 @@ export async function gradeSubmission(
       RETURNING *
     `,
     [
-      input.score,
+      nextStatus === "returned_for_revision" ? null : input.score,
       input.feedback ?? null,
       input.feedbackDocumentId ?? null,
       input.rubricScores ? JSON.stringify(input.rubricScores) : null,
@@ -1881,6 +1927,7 @@ export async function gradeSubmission(
     ]
   );
 
+  await recomputeParticipantProgress({ query }, sub.participant_id, sub.cohort_id);
   if (nextStatus !== "under_review") {
     const returned = nextStatus === "returned_for_revision";
     await notifyUsers(query, [sub.participant_id], {
@@ -5394,6 +5441,7 @@ export async function createQuiz(
   const row = res.rows[0];
   if (!row) throw new NotFoundError("Quiz creation returned no row");
 
+  await recomputeClassProgress(query, input.cohortId);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${input.cohortId}`, "role:applicant", "role:participant"],
     entity: "learning",
@@ -5543,6 +5591,7 @@ export async function deleteQuiz(
 
   await query("DELETE FROM course_quizzes WHERE id = $1", [quiz.id]);
 
+  await recomputeClassProgress(query, quiz.cohort_id);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${quiz.cohort_id}`, "role:applicant", "role:participant"],
     entity: "learning",

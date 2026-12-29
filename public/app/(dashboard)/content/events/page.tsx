@@ -386,6 +386,7 @@ export default function ContentEventsPage() {
           title={`Cancel event "${cancelTarget?.title}"?`}
           description="Marks this event as cancelled on the public schedule."
           confirmLabel="Cancel event"
+          cancelLabel="Keep event"
           onConfirm={async () => {
             if (!user || !cancelTarget) return;
             await operationsService.saveEvent(

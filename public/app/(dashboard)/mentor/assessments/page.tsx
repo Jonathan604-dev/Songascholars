@@ -76,10 +76,11 @@ export default function MentorAssessmentsPage() {
     [state.db, user?.id]
   );
 
-  const [participantId, setParticipantId] = React.useState(
-    scope.participants[0]?.id ?? ""
-  );
-  const [cohortId, setCohortId] = React.useState(scope.cohorts[0]?.id ?? "");
+  const [pickedParticipantId, setParticipantId] = React.useState("");
+  const [pickedCohortId, setCohortId] = React.useState("");
+  // The people arrive after the page opens, so the first ones are chosen here
+  const participantId = pickedParticipantId || scope.participants[0]?.id || "";
+  const cohortId = pickedCohortId || scope.cohorts[0]?.id || "";
   const [scores, setScores] = React.useState({
     communication: 4,
     leadership: 4,
