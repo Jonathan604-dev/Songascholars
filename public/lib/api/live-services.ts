@@ -133,6 +133,19 @@ export const livePublicApi = {
 export const liveApplicationsApi = {
   listMine: (userId: string) =>
     apiFetch("/applications/mine", { entity: "applications", userScope: userId }),
+  getMyGuardian: (userId: string) =>
+    apiFetch<{
+      guardian: {
+        guardianName: string;
+        relationship: string;
+        guardianPhone: string;
+        consentGiven: boolean;
+      } | null;
+    }>("/applications/my-guardian", {
+      entity: "applications",
+      userScope: userId,
+      skipCache: true,
+    }),
   getById: <T = Record<string, unknown>>(id: string, userId: string) =>
     apiFetch<T>(`/applications/${id}`, {
       entity: "applications",

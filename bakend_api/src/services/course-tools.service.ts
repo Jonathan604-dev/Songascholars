@@ -8,6 +8,7 @@ import { writeCourseAudit } from "./course-review.service.js";
 import {
   COURSE_COHORT_ORDER_SQL,
   cohortCourseIdSql,
+  keepClassCourses,
   publishStatusSql,
 } from "./course-rules.js";
 import { assertProgramAccess, getDeps } from "./programs.service.js";
@@ -37,7 +38,8 @@ export async function duplicateCourse(
       slug: string;
       title: string;
       program_id: string;
-    }>("SELECT id, slug, title, program_id FROM opportunities WHERE id = $1 FOR UPDATE", [
+      activity_id: string;
+    }>("SELECT id, slug, title, program_id, activity_id FROM opportunities WHERE id = $1 FOR UPDATE", [
       courseId,
     ]);
     const source = sourceRes.rows[0];
@@ -54,14 +56,7 @@ export async function duplicateCourse(
       [courseId]
     );
     const sourceCohortId = cohortRes.rows[0]?.id ?? null;
-    if (sourceCohortId) {
-      // An older classroom may be matched only because its activity has one course.
-      // Adding the copy would break that match, so save the link first.
-      await tx.query(
-        "UPDATE cohorts SET opportunity_id = $1 WHERE id = $2 AND opportunity_id IS NULL",
-        [courseId, sourceCohortId]
-      );
-    }
+    await keepClassCourses(tx.query.bind(tx), source.activity_id);
 
     const title = `${source.title.slice(0, 230)} (Copy)`;
     const slug = `${source.slug.slice(0, 150)}-copy-${Date.now().toString(36)}`;

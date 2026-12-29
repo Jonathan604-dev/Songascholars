@@ -57,6 +57,7 @@ import {
   joinBlock,
 } from "@/features/student/course-application";
 import { courseButtonLabel, courseHref } from "@/features/student/MyCourseCard";
+import { MatchingLessons } from "@/features/student/LessonSearch";
 import { StartingTestCards } from "@/features/student/StudentGuidance";
 import {
   useStudentWorkspace,
@@ -66,6 +67,7 @@ import { useCourseEnrollment } from "@/features/student/useCourseEnrollment";
 import { livePublicApi } from "@/lib/api/live-services";
 import { formatDate, formatPersonName, formatRwf } from "@/lib/utils/formatters";
 import { useChanged } from "@/lib/hooks/useChanged";
+import { searchLessons } from "@/lib/utils/lesson-search";
 import { useLanguage } from "@/lib/i18n/useLanguage";
 
 function formatCourseMode(mode: string): string {
@@ -221,6 +223,10 @@ function CoursesPage() {
   // Courses to join now first, then the learner's own, then those that cannot be joined.
   const place = (c: StudentCatalogCourse) => (isMine(c) ? 1 : joinBlock(c) ? 2 : 0);
   const words = search.trim().toLowerCase();
+  const lessonHits = React.useMemo(
+    () => (words.length >= 2 ? searchLessons(data?.materials ?? [], words) : []),
+    [data?.materials, words]
+  );
   const filtered = (data?.catalogCourses ?? [])
     .filter(
       (c) =>
@@ -385,8 +391,10 @@ function CoursesPage() {
               </div>
             </div>
 
+            {data && <MatchingLessons data={data} hits={lessonHits} />}
+
             {/* Course Cards */}
-            {filtered.length === 0 ? (
+            {filtered.length === 0 && lessonHits.length > 0 ? null : filtered.length === 0 ? (
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-12 text-center">
                   <BookOpen className="mb-3 h-8 w-8 text-[#94A3B8]" />

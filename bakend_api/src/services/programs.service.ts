@@ -27,6 +27,7 @@ import { notifyCourseOpened, notifyUsers } from "./notifications.service.js";
 import { assertNoRequirementLoop } from "./required-courses.js";
 import {
   COURSE_COHORT_ORDER_SQL,
+  keepClassCourses,
   QUIZ_IN_PROGRESS,
   canPublishCourses,
   cohortCourseIdSql,
@@ -548,6 +549,7 @@ export async function createOpportunity(
   const effectiveStatus = publishStatus === "published" ? "coming_soon" : "draft";
   const courseMeta = buildCourseMetaPatch(input);
 
+  if (input.activityId) await keepClassCourses(query, String(input.activityId));
   const res = await query<{ id: string }>(
     `
       INSERT INTO opportunities (

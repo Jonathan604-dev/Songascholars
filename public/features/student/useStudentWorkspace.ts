@@ -438,12 +438,15 @@ export function useStudentWorkspace() {
   const [error, setError] = React.useState<string | null>(null);
 
   const userId = user?.id;
+  // Two changes close together start two loads; only the newest answer may show.
+  const latestLoad = React.useRef(0);
   const reload = React.useCallback(
     async (forceFresh = false) => {
       if (!userId) {
         setLoading(false);
         return;
       }
+      const load = ++latestLoad.current;
       setError(null);
       try {
         if (forceFresh) {
@@ -453,9 +456,11 @@ export function useStudentWorkspace() {
           await withOfflineCopy(userId, "workspace", () =>
             liveLearningApi.getStudentWorkspace<StudentWorkspaceData>(userId, forceFresh)
           );
+        if (load !== latestLoad.current) return;
         setData(res);
         rememberHasCourse(userId, res.enrolledCourses.length > 0);
       } catch (err) {
+        if (load !== latestLoad.current) return;
         setError(
           err instanceof Error
             ? err.message

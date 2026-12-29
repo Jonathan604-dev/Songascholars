@@ -58,7 +58,7 @@ import {
 } from "./required-courses.js";
 import { realtimeService } from "./realtime.service.js";
 import { createCourseCohort, findCourseCohort } from "./course-cohort.js";
-import { toIsoText } from "../utils/dates.js";
+import { classStart, dayText, toIsoText } from "../utils/dates.js";
 import { logger } from "../utils/logger.js";
 
 export interface LearningServiceDeps {
@@ -395,6 +395,22 @@ export async function listSessions(
   );
 }
 
+/** Heading for lessons that were added without choosing a chapter. */
+const UNSORTED_LESSONS = "More lessons";
+
+/** Such lessons used to be saved as "Chapter 1", which looked like a second first chapter. */
+export function lessonGroupName(
+  lesson: Record<string, unknown>,
+  chapters: Array<Record<string, unknown>>
+): string {
+  const name = String(lesson.module_name || UNSORTED_LESSONS);
+  if (lesson.chapter_id || name !== "Chapter 1") return name;
+  const sameClass = chapters.filter(
+    (c) => !c.cohort_id || !lesson.cohort_id || c.cohort_id === lesson.cohort_id
+  );
+  return sameClass.length > 0 && !sameClass.some((c) => c.title === name) ? UNSORTED_LESSONS : name;
+}
+
 function assertSessionTimes(startTime: string, endTime: string): void {
   const clock = (time: string) => time.padStart(5, "0").slice(0, 5);
   if (clock(endTime) <= clock(startTime)) {
@@ -476,7 +492,7 @@ export async function createSession(
     domainEvent: SOCKET_EVENTS.LEARNING_UPDATED,
   });
   const title = `New live class: ${input.title}`;
-  const time = `${input.date.slice(0, 10)}, ${input.startTime} to ${input.endTime}`;
+  const time = `${dayText(input.date)}, ${input.startTime} to ${input.endTime}`;
   await notifyUsers(query, await listCohortLearnerIds(query, input.cohortId), {
     title,
     body: `${time}${booking ? ". Open Live Classes to book your place." : ""}`,
@@ -538,10 +554,9 @@ export async function updateSession(
     );
   }
 
+  const newStart = classStart(patch.date ?? session.date, patch.startTime ?? session.start_time);
   if (patch.status === "completed") {
-    const day = (patch.date ?? session.date).slice(0, 10);
-    const start = (patch.startTime ?? session.start_time).slice(0, 5);
-    if (Date.now() < new Date(`${day}T${start}:00+02:00`).getTime()) {
+    if (Date.now() < newStart) {
       throw new ValidationError("This class has not started yet, so it cannot be marked as completed.");
     }
   }
@@ -576,7 +591,12 @@ export async function updateSession(
   );
   pokeClassReminders();
 
-  if (patch.status) await recomputeClassProgress(query, session.cohort_id);
+  // A class moved to a later time has not taken place, so nobody was present or absent yet.
+  const newTime = newStart !== classStart(session.date, session.start_time);
+  if (newTime && newStart > Date.now()) {
+    await query("DELETE FROM attendance_records WHERE session_id = $1", [session.id]);
+  }
+  if (patch.status || newTime) await recomputeClassProgress(query, session.cohort_id);
   realtimeService.broadcastInvalidation({
     rooms: [`cohort:${session.cohort_id}`],
     entity: "learning",
@@ -600,7 +620,7 @@ export async function updateSession(
       body:
         patch.status === "cancelled"
           ? reason || "This class will not take place."
-          : `New time: ${day}, ${saved.start_time} to ${saved.end_time}.${reason ? ` ${reason}` : ""}`,
+          : `New time: ${dayText(String(day))}, ${saved.start_time} to ${saved.end_time}.${reason ? ` ${reason}` : ""}`,
       category: "Training",
     } as const;
     await notifyUsers(query, await listCohortLearnerIds(query, session.cohort_id), {
@@ -653,6 +673,16 @@ export async function upsertBatchAttendance(
   const sess = sessRes.rows[0];
   if (!sess) throw new NotFoundError("Training session not found");
   await assertCohortAccess(user, sess.cohort_id);
+  const timeRes = await query<{ date: string; start_time: string }>(
+    "SELECT date::text AS date, start_time FROM training_sessions WHERE id = $1",
+    [sess.id]
+  );
+  const time = timeRes.rows[0];
+  if (time?.start_time && Date.now() < classStart(time.date, time.start_time) - 60 * 60_000) {
+    throw new ValidationError(
+      `You can mark attendance from one hour before the class starts (${dayText(time.date)}, ${time.start_time}).`
+    );
+  }
 
   const progressUpdates: Array<{ participantId: string; progressPercent: number }> = [];
 
@@ -765,7 +795,7 @@ export async function createMaterial(
   await assertCohortAccess(user, input.cohortId);
   const { query } = getDeps();
 
-  let resolvedModuleName = input.moduleName?.trim() || "Chapter 1";
+  let resolvedModuleName = input.moduleName?.trim() || UNSORTED_LESSONS;
   let resolvedChapterId: string | null = null;
   if (input.chapterId) {
     const chapRes = await query<{ id: string; title: string }>(
@@ -4567,7 +4597,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       type: String(m.type),
       category: String(m.category),
       url: m.url ? String(m.url) : m.media_url ? String(m.media_url) : null,
-      moduleName: String(m.module_name ?? "Module 1"),
+      moduleName: lessonGroupName(m, chaptersRes.rows),
       lessonOrder: Number(m.lesson_order ?? 1),
       description: m.description ? String(m.description) : "",
       contentMarkdown: m.content_markdown ? String(m.content_markdown) : "",
@@ -5139,7 +5169,7 @@ export async function getStudentWorkspace(user: AuthenticatedRequestUser) {
       if (orphanLessons.length > 0) {
         const byModuleName = new Map<string, typeof orphanLessons>();
         for (const l of orphanLessons) {
-          const mName = String(l.module_name || "Module 1");
+          const mName = lessonGroupName(l, chRows);
           const list = byModuleName.get(mName) ?? [];
           list.push(l);
           byModuleName.set(mName, list);

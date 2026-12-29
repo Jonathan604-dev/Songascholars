@@ -258,6 +258,7 @@ export const RW: Record<string, string> = {
     "Hindura ibisubizo cyangwa wongereho inyandiko twasabye, hanyuma wongere wohereze.",
   "Change and send again": "Hindura wongere wohereze",
   "Messages from the Songa team": "Ubutumwa bw'itsinda rya Songa",
+  "Write to the Songa team": "Andikira itsinda rya Songa",
   Applicant: "Usaba",
   Education: "Amashuri",
   "My Answers": "Ibisubizo byanjye",
@@ -691,6 +692,7 @@ export const RW: Record<string, string> = {
   "Course contents": "Ibiri mu isomo",
   "Choose a lesson to start": "Hitamo icyigisho utangire",
   "Lesson link": "Link y'icyigisho",
+  "There is nothing in this lesson yet. Please ask your teacher about it.": "Nta kintu kiri muri iki cyigisho kugeza ubu. Baza umwarimu wawe.",
   "Video Transcript": "Amagambo yo muri videwo",
   "Save Lesson": "Bika icyigisho",
   "I finished this lesson": "Narangije iki cyigisho",
@@ -718,6 +720,7 @@ export const RW: Record<string, string> = {
   "Lesson buttons": "Buto z'icyigisho",
   "Lesson before this one": "Icyigisho kibanziriza iki",
   "Search in my lessons": "Shakisha mu byigisho byanjye",
+  "In your lessons": "Mu byigisho byawe",
   "A word or topic from a lesson": "Ijambo cyangwa ingingo yo mu cyigisho",
   "No lesson has these words. Try another word.":
     "Nta cyigisho kirimo aya magambo. Gerageza irindi jambo.",

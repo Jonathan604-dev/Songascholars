@@ -14,6 +14,7 @@ import {
   getOwnProfile,
   getOwnSettings,
   listApplicationsForReview,
+  getMyGuardian,
   listMyApplications,
   listOwnNotifications,
   markAllNotificationsRead,
@@ -46,6 +47,19 @@ export async function listMyApplicationsController(
     const authReq = requireAuth(req);
     const items = await listMyApplications(authReq.user!);
     res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getMyGuardianController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authReq = requireAuth(req);
+    res.json({ guardian: await getMyGuardian(authReq.user!) });
   } catch (err) {
     next(err);
   }

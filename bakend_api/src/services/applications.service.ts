@@ -123,6 +123,30 @@ function generateApplicationReference(now: Date = new Date()): string {
   return `APP-${year}-${suffix}`;
 }
 
+/** The parent or guardian given at sign-up, so a learner under 18 does not have to write it again. */
+export async function getMyGuardian(user: AuthenticatedRequestUser) {
+  const { query } = getDeps();
+  const res = await query<{
+    guardian_name: string;
+    relationship: string;
+    guardian_phone: string;
+    consent_given: boolean;
+  }>(
+    `SELECT guardian_name, relationship, guardian_phone, consent_given
+     FROM guardian_consents WHERE user_id = $1
+     ORDER BY consent_given DESC, consent_date DESC NULLS LAST LIMIT 1`,
+    [user.id]
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    guardianName: row.guardian_name,
+    relationship: row.relationship,
+    guardianPhone: row.guardian_phone,
+    consentGiven: row.consent_given,
+  };
+}
+
 export async function listMyApplications(user: AuthenticatedRequestUser) {
   const { query } = getDeps();
   const res = await query(
@@ -412,6 +436,20 @@ export async function updateApplicationDraft(
       ]
     );
 
+    // A paper taken off an unsent form must come off the application too, or it
+    // returns on the next visit and staff read it. Once sent, papers stay.
+    if (patch.documentIds && app.status === "draft") {
+      await tx.query(
+        `
+          UPDATE uploaded_documents
+          SET application_id = NULL
+          WHERE application_id = $1 AND owner_id = $2
+            AND NOT (id = ANY($3::uuid[]))
+        `,
+        [app.id, user.id, patch.documentIds]
+      );
+    }
+
     if (patch.documentIds && patch.documentIds.length > 0) {
       await tx.query(
         `
@@ -428,6 +466,30 @@ export async function updateApplicationDraft(
 
   return updated;
 }
+
+/** What the applicant reads in their notifications after each decision. */
+const DECISION_NEWS: Partial<Record<ApplicationStatus, { title: string; body: string }>> = {
+  under_review: {
+    title: "We are reading your application",
+    body: "You will see our answer in your account.",
+  },
+  information_required: {
+    title: "We need something more from you",
+    body: "Open your application, add what is missing and send it again.",
+  },
+  accepted: {
+    title: "Your application is accepted",
+    body: "Well done! The Songa team will now add you to the course.",
+  },
+  waitlisted: {
+    title: "You are on the waiting list",
+    body: "The course is full now. We will tell you if a place opens.",
+  },
+  rejected: {
+    title: "You did not get a place this time",
+    body: "You can apply for another course.",
+  },
+};
 
 export async function submitApplication(
   user: AuthenticatedRequestUser,
@@ -975,8 +1037,8 @@ export async function applyApplicationDecision(
       `,
       [
         app.applicant_id,
-        `Application status updated: ${input.status.replace(/_/g, " ")}`,
-        input.note ?? `Your application status is now ${input.status.replace(/_/g, " ")}.`,
+        DECISION_NEWS[input.status]?.title ?? "News about your application",
+        input.note || DECISION_NEWS[input.status]?.body || "Open your application to see it.",
         `/applicant/applications/${app.id}`,
       ]
     );

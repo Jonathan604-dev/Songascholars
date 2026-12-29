@@ -8,6 +8,7 @@ import {
   enrollApplicationController,
   getApplicationByIdController,
   listApplicationsReviewController,
+  getMyGuardianController,
   listMyApplicationsController,
   recommendApplicationController,
   submitApplicationController,
@@ -71,6 +72,11 @@ applicationsRoutes.get(
   "/mine",
   authorize("applications", "view"),
   listMyApplicationsController
+);
+applicationsRoutes.get(
+  "/my-guardian",
+  authorize("applications", "view"),
+  getMyGuardianController
 );
 applicationsRoutes.post(
   "/",

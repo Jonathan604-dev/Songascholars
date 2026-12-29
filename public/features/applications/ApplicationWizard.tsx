@@ -74,6 +74,8 @@ interface WizardSources {
   programs: Program[];
   cohorts: Cohort[];
   existingDraft?: Application;
+  /** The parent or guardian this learner already gave at sign-up. */
+  guardian?: Application["personal"]["guardian"];
 }
 
 interface WizardProps {
@@ -81,6 +83,28 @@ interface WizardProps {
   initialProgramId?: string;
   draftId?: string;
 }
+
+/** The application this learner already started for the course, also when the link does not name it. */
+async function loadStartedApplication(userId: string, draftId?: string, opportunityId?: string) {
+  let id = draftId;
+  if (!id && opportunityId) {
+    const mine = extractItems(await liveApplicationsApi.listMine(userId));
+    id = mine
+      .filter(
+        (a) =>
+          a.opportunity_id === opportunityId &&
+          !["withdrawn", "rejected"].includes(String(a.status))
+      )
+      .map((a) => String(a.id))[0];
+  }
+  return id ? liveApplicationsApi.getById(id, userId) : null;
+}
+
+const WAY_TO_LEARN = {
+  in_person: "In person",
+  online: "Online",
+  hybrid: "In person and online",
+} as const;
 
 /**
  * Loads the data the wizard needs (live backend, or the demo store in demo mode)
@@ -97,12 +121,11 @@ export function ApplicationWizard(props: WizardProps) {
     let cancelled = false;
     (async () => {
       try {
-        const [oppRes, progRes, draftRow] = await Promise.all([
+        const [oppRes, progRes, draftRow, guardianRes] = await Promise.all([
           livePublicApi.getAllOpportunities(),
           livePublicApi.getPrograms(),
-          props.draftId
-            ? liveApplicationsApi.getById(props.draftId, user.id)
-            : Promise.resolve(null),
+          loadStartedApplication(user.id, props.draftId, props.initialOpportunityId),
+          liveApplicationsApi.getMyGuardian(user.id).catch(() => ({ guardian: null })),
         ]);
         if (cancelled) return;
         setLive({
@@ -110,6 +133,7 @@ export function ApplicationWizard(props: WizardProps) {
           programs: extractItems(progRes).map(normalizePublicProgram),
           cohorts: [],
           existingDraft: draftRow ? mapLiveApplication(draftRow) : undefined,
+          guardian: guardianRes.guardian ?? undefined,
         });
       } catch (err) {
         if (!cancelled) {
@@ -122,7 +146,7 @@ export function ApplicationWizard(props: WizardProps) {
     return () => {
       cancelled = true;
     };
-  }, [props.draftId, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [props.draftId, props.initialOpportunityId, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!IS_LIVE) {
     return (
@@ -220,10 +244,12 @@ function ApplicationWizardForm({
     email: existingDraft?.personal.email ?? user?.email ?? "",
     phone: existingDraft?.personal.phone ?? user?.phone ?? "+250788000000",
     country: existingDraft?.personal.country ?? user?.country ?? "Rwanda",
-    city: existingDraft?.personal.city ?? "Kigali",
+    city: existingDraft?.personal.city ?? "",
     dateOfBirth: existingDraft?.personal.dateOfBirth ?? user?.dateOfBirth ?? "",
     gender: existingDraft?.personal.gender ?? "Prefer not to say",
-    guardian: existingDraft?.personal.guardian ?? user?.guardian,
+    guardian: existingDraft?.personal.guardian?.guardianName
+      ? existingDraft.personal.guardian
+      : (sources.guardian ?? user?.guardian),
   }));
 
   const [education, setEducation] = React.useState<ApplicationEducationInfo>(() => ({
@@ -273,8 +299,8 @@ function ApplicationWizardForm({
   const [documents, setDocuments] = React.useState<UploadedDocument[]>(
     existingDraft?.documents ?? []
   );
-  const [docCategory, setDocCategory] =
-    React.useState<UploadedDocument["category"]>("ID / Passport");
+  const [chosenDocCategory, setDocCategory] =
+    React.useState<UploadedDocument["category"] | null>(null);
 
   const [declaration, setDeclaration] = React.useState(
     Boolean(existingDraft?.declarationAccepted)
@@ -292,6 +318,11 @@ function ApplicationWizardForm({
 
   const age = calculateAge(personal.dateOfBirth);
   const isMinor = age !== null && age >= 15 && age <= 17;
+  // Under 18, the parent's paper is the required one, so it is offered first.
+  const needsGuardianPaper =
+    isMinor && !documents.some((d) => d.category === "Guardian Consent");
+  const docCategory: UploadedDocument["category"] =
+    chosenDocCategory ?? (needsGuardianPaper ? "Guardian Consent" : "ID / Passport");
 
   // Live mode: a single in-flight create so autosave + step change can't create two drafts.
   const createDraftPromiseRef = React.useRef<Promise<string> | null>(null);
@@ -488,7 +519,7 @@ function ApplicationWizardForm({
         !documents.some((d) => d.category === "Guardian Consent")
       ) {
         errs.push(
-          "Applicants aged 15–17 must attach a Guardian Consent document."
+          "Because you are under 18, attach your parent or guardian's consent. Choose “Guardian Consent” as the document type, then upload the file."
         );
       }
     }
@@ -598,19 +629,16 @@ function ApplicationWizardForm({
             </h3>
             <ol className="space-y-2 border-l-2 border-[#EF863E] pl-4 text-xs">
               <li>
-                <strong className="text-[#14265B]">1. Submitted:</strong> Your
-                application appears in the Program Coordinator&apos;s review
-                queue.
+                <strong className="text-[#14265B]">1. Sent:</strong> The Songa
+                team has your application.
               </li>
               <li>
-                <strong className="text-[#14265B]">2. Under Review:</strong>{" "}
-                Coordinators review motivation and documents, and may request
-                additional information.
+                <strong className="text-[#14265B]">2. We read it:</strong> We may
+                ask you for more information. If we do, you will get a message.
               </li>
               <li>
-                <strong className="text-[#14265B]">3. Decision & Enrollment:</strong>{" "}
-                Accepted applicants enrolled into a cohort transition to the
-                Participant portal.
+                <strong className="text-[#14265B]">3. Our answer:</strong> If you
+                are accepted, you join a class and your lessons open here.
               </li>
             </ol>
           </div>
@@ -648,7 +676,7 @@ function ApplicationWizardForm({
     <div className="space-y-4">
       <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs text-[#64748B]">
         <span>
-          Autosave active (every 10s &amp; on step change)
+          Your answers save by themselves.
           {lastSavedLabel ? ` · Last saved at ${lastSavedLabel}` : ""}
         </span>
         <div className="flex items-center gap-2">
@@ -1052,7 +1080,7 @@ function ApplicationWizardForm({
                   <SelectContent>
                     <SelectItem value="in_person">In person</SelectItem>
                     <SelectItem value="online">Online</SelectItem>
-                    <SelectItem value="hybrid">Hybrid</SelectItem>
+                    <SelectItem value="hybrid">In person and online</SelectItem>
                   </SelectContent>
                 </Select>
               </FormField>
@@ -1310,7 +1338,12 @@ function ApplicationWizardForm({
                 lines: [
                   `${personal.firstName} ${personal.lastName} · ${personal.email}`,
                   `${personal.phone} · ${personal.city}, ${personal.country}`,
-                  `DOB: ${personal.dateOfBirth || "—"}`,
+                  `Born: ${personal.dateOfBirth ? formatDate(personal.dateOfBirth) : "—"}`,
+                  ...(isMinor && personal.guardian
+                    ? [
+                        `Parent or guardian: ${personal.guardian.guardianName} (${personal.guardian.relationship}) · ${personal.guardian.guardianPhone}`,
+                      ]
+                    : []),
                 ],
               },
               {
@@ -1326,11 +1359,11 @@ function ApplicationWizardForm({
                 stepIdx: 2,
                 lines: [
                   selectedOpp?.title ?? "—",
-                  `${selectedProgram?.name ?? "—"} · Mode: ${experience.preferredMode ?? "—"}`,
+                  `${selectedProgram?.name ?? "—"} · ${WAY_TO_LEARN[experience.preferredMode ?? "in_person"]}`,
                 ],
               },
               {
-                title: "Motivation Word Counts",
+                title: "Your motivation",
                 stepIdx: 3,
                 lines: [
                   `Why opportunity: ${countWords(motivation.whyOpportunity)} words`,

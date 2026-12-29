@@ -188,6 +188,8 @@ async function fetchAndCacheNetwork<T>(
       response.status === 401 &&
       !options._isRetry &&
       !path.startsWith("/auth/login") &&
+      !path.startsWith("/auth/verify-email") &&
+      !path.startsWith("/auth/reset-password") &&
       !path.startsWith("/auth/refresh")
     ) {
       const refreshed = await performSingleFlightRefresh();

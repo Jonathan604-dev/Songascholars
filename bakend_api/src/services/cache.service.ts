@@ -5,8 +5,21 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
+/** An answer that was being prepared while its data changed may be old, so it is not kept. */
+const RECENT_CHANGE_MS = 5000;
+
 class MemoryCacheService {
   private readonly store = new Map<string, CacheEntry<unknown>>();
+  private readonly recentChanges = new Map<string, number>();
+
+  private changedJustNow(key: string): boolean {
+    const now = Date.now();
+    for (const [prefix, at] of this.recentChanges) {
+      if (now - at >= RECENT_CHANGE_MS) this.recentChanges.delete(prefix);
+      else if (key.startsWith(prefix)) return true;
+    }
+    return false;
+  }
 
   get<T>(key: string): T | undefined {
     const entry = this.store.get(key);
@@ -19,6 +32,7 @@ class MemoryCacheService {
   }
 
   set<T>(key: string, value: T, ttlSeconds?: number): void {
+    if (this.changedJustNow(key)) return;
     const ttl =
       ttlSeconds ?? Number(process.env.CACHE_PUBLIC_TTL_SECONDS || 120);
     this.store.set(key, {
@@ -28,6 +42,7 @@ class MemoryCacheService {
   }
 
   invalidatePrefix(prefix: string): number {
+    this.recentChanges.set(prefix, Date.now());
     let removed = 0;
     for (const key of this.store.keys()) {
       if (key.startsWith(prefix)) {
@@ -40,6 +55,7 @@ class MemoryCacheService {
 
   clear(): void {
     this.store.clear();
+    this.recentChanges.clear();
   }
 }
 

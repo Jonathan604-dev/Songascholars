@@ -8,6 +8,7 @@ import {
 import { SECURITY_CONSTANTS } from "../config/security.js";
 import type { RoleKey } from "../types/index.js";
 import { forgetSignIns } from "./cache.service.js";
+import { sendVerificationEmail } from "./mail.service.js";
 import {
   ConflictError,
   UnauthorizedError,
@@ -269,7 +270,9 @@ export async function verifyEmailToken(rawToken: string): Promise<{ verified: tr
       tokenRow.used_at !== null ||
       new Date(tokenRow.expires_at).getTime() <= Date.now()
     ) {
-      throw new UnauthorizedError("Verification token is invalid or has expired");
+      throw new UnauthorizedError(
+        "This link was already used or is too old. Sign in with your email and password. If your email is not confirmed yet, we will send you a new link."
+      );
     }
 
     await tx.query(
@@ -288,6 +291,26 @@ export async function verifyEmailToken(rawToken: string): Promise<{ verified: tr
   });
 
   return { verified: true };
+}
+
+/** Sends a new confirmation link, but not more than one every two minutes. */
+async function sendNewVerificationLink(user: DbUserRow): Promise<void> {
+  const token = generateOpaqueToken(32);
+  const saved = await getDeps().query(
+    `
+      INSERT INTO email_verification_tokens (user_id, token_hash, expires_at)
+      SELECT $1::uuid, $2, NOW() + INTERVAL '24 hours'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM email_verification_tokens
+        WHERE user_id = $1::uuid AND created_at > NOW() - INTERVAL '2 minutes'
+      )
+      RETURNING id
+    `,
+    [user.id, hashOpaqueToken(token)]
+  );
+  if (saved.rows.length > 0) {
+    void sendVerificationEmail({ to: user.email, firstName: user.first_name, token });
+  }
 }
 
 export async function loginWithPassword(input: {
@@ -319,8 +342,8 @@ export async function loginWithPassword(input: {
     throw genericError;
   }
 
-  // Only active users can log in (pending_verification or deactivated cannot)
-  if (user.status !== "active") {
+  // Deactivated users cannot sign in, and are not told why.
+  if (user.status !== "active" && user.status !== "pending_verification") {
     throw genericError;
   }
 
@@ -361,6 +384,14 @@ export async function loginWithPassword(input: {
     }
 
     throw genericError;
+  }
+
+  // The password is right, so it is safe to say what is missing.
+  if (user.status === "pending_verification") {
+    await sendNewVerificationLink(user);
+    throw new UnauthorizedError(
+      "Please confirm your email first. We sent a link to your email. Open it, then sign in here."
+    );
   }
 
   const familyId = crypto.randomUUID();
@@ -630,7 +661,7 @@ export async function resetPasswordWithToken(input: {
       tokenRow.used_at !== null ||
       new Date(tokenRow.expires_at).getTime() <= Date.now()
     ) {
-      throw new UnauthorizedError("Password reset token is invalid or has expired");
+      throw new UnauthorizedError("This link was already used or is too old. Go to \"Forgot password?\" and ask for a new one.");
     }
 
     await tx.query(

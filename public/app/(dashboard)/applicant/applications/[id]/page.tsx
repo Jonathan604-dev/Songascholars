@@ -202,6 +202,12 @@ export default function ApplicantApplicationDetailPage() {
             <p className="text-sm text-[#1E293B]">{t(applicationNext(application.status))}</p>
           )}
 
+          {application.status === "enrolled" && (
+            <PrimaryButton size="sm" asChild>
+              <Link href="/applicant/my-courses">{t("Start learning")}</Link>
+            </PrimaryButton>
+          )}
+
           {asked && (
             <Card className="border-2 border-[#EF863E] bg-[#FDEEE3]/50">
               <CardHeader>
@@ -216,11 +222,16 @@ export default function ApplicantApplicationDetailPage() {
                     <p className="whitespace-pre-line break-words font-bold">{question}</p>
                   )}
                   <p>{t("Change your answers or add the files we asked for, then send it again.")}</p>
-                  <PrimaryButton size="sm" asChild>
-                    <Link href={`/applicant/applications/new?draftId=${application.id}`}>
-                      {t("Change and send again")}
-                    </Link>
-                  </PrimaryButton>
+                  <div className="flex flex-wrap gap-3">
+                    <PrimaryButton size="sm" asChild>
+                      <Link href={`/applicant/applications/new?draftId=${application.id}`}>
+                        {t("Change and send again")}
+                      </Link>
+                    </PrimaryButton>
+                    <Button size="sm" variant="secondary" asChild>
+                      <Link href="/applicant/messages">{t("Write to the Songa team")}</Link>
+                    </Button>
+                  </div>
                 </div>
               </CardContent>
             </Card>

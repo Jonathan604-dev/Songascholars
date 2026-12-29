@@ -1,7 +1,7 @@
 // Phase 2: Zod strict input validation middleware (body, query, params).
 // Rejects unknown properties on ZodObject schemas to block mass-assignment attacks.
 import type { NextFunction, Request, Response } from "express";
-import { z, type ZodTypeAny } from "zod";
+import { z, type ZodErrorMap, type ZodTypeAny } from "zod";
 import { ValidationError } from "../utils/errors.js";
 
 export interface ValidatedPayload {
@@ -16,6 +16,35 @@ function ensureStrict(schema: ZodTypeAny): ZodTypeAny {
   }
   return schema;
 }
+
+/** Plain words for the checks that have no message of their own. */
+const plainErrors: ZodErrorMap = (issue, ctx) => {
+  if (issue.code === "too_small") {
+    if (issue.type === "string") {
+      return {
+        message: Number(issue.minimum) <= 1 ? "write something here" : `write at least ${issue.minimum} letters or numbers`,
+      };
+    }
+    if (issue.type === "array") return { message: `add at least ${issue.minimum}` };
+    if (issue.type === "number") return { message: `must be ${issue.minimum} or more` };
+  }
+  if (issue.code === "too_big") {
+    if (issue.type === "string") return { message: `write at most ${issue.maximum} letters` };
+    if (issue.type === "array") return { message: `add at most ${issue.maximum}` };
+    if (issue.type === "number") return { message: `must be ${issue.maximum} or less` };
+  }
+  if (issue.code === "invalid_type" && ["undefined", "null"].includes(issue.received)) {
+    return { message: "this is missing" };
+  }
+  if (issue.code === "invalid_string") {
+    if (issue.validation === "email") return { message: "this is not a correct email address" };
+    if (issue.validation === "url") return { message: "this is not a correct link. It should start with https://" };
+    if (issue.validation === "datetime") return { message: "this is not a correct date" };
+  }
+  if (issue.code === "invalid_enum_value") return { message: "choose one of the options" };
+  return { message: ctx.defaultError };
+};
+z.setErrorMap(plainErrors);
 
 /**
  * Turns schema errors into a sentence people can act on, for example

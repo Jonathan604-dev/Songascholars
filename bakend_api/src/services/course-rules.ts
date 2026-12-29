@@ -20,6 +20,22 @@ export function cohortCourseIdSql(cohortAlias: string): string {
   )`;
 }
 
+/**
+ * Older classes may be matched to their course only because the activity has a single course.
+ * Adding another course would break that match, so save the link first.
+ */
+export async function keepClassCourses(
+  query: (text: string, params?: readonly unknown[]) => Promise<unknown>,
+  activityId: string
+): Promise<void> {
+  await query(
+    `UPDATE cohorts c SET opportunity_id = ${cohortCourseIdSql("c")}
+     WHERE c.activity_id = $1 AND c.opportunity_id IS NULL
+       AND ${cohortCourseIdSql("c")} IS NOT NULL`,
+    [activityId]
+  );
+}
+
 /** SQL expression for the name learners know a cohort by: its course title, or the class name when it has none. */
 export function cohortTitleSql(cohortAlias: string): string {
   return `COALESCE((SELECT o.title FROM opportunities o WHERE o.id = ${cohortCourseIdSql(cohortAlias)}), ${cohortAlias}.name)`;

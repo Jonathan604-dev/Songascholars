@@ -61,8 +61,10 @@ function VerifyEmailContent() {
   // Opening the emailed link verifies automatically
   React.useEffect(() => {
     if (!isLive || !token || autoStartedRef.current) return;
-    autoStartedRef.current = true;
-    const timer = setTimeout(() => void verify(token), 0);
+    const timer = setTimeout(() => {
+      autoStartedRef.current = true;
+      void verify(token);
+    }, 0);
     return () => clearTimeout(timer);
   }, [isLive, token, verify]);
 
@@ -76,13 +78,19 @@ function VerifyEmailContent() {
           {isLive ? "Email Verification" : "Simulated Verification"}
         </p>
         <h1 className="font-serif text-3xl font-bold text-[#14265B]">
-          {isLive && token ? "Verifying your email…" : "Verify your email address"}
+          {isLive && token
+            ? error
+              ? "We could not confirm your email"
+              : "Verifying your email…"
+            : "Verify your email address"}
         </h1>
         <p className="text-sm text-[#64748B]">
           {email ? (
             <>
               Account created for <strong className="text-[#14265B]">{email}</strong>.
             </>
+          ) : isLive && token && error ? (
+            "Your account is safe. Read what to do next below."
           ) : isLive && token ? (
             "Please wait while we confirm your email address."
           ) : (

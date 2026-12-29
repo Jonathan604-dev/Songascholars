@@ -22,11 +22,11 @@ export default function NewApplicationPage() {
   const { t } = useLanguage();
   return (
     <DashboardRouteGuard allowedRole="applicant">
-      <DashboardShell role="applicant" pageTitle={t("Application Wizard")}>
+      <DashboardShell role="applicant" pageTitle={t("My Application")}>
         <React.Suspense
           fallback={
             <div className="text-sm text-[#64748B]">
-              {t("Loading application wizard...")}
+              {t("Loading your application...")}
             </div>
           }
         >

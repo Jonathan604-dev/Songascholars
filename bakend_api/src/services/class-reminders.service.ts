@@ -1,5 +1,6 @@
 // Reminds students about live classes (one day and one hour before) and about work that is due.
 import { getPool, type QueryExecutor } from "../config/database.js";
+import { dayText } from "../utils/dates.js";
 import { logger } from "../utils/logger.js";
 import { orIfNotInstalled } from "../utils/missing-table.js";
 import { sendDueWorkReminders } from "./due-reminders.service.js";
@@ -57,7 +58,7 @@ export async function sendDueClassReminders(query: Query): Promise<number> {
   for (const cls of due.rows) {
     await notifyUsers(query, cls.recipients, {
       title: cls.kind === "hour" ? `Starting soon: ${cls.title}` : `Reminder: ${cls.title}`,
-      body: `${cls.date}, ${cls.start_time} to ${cls.end_time}. Open Live Classes to join.`,
+      body: `${dayText(cls.date)}, ${cls.start_time} to ${cls.end_time}. Open Live Classes to join.`,
       category: "Training",
       link: "/applicant/sessions",
     });

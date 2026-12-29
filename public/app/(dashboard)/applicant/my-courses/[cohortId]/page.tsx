@@ -887,6 +887,16 @@ export default function CourseClassroomPage() {
                         </div>
                       )}
 
+                    {!activeLesson.url &&
+                      !activeLesson.contentMarkdown &&
+                      !activeLesson.practicalInstructions &&
+                      !activeLesson.description &&
+                      !activeLesson.resources?.length && (
+                        <p className="rounded-xl border border-dashed border-slate-300 dark:border-slate-600 p-4 text-sm text-slate-600 dark:text-slate-300">
+                          {tr("There is nothing in this lesson yet. Please ask your teacher about it.")}
+                        </p>
+                      )}
+
                     {/* Written Reading Notes */}
                     {activeLesson.contentMarkdown && (
                       <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2">

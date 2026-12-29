@@ -310,7 +310,7 @@ export async function verifyUploadedS3Object(params: {
   });
   if (!verifyMagicBytes(magic, params.expectedMimeType)) {
     throw new ValidationError(
-      "Uploaded file signature (magic bytes) does not match declared MIME type"
+      "This file cannot be opened. It may be damaged or saved with the wrong name. Please choose another file."
     );
   }
 
